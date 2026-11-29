@@ -1,9 +1,11 @@
 # mooncake
 
-A statically typed language that compiles to Roblox Luau. It has Kotlin semantics with Rust-style
-syntax, and the compiler is written in Rust.
+mooncake is a programming language for Roblox games. It turns your code into regular Luau that runs
+in Roblox, and it catches common bugs before you press Play, such as using something that might be
+nil or misspelling a class name.
 
-The goal is Roblox code that stays maintainable as it grows:
+Under the hood it's statically typed, with Kotlin-style semantics and Rust-style syntax. The compiler
+is written in Rust. The aim is Roblox code that stays maintainable as it grows:
 
 - **Null safety.** Nullable types are explicit (`Part?`), and smart casts, `?.` and `?:` handle
   them. Engine APIs that can return nil are typed that way.

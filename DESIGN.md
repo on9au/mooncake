@@ -1,0 +1,1668 @@
+# mooncake — Design (v1)
+
+Status: **design complete, approved for implementation.** Every question (Q1–Q32) is decided; see
+[§12](#12-decisions).
+
+mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
+compiles to idiomatic Luau that passes `--!strict`. The compiler is written in Rust.
+
+---
+
+## 0. Guiding rules
+
+1. **The compiler catches nil problems, not the game at runtime.** Nullable types are explicit. A
+   condition must be `Bool`, so code like `if part then` doesn't compile. Engine APIs that can return
+   nil are typed `T?`.
+2. **No stringly-typed APIs.** `Part()`, `Players` and `inst.findChild::<Part>("Spawn")` replace
+   `Instance.new("Part")`, `GetService("Players")` and `FindFirstChild` + `IsA("Part")`. The compiler
+   emits the strings itself, and they can't be misspelled.
+3. **Polymorphism over type switches.** Testing a value's type is allowed only on closed sets (sealed
+   hierarchies) and at the engine boundary (§10). A type-specialized fast path is a separate,
+   explicitly justified construct, `specialize` (§3.8.1).
+4. **Failure is a value, not a string.** Expected failures are `Result<T, E>`, where `E` is a sealed
+   class. `panic` is only for bugs (§3.9).
+5. **Pay for dynamism only when you use it.** Dispatch is static whenever the compiler can see the
+   target. A class gets a metatable only when it actually needs dynamic dispatch.
+6. **The output reads like code a careful human wrote.** It has stable formatting, real Luau types,
+   no runtime library in v1, and every table has a fixed shape at construction.
+7. **Every phase recovers from errors.** The parser, resolver and type checker all keep going after
+   an error, and an `{error}` type suppresses cascading diagnostics.
+
+---
+
+## Tour
+
+These examples use the decided syntax: semicolons, `let`/`let mut`, `nil`, explicit `self`, `pub`,
+and impl blocks. Arrays are 0-based (the default; it's configurable per project, §6.3). Where an
+example depends on a still-open question, the comment says so. Every engine member used here is in
+the v1 binding allowlist (§5).
+
+### Functions, locals, expressions
+
+```rust
+fn fib(n: Int) -> Int {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }   // `if` is an expression; the last expr is the value
+}
+
+fn average(xs: Array<Number>) -> Number? {
+    if xs.len() == 0 { return nil; }
+    let mut total: Number = 0;
+    for x in xs { total += x; }
+    total / xs.len()                                   // Int widens to Number
+}
+
+fn grade(score: Int) -> String {
+    when {                                             // subject-less `when` is an if-chain
+        score >= 90 => "A",
+        score >= 75 => "B",
+        else => "C",
+    }
+}
+```
+
+### Null safety
+
+```rust
+fn findSpawn(map: Model) -> BasePart? {
+    map.findChild::<BasePart>("Spawn")                 // FindFirstChild + IsA, typed BasePart?
+}
+
+fn spawnHeight(map: Model) -> Number {
+    findSpawn(map)?.Position?.Y ?: 0                   // Kotlin rule: `?.` doesn't short-circuit the rest of the chain
+}
+```
+
+The compiler rejects nil-unsafe code instead of letting it fail at runtime:
+
+```rust
+fn rename(player: Player) {
+    let model = player.Character;    // Model?
+    model.Name = "Hero";             // error: may be nil
+    if model { }                     // error: condition must be Bool, found Model?
+}
+```
+```
+error[E0301]: value of type `Model?` may be nil
+   ╭─[ src/rename.mc:3:5 ]
+   │
+ 3 │     model.Name = "Hero";
+   │     ──┬──
+   │       ╰──── `model` has type `Model?` here
+   │
+   │ Help: check it first (`if model != nil { … }`), or use `?.` / `?:`
+───╯
+```
+
+### Classes: state in the class, behaviour in impl blocks
+
+The class declaration holds **state and construction**: constructor parameters, fields, the
+superclass call and `init`. Every method lives in an `impl` block, and the block's header says
+*why* the method exists:
+
+| Block | What it holds |
+|---|---|
+| `impl C { … }` | methods `C` introduces |
+| `impl I for C { … }` | exactly the methods of interface `I` |
+| `impl Base for C { … }` | overrides of methods that `Base` introduced |
+
+```rust
+pub interface Damageable {
+    fn takeDamage(self, amount: Number);
+    fn isAlive(self) -> Bool;
+}
+
+pub abstract class Enemy(pub let name: String, maxHp: Number) {
+    pub let mut hp: Number = maxHp;                   // initializers see ctor params, never `self`
+}
+
+impl Enemy {
+    pub open fn describe(self) -> String { "${self.name} (${self.hp} hp)" }
+    abstract fn onDeath(self);
+}
+
+impl Damageable for Enemy {
+    open fn takeDamage(self, amount: Number) {        // `open`: subclasses may override it
+        self.hp = math.max(0, self.hp - amount);
+        if !self.isAlive() { self.onDeath(); }
+    }
+    fn isAlive(self) -> Bool { self.hp > 0 }
+}
+
+pub class Slime(pub let size: Int) : Enemy("Slime", size * 10);
+
+impl Enemy for Slime {                                 // overrides of Enemy's methods
+    fn onDeath(self) { print("${self.name} splits into ${self.size} pieces!"); }
+    fn describe(self) -> String { "a slime of size ${self.size}" }
+}
+
+impl Damageable for Slime {                            // override of Enemy's open `takeDamage`
+    fn takeDamage(self, amount: Number) { super.takeDamage(amount / 2); }   // slimes resist damage
+}
+
+fn hitAll(targets: Array<Damageable>, amount: Number) {
+    for t in targets { t.takeDamage(amount); }         // dynamic: `t:takeDamage(amount)`
+}
+```
+
+Under two-phase construction (§3.5), a base class's `init` can safely call an overridden method:
+
+```rust
+pub open class Tower(pub let range: Number) {
+    let rangeSq: Number = range * range;               // `range` here is the ctor param
+    let mut target: Enemy? = nil;
+    init { self.announce(); }                          // runs only after *every* field, including FrostTower's, is set
+}
+
+impl Tower {
+    open fn announce(self) { print("tower, range ${self.range}"); }
+}
+
+pub class FrostTower(range: Number, pub let slow: Number) : Tower(range);
+
+impl Tower for FrostTower {
+    fn announce(self) { print("frost tower, slow ${self.slow}"); }   // `slow` is already set
+}
+```
+
+### Sealed classes and `when`
+
+```rust
+pub sealed class Command;
+pub class MoveTo(pub let goal: Vector3) : Command();
+pub class Attack(pub let enemy: Enemy) : Command();
+pub class Wait(pub let seconds: Number) : Command();
+
+fn describe(cmd: Command?) -> String {
+    when cmd {
+        nil => "no orders",
+        is MoveTo => "moving to ${cmd.goal}",          // cmd is smart-cast to MoveTo
+        is Attack => "attacking ${cmd.enemy.name}",
+        is Wait => "waiting ${cmd.seconds}s",
+    }
+}
+```
+
+If you add a variant and don't handle it, every `when` over that type stops compiling:
+
+```
+error[E0402]: `when` over `Command?` is not exhaustive
+   ╭─[ src/ai.mc:6:5 ]
+   │
+ 6 │     when cmd {
+   │     ──┬─
+   │       ╰─── missing case: `is Patrol`
+───╯
+```
+
+A type switch over an *open* hierarchy is rejected (§10, Q15):
+
+```rust
+fn loot(e: Enemy) -> Int {
+    if e is Slime { 3 } else { 1 }     // error[E0410]: `Enemy` is open; add a method instead
+}
+```
+
+### Engine code, end to end
+
+`src/server/crates.server.mc` is a script file, so top-level statements are allowed:
+
+```rust
+fn makeCrate(at: Vector3) -> Part {
+    let crate = Part();                              // Instance.new("Part"), typed Part
+    crate.Name = "Crate";
+    crate.Size = Vector3(4, 4, 4);
+    crate.Position = at;
+    crate.Material = Enum.Material.WoodPlanks;
+    crate.Parent = workspace;
+    crate
+}
+
+for i in 0..5 {
+    makeCrate(Vector3(i * 6, 20, 0));
+}
+
+let spawns = workspace.FindFirstChild("Spawns") ?: panic("map has no Spawns folder");
+for part in spawns.childrenOf::<BasePart>() {        // typed filter: no `is` in user code
+    part.Transparency = 1;
+    part.CanCollide = false;
+}
+
+for player in Players.GetPlayers() {                 // service: no GetService string
+    let character = player.Character ?: continue;
+    print("${player.Name} has ${character.GetChildren().len()} parts");
+}
+```
+
+It compiles to:
+
+```lua
+--!strict
+-- Generated by mooncake 0.1.0 from src/server/crates.server.mc. Do not edit.
+
+local Players = game:GetService("Players")
+
+local function makeCrate(at: Vector3): Part
+	local crate = Instance.new("Part")
+	crate.Name = "Crate"
+	crate.Size = Vector3.new(4, 4, 4)
+	crate.Position = at
+	crate.Material = Enum.Material.WoodPlanks
+	crate.Parent = workspace
+	return crate
+end
+
+for i = 0, 4 do
+	makeCrate(Vector3.new(i * 6, 20, 0))
+end
+
+local spawns = workspace:FindFirstChild("Spawns")
+if spawns == nil then
+	error("map has no Spawns folder")
+end
+for _, child in spawns:GetChildren() do
+	if not child:IsA("BasePart") then
+		continue
+	end
+	local part = child :: BasePart
+	part.Transparency = 1
+	part.CanCollide = false
+end
+
+for _, player in Players:GetPlayers() do
+	local character = player.Character
+	if character == nil then
+		continue
+	end
+	print(`{player.Name} has {#character:GetChildren()} parts`)
+end
+```
+
+---
+
+## 1. Lexical structure
+
+| Thing | Form |
+|---|---|
+| Comments | `// line`, `/* block, /* nestable */ */`, `/// doc` (attached to the next item) |
+| Identifiers | ASCII `[A-Za-z_][A-Za-z0-9_]*`. Identifiers that start with `__` are reserved for the compiler. |
+| Int literal | `42`, `1_000`, `0xFF`, `0b1010` |
+| Number literal | `1.5`, `1e3`, `2.5e-3`. `.5` is **not** allowed (write `0.5`). |
+| String | `"text"`, escapes `\n \t \\ \" \$ \u{1F600}`, interpolation `"hp: ${self.hp}"` |
+| Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator` |
+| Reserved (future) | `scope spawn select defer atomic actor parallel synchronize on unsafe trait enum data type match async` |
+| Punctuation | `{ } ( ) [ ] < > , ; : :: . ?. ?: ? -> => .. ..= @ ! = == != < <= > >= + - * / % += -= *= /= %= && \|\|` |
+
+Statements end with `;`. A block's value is its final expression, written without a `;` (Q1).
+
+The lexer switches modes for string interpolation. Inside `${ ... }` it lexes ordinary tokens and
+tracks brace depth.
+
+---
+
+## 2. Grammar sketch (EBNF-ish)
+
+```ebnf
+(* ---------- files ---------- *)
+ModuleFile   = { Item } ;                              (* foo.mc         -> ModuleScript *)
+ScriptFile   = { Item | Stmt } ;                       (* foo.server.mc  -> Script; foo.client.mc -> LocalScript *)
+DeclFile     = { ExternItem } ;                        (* *.d.mc: prelude + generated engine bindings *)
+
+Item         = [ "pub" ] ( FnDecl | ClassDecl | InterfaceDecl ) | ImplBlock ;
+
+(* ---------- functions ---------- *)
+FnDecl       = "fn" Ident "(" [ Params ] ")" [ "yields" ] [ "->" Type ] Block ;   (* same for ImplFn/InterfaceFn *)
+Params       = Param { "," Param } [ "," ] ;
+Param        = Ident ":" Type ;
+
+(* ---------- classes: state + construction ---------- *)
+ClassDecl    = [ ClassMod ] "class" Ident [ CtorParams ] [ ":" SuperCall ] ( ClassBody | ";" ) ;
+ClassMod     = "open" | "abstract" | "sealed" ;
+CtorParams   = "(" [ CtorParam { "," CtorParam } [ "," ] ] ")" ;
+CtorParam    = { Attr } [ [ "pub" ] "let" [ "mut" ] ] Ident ":" Type ;   (* with `let`: also declares a field; Attr: @from *)
+SuperCall    = Path "(" [ Args ] ")" ;
+ClassBody    = "{" { FieldDecl | InitBlock } "}" ;
+FieldDecl    = [ "pub" ] "let" [ "mut" ] Ident ":" Type "=" Expr ";" ;
+InitBlock    = "init" Block ;
+
+(* ---------- interfaces + impl blocks: behaviour ---------- *)
+InterfaceDecl = "interface" Ident [ ":" Path { "," Path } ] "{" { InterfaceFn } "}" ;
+InterfaceFn  = "fn" Ident "(" "self" [ "," Params ] ")" [ "->" Type ] ";" ;
+
+ImplBlock    = "impl" [ Path "for" ] Path "{" { ImplFn } "}" ;
+ImplFn       = [ "pub" ] [ MethodMod ] "fn" Ident "(" [ SelfOrParams ] ")" [ "->" Type ] ( Block | ";" ) ;
+SelfOrParams = "self" [ "," Params ] | Params ;                   (* no `self` = associated function *)
+MethodMod    = "open" | "abstract" | "final" ;
+
+(* ---------- statements ---------- *)
+Block        = "{" { Stmt } [ Expr ] "}" ;
+Stmt         = LetStmt | AssignStmt | WhileStmt | ForStmt | ExprStmt | ";" ;
+LetStmt      = "let" [ "mut" ] Ident [ ":" Type ] "=" Expr ";" ;
+AssignStmt   = Place AssignOp Expr ";" ;
+AssignOp     = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+Place        = Ident | Postfix "." Ident | Postfix "[" Expr "]" ;
+WhileStmt    = "while" Expr Block ;
+ForStmt      = "for" ForPat "in" Expr Block ;
+ForPat       = Ident | "(" Ident "," Ident ")" ;                  (* (k, v) for Map, (i, x) for xs.enumerate() *)
+ExprStmt     = BlockLike [ ";" ] | Expr ";" ;                     (* if/when/block need no ';' *)
+
+(* ---------- expressions (Pratt; see precedence table) ---------- *)
+Expr         = Prefix { InfixOp Expr } ;
+Primary      = Literal | Path | "self" | "nil" | "(" Expr ")" | ArrayLit
+             | Block | IfExpr | WhenExpr | SpecializeExpr
+             | "return" [ Expr ] | "break" | "continue"
+             | "super" "." Ident "(" [ Args ] ")" ;
+Postfix      = Primary { "." Ident [ TypeArgs ] | "?." Ident [ TypeArgs ] | "(" [ Args ] ")" | "[" Expr "]"
+                       | "?" } ;                                  (* `?`: Result propagation, post-v1 *)
+TypeArgs     = "::" "<" Type { "," Type } ">" ;                   (* turbofish (Q20); v1: built-in intrinsics only *)
+Prefix       = { "-" | "!" | "await" } Postfix ;                 (* `await` must prefix a call; postfix `?` binds tighter *)
+Args         = Expr { "," Expr } [ "," ] ;
+ArrayLit     = "[" [ Expr { "," Expr } [ "," ] ] "]" ;
+IfExpr       = "if" Expr Block [ "else" ( IfExpr | Block ) ] ;
+WhenExpr     = "when" [ Expr ] "{" { WhenArm } "}" ;
+WhenArm      = WhenCond { "," WhenCond } "=>" ( Expr "," | Block [ "," ] ) ;
+WhenCond     = "else" | "nil" | ( "is" | "!is" ) Type | Expr ;
+SpecializeExpr = "specialize" Expr "{" { "is" Type "=>" ArmBody } "else" "=>" ArmBody "}" ;  (* §3.8.1 *)
+ArmBody      = Expr [ "," ] | Block [ "," ] ;
+
+(* ---------- types ---------- *)
+Type         = BaseType [ "?" ] ;
+BaseType     = Path [ "<" Type { "," Type } ">" ] | "(" Type ")" ;
+Path         = Ident { "." Ident } ;                              (* Enum.Material *)
+
+(* ---------- declaration files only ---------- *)
+ExternItem   = { Attr } "extern" ( ExternClass | ExternFn | ExternLet | ExternNs ) ;
+Attr         = "@" Ident [ "(" AttrArg { "," AttrArg } ")" ] ;
+ExternClass  = "class" Ident [ ":" Path ] "{" { { Attr } ExternMember } "}" ;
+ExternMember = [ "static" ] "let" [ "mut" ] Ident ":" Type ";"
+             | [ "static" ] "fn" Ident "(" [ ExtParams ] ")" [ "->" Type ] ";"
+             | "constructor" "(" [ ExtParams ] ")" ";"
+             | "operator" OpName "(" ExtParams ")" "->" Type ";" ;
+ExtParams    = ExtParam { "," ExtParam } ;
+ExtParam     = Ident ":" Type [ "=" Literal ] | Ident ":" ".." Type ;   (* optional / variadic *)
+```
+
+### Operator precedence (high → low), following Kotlin's order
+
+| Level | Operators | Assoc |
+|---|---|---|
+| postfix | `.` `?.` `()` `[]` | left |
+| prefix | `-` `!` | — |
+| multiplicative | `*` `/` `%` | left |
+| additive | `+` `-` | left |
+| range | `..` `..=` (only in `for … in`) | none |
+| elvis | `?:` | right |
+| type check | `is` `!is` | none |
+| comparison | `<` `<=` `>` `>=` | none |
+| equality | `==` `!=` | none |
+| and | `&&` | left |
+| or | `\|\|` | left |
+
+Assignment is a statement, not an expression.
+
+### Error recovery
+
+* **Sync points.** The parser resynchronises on `;`, on a `}` that matches the current depth, and on
+  item keywords (`fn`, `class`, `interface`, `impl`, `pub`, `sealed`, `open`, `abstract`, `extern`).
+* **Error nodes.** Error nodes keep the span of the bad source. The checker gives them type
+  `{error}`, which never produces a diagnostic.
+* **Targeted hints**, for example:
+  * `expected ';'` points at the end of the previous token.
+  * `fun`, `val` and `var` get "did you mean `fn`/`let`/`let mut`?".
+  * `override fn` gets "move this into `impl Base for C`".
+  * `if (x)` parses, with a redundant-parentheses warning.
+* **Delimiters.** A delimiter stack reports unclosed `(`/`[`/`{` at the opening location.
+
+---
+
+## 3. Type system
+
+### 3.1 Types
+
+| mooncake | Meaning | Luau |
+|---|---|---|
+| `Int` | number known to be integral (exact up to 2^53) | `number` |
+| `Number` | IEEE double | `number` |
+| `String` | | `string` |
+| `Bool` | | `boolean` |
+| `Unit` | no value, the return type of procedures | `()` in return position |
+| `Never` | type of `return`, `break`, `continue`, `panic(..)` | (no value) |
+| `Result<T, E>` | expected failure. `E` must be a sealed class. (§3.9, post-v1) | two return values, `(boolean, T \| E)` |
+| `T?` | `T` or `nil` | `T?` |
+| `Array<T>` | read-only view of a dense list (covariant). `T` must be non-nullable. | `{T}` |
+| `MutArray<T>` | mutable dense list (invariant), `MutArray<T> <: Array<T>` | `{T}` |
+| `Map<K, V>` / `MutMap<K, V>` | the same split. `K` and `V` must be non-nullable. | `{[K]: V}` |
+| class / interface | nominal | `type C = …` (`export type` if `pub`) |
+| engine class (`Part`) | nominal, from bindings | Roblox type `Part` |
+| `Enum.Material` | engine enum | `Enum.Material` |
+| data types (`Vector3`, `Color3`, `CFrame`) | extern value types | same name |
+| `{error}` | internal recovery type | — |
+
+There's no user-visible `Any` or `unknown`. Declaration files may use `Unknown`, for example
+`print(..args: Unknown)`. `T??` collapses to `T?`. `Array<T?>` and `Map<K, V?>` are compile errors:
+holes break `#`, and a nil map value is just a missing key.
+
+**Int and Number (Q2).**
+
+* Integer literals are `Int`, and literals with a `.` or exponent are `Number`.
+* `Int <: Number` (implicit widening). Nothing converts implicitly in the other direction.
+* `Int op Int` is `Int` for `+ - * %`. `/` always gives `Number`.
+* Floor division is `a.div(b)`, which lowers to Luau `a // b`. There's no operator for it, because
+  `//` is the comment token (Q26).
+* `%` uses Luau's floored semantics: the result has the divisor's sign. That costs nothing at
+  runtime, and the docs say so plainly because Kotlin's `%` behaves differently.
+* `Number` → `Int` conversion is explicit: `x.floor()`, `x.ceil()`, `x.round()`, `x.trunc()`.
+* Engine `int`/`int64` map to `Int`; `float`/`double` map to `Number`.
+* Integers beyond 2^53 lose precision, as they do in Luau. This is documented, not checked.
+
+### 3.2 Subtyping (`S <: T`)
+
+* Reflexive and transitive.
+* `Never <: T` for every `T`.
+* `T <: T?`, and `nil : T?` for every non-null `T`.
+* `Int <: Number`.
+* Classes: `C <: D` if `D` is `C`'s superclass (transitively), or if an `impl D for C` exists, or if
+  `C` inherits such an impl. Subtyping is purely nominal.
+* Engine classes follow `Superclass` in the API dump.
+* **Collections (Q19).**
+  * `Array<S> <: Array<T>` if `S <: T`. That's safe because `Array` is read-only.
+  * `MutArray<T> <: Array<T>`, and `MutArray` is invariant.
+  * `Map<K, S> <: Map<K, T>` if `S <: T` (`K` is invariant), and `MutMap<K, V> <: Map<K, V>`.
+  * Luau's arrays are invariant (verified), so a covariant upcast emits `xs :: any` at that one site.
+* **Collection literals.** `[a, b]` takes its type from the expected type. With no expected type, it
+  infers `MutArray<T>`, the most specific choice. Engine methods that return fresh arrays
+  (`GetChildren`) return `MutArray<…>`.
+
+### 3.3 Checking strategy
+
+* **Bidirectional:** `check(expr, expected)` and `infer(expr)`.
+* **Signatures carry annotations.** Every parameter, every field and every ctor param needs a type.
+  Field types are mandatory so that public state is always explicit. A function without `-> T`
+  returns `Unit`. Local `let` infers its type from the initializer.
+* **Join of branches:** the least upper bound.
+  * If one arm is `Never`, the result is the other arm's type.
+  * If an arm is `nil`, the result is `T?`.
+  * If there's no unique LUB, that's an error asking for an annotation. No silent unions.
+* **Conditions** must be `Bool`.
+* **Equality.** `==`/`!=` operands must be related. `x == nil` requires `x` nullable. Objects compare
+  by reference, primitives by value.
+* **`+`** works on numbers only. `String + String` is an error that suggests `"${a}${b}"`.
+* **`return`, `break`, `continue`, `panic(…)`** have type `Never`.
+* **Immutability.**
+  * Assigning to a `let` local, or to a `let` field (anywhere except that field's own initializer),
+    is an error.
+  * `let mut` allows reassignment.
+  * Binding immutability is separate from collection mutability. `let xs: MutArray<T>` can't be
+    reassigned but can be pushed to. Through an `Array<T>` reference, nobody can mutate the array.
+    That's a read-only *view*: another holder of a `MutArray` reference to the same array still can.
+
+### 3.4 Null safety and smart casts
+
+Operators:
+
+* `a?.b` and `a?.m()`: if `a` is nil the result is nil, otherwise the access. Result type `B?`.
+  As in Kotlin, `?.` doesn't short-circuit the rest of the chain, so you write `a?.b?.c`.
+* `a ?: b`: if `a` is non-nil the result is `a`, otherwise `b`. With `a: A?` and `b: B`, the result is
+  `LUB(A, B)`. If `b` is `Never` the result is `A`.
+* No `!!` (Q8). Use `?: panic("…")` or `?: return`.
+
+**Smart casts.** The checker runs a flow-sensitive pass over each function body and tracks
+`Map<VarId, NarrowedType>`.
+
+Sources of facts:
+
+| Condition | True branch | False branch |
+|---|---|---|
+| `x != nil` | `x: T` | `x: nil`-only |
+| `x == nil` | — | `x: T` |
+| `x is C` (§3.8) | `x: C` | `x` excludes `C` |
+| `!e` | swaps facts | |
+| `a && b` | facts(a, true) ∪ facts(b, true) | facts(a, false) ∩ facts(b, false) |
+| `a \|\| b` | facts(a, true) ∩ facts(b, true) | facts(a, false) ∪ facts(b, false) |
+| `when (x) { is C => … }` | each arm sees `x: C`. Later arms see the earlier cases excluded. | |
+
+* **Flow into the rest of the block.** If a branch's type is `Never`, the opposite facts continue
+  after it. That covers `if x == nil { return; }` and `let p = x ?: return;`.
+* **Join points** take the intersection of facts.
+* **Loops.** On loop entry, facts are dropped for variables assigned in the loop.
+
+**Stability.** Only some variables can be smart-cast:
+
+| Variable kind | Smart-castable? |
+|---|---|
+| `let` local, parameter, `self` | yes |
+| `let mut` local | yes, until the next assignment to it |
+| `let` field of a stable receiver (`self.f`, `a.f` with `a` stable) | yes |
+| `let mut` field | no. The fix suggests `let t = x.f;`. |
+| engine property (`part.Parent`) | **no**, because the engine can change it at any time |
+
+### 3.5 Classes and impl blocks
+
+The **class declaration** holds state and construction. Methods live only in **impl blocks**:
+
+* **`impl C { … }` (inherent).**
+  * Holds methods that `C` *introduces*. Using a name that `C` already inherits is an error: "this
+    would override `Base.m`, move it into `impl Base for C`".
+  * Methods are final by default. `open fn` allows overriding, and `abstract fn` (no body) is
+    allowed only in abstract and sealed classes.
+  * A `fn` without `self` is an **associated function**, called `C.make(…)` (Q20).
+* **`impl I for C` (interface implementation).**
+  * Must define exactly `I`'s methods, all of them and nothing else.
+  * Declaring the block is what makes `C <: I`. The class header doesn't list interfaces.
+  * If `I` extends `J`, an `impl J for C` must also exist (supertrait rule).
+  * The implementations are final unless marked `open`.
+* **`impl B for C` (overrides).**
+  * `B` must be an ancestor class of `C`.
+  * Every method in the block must be an `open` or `abstract` method that `B` introduced. Each one
+    may be marked `final` to stop further overriding.
+  * Non-abstract `C` must implement every abstract method it inherits.
+* **Grouping by origin.** Overrides go under the type that *introduced* the method, not the nearest
+  ancestor. A `Boss : Slime : Enemy` that overrides `describe` writes `impl Enemy for Boss`, and
+  overriding an interface method implemented higher up is `impl Damageable for Boss`. So a block's
+  header always names the contract the method belongs to.
+* **Placement.**
+  * In v1, impl blocks must be in the same file as the class they implement. Several inherent
+    blocks per class are allowed.
+  * Once imports exist, an impl block must sit in the class's file or the interface's file (Rust's
+    orphan rule), and each `(interface, class)` pair may have only one impl.
+* **No `override` keyword.** The block header carries that information.
+* **Method calls.** `x.m(a)` calls a method. `super.m(a)` calls the nearest ancestor's
+  implementation of `m` statically.
+* **Final by default.** `open class` allows subclassing. `abstract class` can't be instantiated.
+  `sealed class` is abstract, and its direct subclasses must be in the same file.
+* **Single inheritance.** One superclass, any number of interface impls. In v1, interfaces hold only
+  method signatures.
+* **Exact signatures.** An override or interface implementation must match the original's parameter
+  and return types exactly (§4.6 explains why).
+* **One name per member.** A field and a method can't share a name in a hierarchy. If a class
+  implements two interfaces that declare the same method name, that's an error in v1.
+* **Visibility (Q11).** Items, fields and methods are **private to the file** by default, and `pub`
+  exports them. This follows Rust's module privacy, which suits impl blocks that live elsewhere in
+  the same file. Interface-impl and override methods take the visibility of the method they
+  implement.
+* **`self` is explicit (Q9).** It's an explicit first parameter, and field access is always
+  `self.x`.
+
+**Construction (Q10, two-phase).** `Point(1, 2)` constructs both user classes and creatable engine
+classes. Construction runs in two phases:
+
+1. **Field phase.** Order: super args, then base field initializers (recursively), then this
+   class's field initializers.
+   * Field initializers may use **constructor parameters only**. They can't use `self` or other
+     fields; there's no implicit field access.
+   * A ctor param written `pub let x: T` is both a parameter `x` and a field `self.x`.
+2. **Init phase.** `init` blocks run base-first, then derived. They see the constructor parameters
+   and `self`, with every field in the object already set.
+
+As a result, no code can ever observe an uninitialized field, and construction is one table
+allocation (§4.6).
+
+### 3.6 Sealed classes and `when`
+
+* **Subjects.** `when x { … }` has a subject. `when { cond => … }` is an if-chain.
+* **Arm conditions:** `is C`, `!is C`, `nil`, `else`, or an expression compared with `==`. Several
+  conditions joined with `,` are or'ed.
+* **When exhaustiveness is required:**
+  * whenever `when` is used as an expression;
+  * and also as a statement when the subject is sealed, `Bool` or an engine enum, or a nullable of
+    one of those.
+* **What counts as covered:**
+  * A sealed type is covered when every leaf is covered, directly or through an intermediate sealed
+    class.
+  * `T?` additionally needs `nil`.
+  * `Bool` needs both `true` and `false`.
+  * Enums need every item.
+* **Engine-class subjects** (`when inst { is Part => … }`) always need an `else`, because the
+  engine hierarchy is open.
+* **Redundancy.** An arm that can never match is a warning.
+* **Smart casts.** Each arm sees the subject smart-cast when the subject is a stable variable. A
+  non-variable subject is bound to a hidden temporary first.
+
+### 3.7 Name resolution
+
+* **Two namespaces**, types and values. `Players` names both the engine class (a type) and the
+  service singleton (a value).
+* **Top-level items are order-independent.** Script top-level statements run in order. Locals are
+  lexically scoped, and shadowing with a new `let` is allowed.
+* **No shadowing engine or prelude types.** A user item with the same name as one is an error.
+* **Class graph checks.** The resolver reports inheritance cycles, subclassing a final class, a
+  sealed subclass in another file, a duplicate impl, and an `impl B for C` where `B` isn't an
+  ancestor of `C`.
+
+### 3.8 Type tests (`is`) (Q15)
+
+`x is T`, `x !is T` and `when x { is T => … }` are allowed only in two cases:
+
+1. **Closed sets.** `x`'s static type is a sealed class (or nullable sealed), and `T` is one of its
+   subclasses.
+2. **Engine boundary.** `T` is an engine class and `x`'s static type is an engine class that's an
+   ancestor of `T`.
+
+Testing against a user open or abstract class, or against an interface, is a compile error:
+
+```
+error[E0410]: cannot test `is Slime` on a value of type `Enemy`
+   │ `Enemy` is an open class: any file could add a subclass, so this check can't be exhaustive
+   │ Help: add a method to `impl Enemy` and override it in `impl Enemy for Slime`,
+   │       or make `Enemy` sealed if its subclasses are a fixed set
+```
+
+Upcasts are always implicit. §10 explains the reasoning and the plan for engine types.
+
+#### 3.8.1 Type-specialized fast paths: `specialize` (Q28)
+
+Sometimes a generic path has a faster route for one concrete type. That's different from a type
+switch: the program means the same thing either way, and the check only picks *how* the result is
+computed. So it gets its own construct, with rules that keep it honest.
+
+```rust
+fn totalArea(shapes: Array<HasArea>) -> Number {
+    let mut sum: Number = 0;
+    for s in shapes {
+        // FAST PATH: most shapes are circles; this inlines their area and skips the dynamic call.
+        sum += specialize s {
+            is Circle => math.pi * s.r * s.r,
+            else => s.area(),
+        };
+    }
+    sum
+}
+```
+
+**Rules:**
+
+1. **The `else` arm is mandatory, and it's the generic path.** It's checked with the subject at its
+   *unnarrowed* type, so it must be correct for every value, including the ones the fast arms
+   catch. Deleting every fast arm must leave a correct program.
+2. **Targets must be concrete.** Allowed targets are final user classes, sealed leaves and engine
+   classes. A fast path is about one concrete representation. Abstract or open targets would just be
+   a type switch under another name.
+3. **A justification comment is mandatory.** A `// FAST PATH: <reason>` comment must sit directly
+   above the `specialize`, or compilation fails. Comments are visible to the compiler because the
+   syntax tree is lossless (Q22). The comment makes reviewers see each fast path, and a project-wide
+   grep lists all of them.
+4. **Optional verification (later).** A `--verify-specializations` build would run both arms and
+   assert equal results. It applies when both arms are side-effect-free expressions with
+   `==`-comparable results. That catches a fast path that has drifted from the generic one.
+
+**Why not `unsafe` plus a `// SAFETY:` comment?** Nothing here is unchecked: the type test happens
+at runtime and the smart cast is sound. If `unsafe` covered this, it would stop meaning "the
+compiler can't verify this". I'd reserve `unsafe { … }` (with your enforced `// SAFETY:` rule) for
+genuinely unchecked escape hatches later: unchecked casts and inline raw Luau.
+
+**Runtime type information costs nothing extra.** Because targets must be concrete:
+
+| Target | Test | Extra runtime data |
+|---|---|---|
+| engine class | `x:IsA("Part")` | none |
+| sealed leaf (tagged) | `x.__tag == "Circle"` | none (the tag already exists) |
+| final metatable class | `getmetatable(x :: any) == Circle` | none: the class table *is* the metatable |
+
+No ancestry tables and no per-object tags are needed. Plain-table classes can never be targets:
+they have no supertypes, so a value of any other static type can't be one.
+
+Lowering of the example (the compound assignment is pushed into the arms, the same way `return` is):
+
+```lua
+for _, s in shapes do
+	if getmetatable(s :: any) == Circle then
+		local circle = s :: Circle
+		sum += math.pi * circle.r * circle.r
+	else
+		sum += s:area()
+	end
+end
+```
+
+### 3.9 Error handling: `Result` and `panic` (post-v1; decided in Q17)
+
+There are two kinds of failure, and the language keeps them apart:
+
+* **Bugs** call `panic(msg) -> Never`, which lowers to `error(msg)`. Panics aren't meant to be
+  caught; the message is for the developer.
+* **Expected failures** are values of type `Result<T, E>`:
+  * `E` **must be a sealed class**, so `Result<T, String>` is a compile error. Error variants may
+    carry data in fields.
+  * You construct results with `Ok(v)`, `Ok()` (when `T` is `Unit`) and `Err(e)`.
+* **Consuming a Result:**
+  * `r?` propagates.
+  * `when r { is Ok => … r.value …, is Err => … r.error … }` behaves like matching a built-in sealed
+    class, with smart casts.
+  * Helpers: `r.ok() -> T?`, `r.unwrapOr(x)`, and `r.expect("msg")`, which panics explicitly with
+    a message.
+* **Must use.** Discarding a `Result` is a compile error. `let _ = f();` discards on purpose.
+* **`?` conversion.** Suppose the callee returns `E1` and the current function returns `E2`:
+  * If `E1 <: E2` (same sealed hierarchy), `?` passes the error through.
+  * Otherwise, if `E2` has exactly one variant with a single `@from` constructor parameter of type
+    `E1`, `?` wraps the error in that variant automatically (Q30).
+  * Anything else is an error that asks for an explicit `when`.
+* **Results are second-class values (Q29).** A `Result` may be a return type, a `let` local, a
+  `when` subject, a `?` operand or a method receiver. It may not be a field type, a parameter, or an
+  array/map element. That keeps the lowering allocation-free (below). To store an outcome, convert it
+  (`r.ok()`) or use your own sealed class.
+
+```rust
+pub sealed class BankError;
+pub class Frozen : BankError();
+pub class Insufficient(pub let short: Int) : BankError();
+
+pub sealed class ShopError;
+pub class SoldOut : ShopError();
+pub class Bank(@from pub let cause: BankError) : ShopError();   // `?` wraps a BankError into Bank
+
+fn withdraw(account: Account, amount: Int) -> Result<Int, BankError> {
+    if account.frozen { return Err(Frozen()); }
+    if amount > account.balance { return Err(Insufficient(amount - account.balance)); }
+    account.balance -= amount;
+    Ok(account.balance)
+}
+
+fn buy(account: Account, item: Item) -> Result<Unit, ShopError> {
+    if item.stock == 0 { return Err(SoldOut()); }
+    withdraw(account, item.price)?;                 // on Err(e): return Err(Bank(e))
+    item.stock -= 1;
+    Ok()
+}
+
+fn tryBuy(account: Account, item: Item) {
+    let r = buy(account, item);
+    when r {
+        is Ok => print("bought!"),
+        is Err => when r.error {
+            is SoldOut => print("sold out"),
+            is Bank => print("the bank said no"),
+        },
+    }
+}
+```
+
+**Lowering: Luau's multiple returns, in the same `ok, value` shape as `pcall`.** Neither the
+success path nor the propagation path allocates; only the error object itself does. Hand-written
+Luau consumes these functions exactly as it consumes `pcall`. The shape below passes strict mode
+under both solvers and runs correctly.
+
+```lua
+local function withdraw(account: Account, amount: number): (boolean, number | BankError)
+	if account.frozen then
+		return false, Frozen.new()
+	end
+	if amount > account.balance then
+		return false, Insufficient.new(amount - account.balance)
+	end
+	account.balance -= amount
+	return true, account.balance
+end
+
+local function buy(account: Account, item: Item): (boolean, ShopError?)
+	if item.stock == 0 then
+		return false, SoldOut.new()
+	end
+	local ok, err = withdraw(account, item.price)
+	if not ok then
+		return false, Bank.new(err :: BankError)
+	end
+	item.stock -= 1
+	return true, nil
+end
+
+local function tryBuy(account: Account, item: Item)
+	local r_ok, r_val = buy(account, item)
+	if r_ok then
+		print("bought!")
+	else
+		local r_error = r_val :: ShopError
+		if r_error.__tag == "SoldOut" then
+			print("sold out")
+		else
+			print("the bank said no")
+		end
+	end
+end
+```
+
+* `Result<T, E>` lowers to `(boolean, T | E)`, and `Result<Unit, E>` lowers to `(boolean, E?)`.
+* A `let r` Result becomes two locals.
+* After the `ok` check, codegen casts the value to the narrowed side, which is always a legal
+  downcast.
+
+**Engine APIs.** Members tagged `@throws(E)` in the bindings return `Result<T, E>`. The call is
+wrapped in `pcall`, and a failure message is mapped to a variant of the engine error's sealed class:
+
+```rust
+let saved = await store.GetAsync(key)?;       // Result<Unknown?, DataStoreError>
+```
+```lua
+local ok, v = pcall(store.GetAsync, store, key)
+if not ok then
+	return false, DataStoreError.fromMessage(v)    -- maps Roblox's "NNN: …" code prefix to a variant
+end
+```
+
+* **Which members get `@throws`.** Only those whose failures are expected in normal operation:
+  DataStore, MessagingService, HttpService, MarketplaceService, TeleportService, and user/friend
+  lookups.
+* **Misuse stays a panic.** An engine error caused by misuse, such as parenting to a locked
+  instance, isn't a `Result`.
+* **Engine errors still contain strings.** Roblox reports them as text, so each engine error class
+  needs a residual `Other(code: Int?, message: String)` variant (Q32).
+* **The `fromMessage` mappers** live in a small generated support module that's emitted only when
+  used.
+
+### 3.10 Execution contexts: server / client / shared (decided in Q21)
+
+* **Every file has a context:**
+  * `.server.mc` files are `server`; `.client.mc` files are `client`.
+  * Module files get their context from the manifest's directory mapping (§6.3, Q31). Unmapped
+    modules are `shared`.
+* **What each context may use:**
+  * Server files can't use `@context(client)` members, and client files can't use
+    `@context(server)` members.
+  * Shared files may use only untagged members.
+  * Once imports exist, client code can't import server modules (and vice versa), and shared modules
+    can import only shared modules.
+* **Context-dependent types.** `Players.LocalPlayer` is a non-null `Player` in client files and a
+  compile error elsewhere. Today it's a `Player?` that's silently nil on the server.
+* **Typed remotes build on this.** A remote declared once produces its server half in a server
+  context and its client half in a client context.
+* **v1 scope.** File contexts and member checks are enforced in v1 (M8). Import rules come with
+  imports.
+
+### 3.11 Yield points: `await` and `yields` (v1; decided in Q18)
+
+* **Which calls need `await`.** A call to an engine member tagged `@yields` (for example
+  `WaitForChild`, `task.wait`), or to any function with the `yields` effect, must be written
+  `await f(…)`. A missing `await` is an error with a fix-it. An `await` on a call that doesn't yield
+  is a warning.
+* **How `yields` is assigned.**
+  * Private functions infer it with a fixpoint over the file's call graph.
+  * `pub` functions must write it, `fn load(…) yields -> T`, so a public API can't silently start
+    yielding.
+* **Lowering.** `await` compiles to nothing: Luau threads are stackful coroutines. It exists so the
+  points where other code can interleave are visible to readers, and so §11's `atomic { }` and
+  structured concurrency are additive later, not breaking.
+* **Script top level.** Top-level statements in script files run in the script's own thread, so
+  they may `await`.
+
+---
+
+## 4. Lowering to Luau
+
+Every output file starts:
+
+```lua
+--!strict
+-- Generated by mooncake 0.1.0 from src/shapes.mc. Do not edit.
+```
+
+### 4.1 Functions and lets
+
+```rust
+fn clamp(x: Number, lo: Number, hi: Number) -> Number {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+let limit = clamp(12, 0, 10);
+let mut total = 0;
+total += limit;
+```
+```lua
+local function clamp(x: number, lo: number, hi: number): number
+	return if x < lo then lo elseif x > hi then hi else x
+end
+
+local limit = clamp(12, 0, 10)
+local total = 0
+total += limit
+```
+
+* **Top-level functions** become `local function`. When a body refers to a function declared later,
+  codegen emits a typed forward declaration (`local isOdd: (n: number) -> boolean`) and then
+  `function isOdd(...)`. That pattern is verified under both solvers.
+* **Exports.** `pub` items also go into the module's returned table (§4.9).
+* **Name collisions.** Identifiers that collide with Luau keywords or used Luau globals are renamed
+  deterministically (`end_`). Temporaries get readable names (`tmp`, `tmp2`) from a scope-aware
+  fresh-name generator.
+
+### 4.2 Expressions that need statements
+
+`lower_expr` returns a Luau expression plus a list of statements that must run first.
+
+* **Pure-expression arms.** An `if`/`when` whose arms are all pure expressions becomes a Luau
+  if-expression.
+* **Arms with statements.** Otherwise the compiler declares a typed local
+  (`local x: number`) and assigns it in each branch.
+* **Tail position.** `return when …` pushes the `return` into each arm.
+* **Evaluation order.** If a sub-expression needs hoisting, every earlier sibling with side effects
+  is hoisted too, so left-to-right order is kept.
+* **Short-circuit operators.** `&&`/`||` whose right side needs hoisting turn into an `if`
+  statement, so short-circuiting is kept.
+
+### 4.3 Null operators
+
+| mooncake | Luau |
+|---|---|
+| `a?.b` (a is a local) | `if a ~= nil then a.b else nil`, or `a and a.b` when `a.b` can't be `false` |
+| `f()?.b` | `local tmp = f()` hoisted, then as above |
+| `a ?: b`, `a` not `Bool?` | `a or b` |
+| `a ?: b`, `a: Bool?` | `if a ~= nil then a else b` |
+| `let p = x ?: return;` | `local p = x` / `if p == nil then return end` |
+
+**Making Luau see the same narrowing.** Codegen relies on Luau's own refinement where it reliably
+applies. These cases were verified under both solvers:
+
+* `x ~= nil`, `x == nil`
+* early `return`/`error`
+* `and` chains
+* singleton tag checks
+
+Everything else gets an explicit downcast. When a narrowed variable is used more than once in a
+region, codegen binds it once (`local part = child :: BasePart`) instead of casting at every use.
+
+### 4.4 Primitives, strings, arrays
+
+* `"hp: ${self.hp}"` becomes `` `hp: {self.hp}` ``.
+* `!x`, `&&`, `||` and `!=` become `not x`, `and`, `or` and `~=`.
+* `for x in xs` becomes `for _, x in xs do`.
+* **Ranges.** `for i in a..b` becomes `for i = a, b - 1 do`, and `..=` becomes `for i = a, b do`.
+  Literal bounds are folded. Ranges are plain numbers and don't depend on the array base.
+* **Array base** (configurable, §6.3):
+
+  | mooncake | `array-base = 0` (default) | `array-base = 1` |
+  |---|---|---|
+  | `xs[i]` | `xs[i + 1]` (`xs[0]` folds to `xs[1]`) | `xs[i]` |
+  | `for (i, x) in xs.enumerate()` | `for i1, x in xs do local i = i1 - 1` | `for i, x in xs do` |
+  | `xs.indexOf(v)`, string positions (`s.find`, `s.sub`) | adjusted by 1 | as in Luau |
+
+* **Reads (Q16).** `xs[i]` has type `T?`. Out-of-bounds is a nil that the type system makes you
+  handle. `xs.first()` and `xs.last()` are also `T?`, and `for` loops and `enumerate()` cover most
+  uses without indexing at all.
+* **Writes.** `xs[i] = v` works only on `MutArray`, and only for `0 ≤ i ≤ len` (base 0), where
+  `i == len` appends. Anything else would create a hole, so it's bounds-checked with one `#xs`
+  comparison. A release profile could drop the check later.
+* `xs.len()` becomes `#xs`, and `xs.push(v)` becomes `table.insert(xs, v)`.
+
+### 4.5 Plain classes (no metatable)
+
+This lowering applies to a **final class with no superclass and no interface impls**. Every method
+call is static, so the object is a plain table.
+
+```rust
+pub class Point(pub let x: Number, pub let y: Number);
+
+impl Point {
+    pub fn length(self) -> Number { math.sqrt(self.x * self.x + self.y * self.y) }
+    pub fn plus(self, o: Point) -> Point { Point(self.x + o.x, self.y + o.y) }
+    pub fn origin() -> Point { Point(0, 0) }                    // associated function
+}
+
+let d = Point(3, 4).plus(Point.origin()).length();
+```
+```lua
+export type Point = {
+	x: number,
+	y: number,
+}
+
+local Point = {}
+
+function Point.new(x: number, y: number): Point
+	return { x = x, y = y }
+end
+
+function Point.length(self: Point): number
+	return math.sqrt(self.x * self.x + self.y * self.y)
+end
+
+function Point.plus(self: Point, o: Point): Point
+	return Point.new(self.x + o.x, self.y + o.y)
+end
+
+function Point.origin(): Point
+	return Point.new(0, 0)
+end
+
+local d = Point.length(Point.plus(Point.new(3, 4), Point.origin()))
+```
+
+* No metatable, no `:` and no `__index`.
+* Fields appear in declaration order, all in one table constructor.
+* Class tables are declared together at the top of the file, before any method bodies.
+
+### 4.6 Classes with dynamic dispatch (metatable)
+
+This lowering applies to a class that is `open`/`abstract`, has a superclass, or has an interface
+impl, unless §4.7 applies. The class table doubles as the metatable. It's **flattened**: it
+contains its own methods plus direct references to every inherited method. A dynamic call is one
+`__index` lookup, and hand-written Luau can call any public method with `:`.
+
+```rust
+pub interface Named { fn name(self) -> String; }
+
+pub open class Animal(pub let label: String) {
+    pub let mut hp: Number = 100;
+}
+
+impl Animal {
+    pub open fn speak(self) -> String { "..." }
+    pub fn heal(self) { self.hp = 100; }              // final
+}
+
+impl Named for Animal {
+    fn name(self) -> String { self.label }            // final implementation
+}
+
+pub class Dog(label: String, pub let breed: String) : Animal(label);
+
+impl Animal for Dog {
+    fn speak(self) -> String { "Woof from ${self.breed}" }
+}
+
+fn greet(a: Animal) -> String { "${a.name()} says ${a.speak()}" }
+fn greetAny(n: Named) -> String { "hi ${n.name()}" }
+```
+```lua
+export type Named = {
+	name: (self: Named) -> string,
+}
+
+export type Animal = Named & {
+	label: string,
+	hp: number,
+	speak: (self: Animal) -> string,
+	heal: (self: Animal) -> (),
+}
+
+export type Dog = Animal & {
+	breed: string,
+}
+
+local Animal = {}
+Animal.__index = Animal
+local Dog = {}
+Dog.__index = Dog
+
+-- Animal
+function Animal.new(label: string): Animal
+	return (setmetatable({ label = label, hp = 100 }, Animal) :: any) :: Animal
+end
+
+function Animal.speak(self: Animal): string
+	return "..."
+end
+
+function Animal.heal(self: Animal)
+	self.hp = 100
+end
+
+function Animal.name(self: Animal): string
+	return self.label
+end
+
+-- Dog (flattened: inherited methods are copied in)
+Dog.heal = Animal.heal
+Dog.name = Animal.name
+
+function Dog.new(label: string, breed: string): Dog
+	return (setmetatable({ label = label, hp = 100, breed = breed }, Dog) :: any) :: Dog
+end
+
+function Dog.speak(self: Dog): string
+	return `Woof from {self.breed}`
+end
+
+local function greet(a: Animal): string
+	return `{Animal.name(a)} says {a:speak()}`   -- name is final on Animal: static; speak is open: dynamic
+end
+
+local function greetAny(n: Named): string
+	return `hi {n:name()}`                       -- through an interface: dynamic
+end
+```
+
+**Choosing the call form**, per call site:
+
+* **Static call `Owner.m(x)`.** Used when the method's implementation is known: the method is final,
+  or the receiver's type is a final class, or it's a `super` call.
+* **NAMECALL `x:m()`.** Used otherwise.
+
+**Luau types.** The types use intersections to mirror the nominal hierarchy:
+`Dog = Animal & {own members}`, and each interface impl intersects in the interface type. Each
+method's type keeps the `self` type of the class or interface that introduced it. Exact-signature
+overrides guarantee the intersected member types agree. This shape (intersections, flattened
+tables, the `setmetatable` cast, static and NAMECALL calls) passes `luau-analyze --mode=strict`
+under both the new and the old solver, and runs correctly.
+
+**Construction.**
+
+* **One allocation.** The object is built with one table constructor in base→derived field order.
+* **Inlined vs `__fields`.** Base field initializers are inlined when they're trivial (ctor params
+  or literals). Otherwise the base emits `Base.__fields(ctorArgs…)`, which returns the field values
+  as multiple returns.
+* **`init` blocks** become `C.__init(self, ctorArgs…)`. That function calls the base's `__init`
+  first.
+
+**No runtime type identity.** Because of §3.8, user classes never need `__is` tables or interface
+tokens. The only runtime type tests are engine `IsA` and sealed tags.
+
+### 4.7 Sealed hierarchies: tagged tables, no metatable (Q12)
+
+When **every class in a sealed hierarchy is sealed or final and none of them has an interface
+impl**, objects become tagged tables. Virtual calls become a generated closed-world switch.
+
+```rust
+pub sealed class Shape;
+impl Shape {
+    pub abstract fn area(self) -> Number;
+}
+
+pub class Circle(pub let r: Number) : Shape();
+impl Shape for Circle {
+    fn area(self) -> Number { math.pi * self.r * self.r }
+}
+
+pub class Rect(pub let w: Number, pub let h: Number) : Shape();
+impl Shape for Rect {
+    fn area(self) -> Number { self.w * self.h }
+}
+
+fn describe(s: Shape?) -> String {
+    when s {
+        nil => "nothing",
+        is Circle => "circle r=${s.r}",
+        is Rect => "rect ${s.w}x${s.h}, area ${s.area()}",
+    }
+}
+```
+```lua
+export type Circle = { __tag: "Circle", r: number }
+export type Rect = { __tag: "Rect", w: number, h: number }
+export type Shape = Circle | Rect
+
+local Shape = {}
+local Circle = {}
+local Rect = {}
+
+function Circle.new(r: number): Circle
+	return { __tag = "Circle", r = r }
+end
+
+function Circle.area(self: Circle): number
+	return math.pi * self.r * self.r
+end
+
+function Rect.new(w: number, h: number): Rect
+	return { __tag = "Rect", w = w, h = h }
+end
+
+function Rect.area(self: Rect): number
+	return self.w * self.h
+end
+
+-- closed-world dispatch for the abstract method
+function Shape.area(self: Shape): number
+	if self.__tag == "Circle" then
+		return Circle.area(self)
+	else
+		return Rect.area(self)
+	end
+end
+
+local function describe(s: Shape?): string
+	if s == nil then
+		return "nothing"
+	elseif s.__tag == "Circle" then
+		return `circle r={s.r}`
+	else
+		return `rect {s.w}x{s.h}, area {Rect.area(s)}`   -- s is statically Rect: direct call
+	end
+end
+```
+
+* **The last arm of an exhaustive `when` becomes a plain `else`.**
+* **Luau refines `__tag` natively** in both solvers (verified).
+* **Intermediate sealed classes** become unions of their leaves. `x is Polygon` becomes
+  `(x.__tag == "Square" or x.__tag == "Tri")`.
+* **Fields declared on the sealed base** are emitted into every leaf.
+* **Fallback.** If the conditions above aren't met, the hierarchy uses the §4.6 form, and `when`
+  compares `getmetatable(s :: any)` against each leaf class table. The `:: any` is needed for the
+  old solver (verified).
+* **Bonus.** Tagged values have no metatable, so they survive Actor messaging intact (§11).
+
+### 4.8 Engine interop
+
+| mooncake | Luau |
+|---|---|
+| `part.Anchored = true;` | `part.Anchored = true` |
+| `inst.FindFirstChild("Hat")` | `inst:FindFirstChild("Hat")` |
+| `Part()` (class tagged creatable) | `Instance.new("Part")` |
+| `Players.GetPlayers()` (class tagged Service) | file-top `local Players = game:GetService("Players")`, then `Players:GetPlayers()` |
+| `inst is Part` | `inst:IsA("Part")` |
+| `Vector3(0, 10, 0)` / `Vector3.zero` | `Vector3.new(0, 10, 0)` / `Vector3.zero` |
+| `a + b` on `Vector3` | `a + b` (declared with `operator add`) |
+| `Enum.Material.Neon` | `Enum.Material.Neon` |
+
+The typed lookup intrinsics, which keep `is` out of user code at the boundary:
+
+| mooncake | Type | Luau |
+|---|---|---|
+| `inst.findChild::<T>(name)` | `T?` | `local c = inst:FindFirstChild(name)`, then `if c ~= nil and c:IsA("T") then c :: T else nil` |
+| `inst.firstChildOf::<T>()` | `T?` | `inst:FindFirstChildWhichIsA("T") :: T?` |
+| `inst.firstAncestorOf::<T>()` | `T?` | `inst:FindFirstAncestorWhichIsA("T") :: T?` |
+| `inst.childrenOf::<T>()` | `Array<T>` | filtered `GetChildren()`. In a `for`, it's fused into the loop with no intermediate array (see the Tour). |
+| `inst.descendantsOf::<T>()` | `Array<T>` | same over `GetDescendants()` |
+| `await inst.waitForChild::<T>(name)` | `T` | `WaitForChild` + an `IsA` check that panics with a clear message. It yields, so it needs `await` (§3.11). |
+
+User classes can't extend engine classes in v1. §10 has the plan for that.
+
+### 4.9 Files and modules
+
+* **One `.mc` file produces one `.luau` file**, mirroring Rojo's naming (`foo.server.mc` becomes
+  `foo.server.luau`).
+* **Module files** contain only declarations (Q6). They end with `return { … }` listing the `pub`
+  items. `pub` classes and interfaces are `export type`; private ones are plain `type`.
+* **Imports between mooncake files are out of v1 scope.** `DefId`s carry a `FileId` so imports can
+  be added later.
+
+### 4.10 Source maps
+
+* **Mapping file.** The Luau printer records `(gen_line, gen_col) → (file, src_line, src_col)` for
+  every node it emits. From the first codegen milestone on, it writes a standard **Source Map v3**
+  file, `foo.luau.map`.
+* **Debug comments.** `--line-comments` additionally emits `-- foo.mc:12` at the end of each
+  statement line.
+* **Later.** `mooncake symbolize` will rewrite Roblox error traces using the map.
+
+---
+
+## 5. Engine bindings
+
+**Pipeline.**
+
+```
+API-Dump.json (pinned, MaximumADHD/Roblox-Client-Tracker)
+    + bindings/overrides.toml (nullability, renames, skips, contexts)
+    + bindings/datatypes.d.mc (hand-written: Vector3, Color3, CFrame…)
+        │  cargo xtask gen-bindings --dump <path> [--classes <allowlist>]
+        ▼
+bindings/engine.d.mc   (generated, committed, header records dump version + hash)
+```
+
+```rust
+// Generated from API-Dump version-<hash>. Do not edit.
+extern class Instance {
+    @thread_safety(ReadSafe) let mut Name: String;
+    @thread_safety(ReadSafe) let mut Parent: Instance?;
+    @thread_safety(ReadSafe) let ClassName: String;
+    @thread_safety(Safe) fn FindFirstChild(name: String, recursive: Bool = false) -> Instance?;
+    @hidden @thread_safety(Safe) fn IsA(className: String) -> Bool;      // use `is` / typed lookups
+    @thread_safety(Unsafe) fn Destroy();
+    @yields @thread_safety(Unsafe) fn WaitForChild(name: String) -> Instance;
+}
+@creatable extern class Part : FormFactorPart { … }
+@service extern class Players : Instance { … }
+extern let workspace: Workspace;
+```
+
+* **Attributes kept on every member:** ThreadSafety, `@yields`, `@deprecated` and `@security(...)`.
+  v1 only acts on `@deprecated`, as a warning. Members with non-`None` security are omitted.
+* **Nullability.** By default, every property and method return of a **Class** type is nullable.
+  `overrides.toml` marks the known non-null ones.
+* **Stringly APIs** (`IsA`, `GetService`, `Instance.new`, `FindFirstChildWhichIsA`, …) are
+  `@hidden`. They're reachable only through the typed sugar in §4.8.
+* **Execution context.** `overrides.toml` tags classes and members `@context(server)` or
+  `@context(client)`. The API dump doesn't record this, so the list is maintained by hand. v1
+  enforces it (§3.10, M8).
+* **v1 allowlist.** It covers these classes and their ancestors: `Instance`, `PVInstance`,
+  `BasePart`, `FormFactorPart`, `Part`, `Model`, `Workspace` (+`WorldRoot`, `RootInstance`),
+  `Players`, `Player`, `DataModel`/`ServiceProvider`, `LuaSourceContainer`. It also covers the enums
+  those members reference.
+* **Skipped members.** A member whose type isn't bound (events and callbacks, until function types
+  exist) is skipped and listed in a trailing comment.
+* **Data types** are hand-written, as a minimal subset.
+* **Prelude.** `prelude.d.mc` declares `print`, `warn`, `panic(msg: String) -> Never` (which lowers
+  to Luau `error(msg)`), `math`, and the built-in methods on `String`/`Array`/`Map`/`Int`/`Number`.
+* **Throwing APIs (post-v1, with §3.9).** `overrides.toml` tags members whose failures are expected
+  in normal operation with `@throws(DataStoreError)` and similar. Their generated signatures return
+  `Result`. Until Results land, these members are omitted from the bindings rather than exposed as
+  calls that can throw.
+
+---
+
+## 6. Compiler architecture
+
+### 6.1 Workspace layout
+
+```
+mooncake/
+├── Cargo.toml                 # [workspace]
+├── flake.nix                  # + luau, luau-lsp, cargo-insta in devShell
+├── DESIGN.md
+├── bindings/
+│   ├── prelude.d.mc
+│   ├── datatypes.d.mc
+│   ├── engine.d.mc            # generated
+│   └── overrides.toml
+├── crates/
+│   ├── mooncake_span/         # FileId, Span, SourceDb, Diagnostic, ariadne rendering
+│   ├── mooncake_syntax/       # lexer, lossless CST (rowan) + typed AST layer, parser + recovery, tree dump (Q22)
+│   ├── mooncake_sema/         # resolve/, hir, types (TyCtx), check/{expr,stmt,class,impl,when,flow}, exhaust
+│   ├── mooncake_luau/         # lower (HIR → Luau AST), luau_ast, printer + source map, names, repr
+│   ├── mooncake_driver/       # manifest, bindings loading, pipeline, outputs
+│   └── mooncake_cli/          # `mooncake build|check|ast` (bin: mooncake)
+├── xtask/                     # gen-bindings
+└── tests/                     # cases/**/*.mc + snapshots
+```
+
+### 6.2 Pipeline and IR
+
+```
+source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
+       ─resolve→ HIR (DefIds, LocalIds, resolved paths, class graph, impl table)
+       ─check→ typed HIR (expr types, smart-cast notes, dispatch kind per call, class repr)
+       ─lower→ Luau AST ─print→ .luau + .luau.map
+```
+
+* **IR storage.** Arena-allocated IRs with typed index newtypes. Types are interned in a `TyCtx`.
+* **Facts the checker records for lowering.** Static vs dynamic dispatch, needed casts, the class
+  representation and the array base are decided in sema and stored on the HIR. Lowering stays
+  deterministic and dumb.
+* **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
+  rendering.
+* **Dependencies:** `ariadne`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
+  and `clap`.
+
+### 6.3 Project manifest: `mooncake.toml`
+
+```toml
+[package]
+name = "my-game"
+
+[build]
+src = "src"
+out = "out"
+
+[language]
+array-base = 0          # 0 (default) or 1; applies to indexing, enumerate(), indexOf, string positions
+
+[contexts]              # module-file contexts (§3.10); script files take theirs from the suffix
+server = ["src/server"]
+client = ["src/client"]
+shared = ["src/shared"]
+```
+
+The CLI finds the manifest by walking up from the current directory. Without one, it uses the
+defaults.
+
+---
+
+## 7. Testing
+
+* **Snapshot tests (insta).** `insta::glob!` over `tests/cases/**/*.mc`. Each case produces whichever
+  of `tokens`, `ast`, `diagnostics` and `luau` snapshots apply. Error cases must produce diagnostics
+  and no output.
+* **Array base.** Cases can set `// array-base: 1` to run under the other base. The array tests run
+  under both.
+* **Strict type check of the output:**
+  * **Pure-language cases:** `luau-analyze --mode=strict`, under both the new and old solver.
+  * **Engine cases:** `luau-lsp analyze --platform=roblox` with vendored, pinned Roblox definitions.
+  * If a tool isn't on `PATH`, the test prints a skip notice.
+* **Runtime tests.** `// expect-output:` lines are checked by running the output with `luau`. This
+  covers construction order, dispatch and `when`.
+* **Unit tests** cover lexer edge cases, exhaustiveness and LUB.
+
+---
+
+## 8. Milestones
+
+Each milestone ends with a green `cargo test` (including the Luau checks) and `cargo clippy -D warnings`.
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | Workspace scaffold, flake devShell (+luau, luau-lsp, cargo-insta), span/diagnostic crate, test harness, vendored luau-lsp defs | `cargo test` runs the empty harness; `nix develop` has all tools |
+| M1 | Lexer, incl. interpolation modes and nested comments | token snapshots + lexer-error diagnostics |
+| M2 | Parser + syntax tree + recovery for the whole §2 grammar (incl. impl blocks and `.d.mc`) | tree and parse-error snapshots, incl. recovery cases |
+| M3 | Name resolution, decl-file loading, prelude, class graph + impl-table checks | resolution-error snapshots |
+| M4 | Type checker + codegen for functions, lets, primitives (Int/Number), control flow, strings, Array/MutArray/Map/MutMap (both bases); source maps; `mooncake.toml`; `mooncake build` | end-to-end snapshots pass luau-analyze (both solvers) + runtime tests |
+| M5 | Nullability: `T?`, `?.`, `?:`, flow analysis and smart casts | nil-safety error snapshots, strict-clean output |
+| M6 | Classes + impl blocks: plain and metatable reps, interfaces, inheritance, two-phase construction, `super`, associated fns | construction-order runtime tests, dispatch snapshots |
+| M7 | Sealed + `when` + exhaustiveness + tagged rep + the `is` rules (§3.8) + `specialize` (§3.8.1) | exhaustiveness, E0410 and missing-`FAST PATH` diagnostics, tagged-output snapshots |
+| M8 | Engine bindings: generator, overrides, data types, enums, services/creatable/`is`→`IsA`, typed lookup intrinsics, server/client/shared context checks (§3.10), `await`/`yields` checks (§3.11) | basic Instance programs type-check under luau-lsp Roblox defs; context-violation diagnostics |
+
+**After v1 (proposed order, each one to be re-planned before it starts):**
+
+| # | Milestone |
+|---|---|
+| M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings |
+| M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules |
+| M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) |
+| M12 | Default and named arguments (Q25) |
+| M13+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics |
+
+---
+
+## 9. Deliberately out of v1
+
+These are designed around but not built:
+
+* user generics;
+* lambdas and function types, and therefore events (Q7);
+* imports between `.mc` files;
+* nested classes;
+* interface default methods and fields;
+* `enum class`, data classes, `as?`;
+* `Result` and `?` (§3.9). v1 has `panic` only, and leaves out the engine members that can throw;
+* extending engine types (§10);
+* concurrency and parallelism (§11);
+* typed remotes, the Rojo instance tree, typed attributes and tags.
+
+---
+
+## 10. Keeping `is` rare
+
+**Should the language steer programmers away from `is`? Yes, but not uniformly.** There are two
+very different uses of `is`:
+
+* **Matching on a closed set** (`when cmd { is MoveTo => … }`) is pattern matching over an ADT. It's
+  exhaustive, it's checked when a variant is added, and it's the honest way to model "one of these
+  N things". The language makes it the easy path: `when`, smart casts, and tagged tables that are
+  cheap at runtime.
+* **Type switches on an open set** (`if enemy is Slime`) hide a missing method. They silently go
+  stale when someone adds a subclass, and they spread knowledge of concrete types through the code.
+  The language makes this *impossible* for user types and *unnecessary* for engine types.
+
+How the design does that:
+
+1. **The §3.8 rule (Q15).** `is` works only on sealed hierarchies and engine classes. The error
+   message points at the two good fixes: add a method, or seal the hierarchy. Impl blocks make
+   "add a method" cheap and visible. A side effect is that user classes never need runtime type
+   identity, so there are no `__is` tables in the output.
+2. **Typed lookups at the engine boundary (v1, M8).** Most `is` in Roblox code is
+   `FindFirstChild(name)` followed by a class check, or a loop with a class filter.
+   `findChild::<T>`, `childrenOf::<T>` and the other intrinsics in §4.8 do both in one typed
+   operation. `when inst { is … }` stays available for the genuine "could be several engine
+   classes" case, and always needs `else`.
+3. **Typed instance tree (later).** Rojo's project file lets the compiler type
+   `workspace.Map.Spawn` as `Part` statically, which removes most lookups and checks entirely. Typed
+   CollectionService tags do the same for tagged instances.
+4. **Extending engine types without subclassing (later).** Impl blocks give a natural route:
+   * **Extension methods:** `impl Model { pub fn health(self) -> Number { … } }`. These are
+     statically dispatched (`Model_health(m)`), and their names may not clash with engine members.
+   * **Interface impls for engine classes:** `impl Damageable for Humanoid { … }`. These let engine
+     objects take part in polymorphism instead of being type-switched.
+     * *Cost:* an interface with an engine implementor can't use `x:m()`, so calls through it
+       compile to a dispatch on `typeof(x) == "Instance"` plus a `ClassName` → impl table.
+     * *Why that table is cheap to build:* it's precomputed from the API dump, including every
+       subclass.
+     * *Who pays:* only interfaces that actually have engine implementors.
+   * **Components:** `component Enemy for Model { … }` attaches a typed domain object to an
+     instance, and `hit.component::<Enemy>()` returns `Enemy?`.
+     * *What it replaces:* the "I got a Part from `Touched`, which Enemy is it?" pattern, which
+       today is solved with is-chains, attribute strings or hand-rolled registries.
+     * *Lowering:* a weak-keyed registry, cleaned up on `Destroying`.
+5. **A sanctioned exit for performance.** When a concrete type genuinely has a faster path,
+   `specialize` (§3.8.1) allows it. There must be a generic `else` arm that's correct on its own,
+   targets must be concrete, and a `// FAST PATH:` justification is mandatory. That makes
+   optimizations visible and reviewable, without reopening the door to type-switch logic, and it
+   needs no runtime type information beyond what already exists.
+6. **Lints.** A chain like `if x is A … else if x is B …` gets a warning suggesting `when`.
+
+---
+
+## 11. Future: concurrency, parallelism, message passing (not v1)
+
+### What's painful in Roblox Luau today
+
+* **Fire-and-forget threads.** `task.spawn`/`task.delay` threads have no owner. Their errors vanish
+  into the output, nothing can cancel them as a group, and nothing ties their lifetime to the
+  player, round or instance they serve.
+* **Manual cleanup.** Every `:Connect` returns a connection someone must remember to `Disconnect`.
+  Maid, Trove and Janitor exist only to compensate.
+* **Invisible yields.** Every yielding call (`WaitForChild`, `GetAsync`, `:Wait()`, `task.wait`) is
+  a point where other code can run. Check-then-act across a yield is the most common Roblox race,
+  and nothing in the source marks it.
+* **Waiting for the first of several things** (an event *or* a timeout) needs connections plus a
+  BindableEvent or a Promise library. That's verbose and easy to leak.
+* **Parallel Luau is hard to use.** Actors need cloned scripts and string topics. `SendMessage`
+  payloads silently lose metatables and functions. Code has to dance between `task.desynchronize`
+  and `task.synchronize`, and thread safety is checked only at runtime, by erroring.
+
+### Design sketch (illustrative syntax)
+
+**1. Visible yield points and a `yields` effect.**
+
+Luau threads are stackful coroutines, so there's no runtime "function colouring". `await` compiles
+to nothing; it exists so readers and the compiler can see where interleaving happens.
+
+```rust
+pub fn loadProfile(player: Player) yields -> Profile {
+    let data = await store.GetAsync("p_${player.UserId}");
+    …
+}
+```
+
+* The `yields` effect is inferred for private functions and must be written in `pub` signatures.
+* Calls to `@yields` engine members, and to yielding functions, need `await`.
+* `atomic { … }` rejects any `await` inside it, so a check-then-act sequence is provably
+  uninterrupted.
+
+**2. Structured concurrency with scopes.**
+
+```rust
+fn onJoin(player: Player) yields {
+    scope(until: player) {                             // ends when the player leaves (or the instance is destroyed)
+        spawn { autosaveLoop(player) };
+        spawn { regenLoop(player) };
+        on player.CharacterAdded |character| { equipLoadout(character); }   // connection owned by the scope
+        defer { print("${player.Name} cleaned up"); }
+    }
+}
+```
+
+* **Lifetimes.** Child threads can't outlive their scope, and the scope waits for its children.
+* **Errors.** An error in one child cancels its siblings and is re-raised from the scope (as in
+  Kotlin and Trio).
+* **Cancellation.** It's cooperative: the compiler inserts a check after every `await`, unwinding
+  runs `defer` blocks, and every `on` connection is disconnected. This replaces Maid and Trove.
+* **Lowering.** A small runtime module provides the scope objects (child thread list and cleanup
+  stack), using `task.spawn` and `task.cancel`. The cancellation sentinel is caught at the scope
+  boundary with `pcall`; Luau can yield through `pcall`.
+
+**3. `select` and timeouts.**
+
+```rust
+let outcome = select {
+    hit = await part.Touched => Outcome.Hit(hit),
+    await sleep(5.0) => Outcome.Timeout,
+};
+```
+
+This lowers to: connect every arm, yield; the first arm to fire resumes the thread and disconnects
+the rest. `withTimeout(5) { … }` is sugar over a child scope.
+
+**4. Channels, Go-style, inside one VM.**
+
+* `Channel<T>(capacity)` with `await ch.send(v)` and `await ch.recv()`. `recv` returns `T?`, which is
+  nil once the channel is closed.
+* Channels can be used in `select`, and the implementation is pure coroutines.
+* Go-style communication, **not** Go-style unstructured `go`: `spawn` exists only inside a scope.
+
+**5. Parallelism with typed actors.**
+
+```rust
+actor Pathfinder {
+    let mut cache: Map<Int, Path> = Map();             // per-actor state (each Actor is its own VM)
+    parallel fn solve(self, req: PathRequest) -> PathResult { … }
+}
+
+let pool = Pathfinder.pool(4);
+let path = await pool.solve(req);
+```
+
+* **Generated plumbing.** The compiler generates the Actor instances, the worker script, topic
+  names, request ids, reply routing and serialization.
+* **`Sendable` check.** Arguments and results must be sendable: primitives, engine data types,
+  Instance refs, arrays and maps of sendables, and plain or tagged classes. Those are plain tables,
+  so they survive the trip. Metatable classes and functions are compile errors, instead of data that
+  silently disappears.
+
+**6. Phase checking (`parallel fn`)** using the ThreadSafety data the bindings already keep:
+
+* In a parallel context, calling an `Unsafe` member is an error, and writing a property is allowed
+  only if it's `Safe`.
+* Functions have a phase: sync (the default), `parallel`, or `any` (inferred when they touch only
+  `Safe` members).
+* `synchronize { … }` switches to the serial phase explicitly. It lowers to `task.synchronize()` …
+  `task.desynchronize()`.
+* `parallel for x in xs with 8 { … }` fans the work out over an actor pool and gathers results in
+  order. The body must be parallel-safe and capture only sendable values.
+* `Shared<T>` wraps `SharedTable` for sendable `T`.
+
+### What this means for v1, now
+
+* Reserve the keywords (done, §1).
+* Keep `@yields` and ThreadSafety in the bindings (done).
+* `await` and the `yields` effect are already in v1 (§3.11), so adding concurrency later isn't a
+  breaking change.
+* Function types (post-v1) carry the `yields` and phase effects from day one.
+* "No runtime library" stays true for v1. Concurrency will add an optional runtime module that's
+  only emitted when used.
+
+---
+
+## 12. Decisions
+
+### Decided
+
+| # | Decision |
+|---|---|
+| Q1 | Semicolons + Rust tail-expression rule |
+| Q2 | `Int` and `Number` (§3.1) |
+| Q3 | Array base configurable in `mooncake.toml`, default 0 (§6.3) |
+| Q4 | `let` / `let mut` (locals and fields) |
+| Q5 | `nil` |
+| Q6 | Top-level statements only in `.server.mc`/`.client.mc` |
+| Q7 | Lambdas/function types not in v1; they're M9 |
+| Q8 | No `!!` |
+| Q9 | Explicit `self`: a parameter, and `self.x` for field access. Field initializers can't see other fields. |
+| Q10 | Two-phase construction |
+| Q11 | File-private by default, `pub` to export |
+| Q12 | Tagged tables for closed, interface-free sealed hierarchies |
+| Q13 | luau-lsp for engine tests, luau-analyze for pure-language tests |
+| Q14 | `.mc` |
+| Q15 | `is` only on sealed and engine types (§3.8). I took your message as agreement, plus `specialize` as the exit for fast paths (Q28). |
+| Q16 | `xs[i]: T?` (§4.4) |
+| Q17 | `Result<T, E>` with sealed-class errors, lowered to Luau multiple returns. `error()` is renamed to `panic()`. Throwing engine APIs return `Result` through `pcall` (§3.9). |
+| Q18 | `await` + the `yields` effect from v1 (§3.11) |
+| Q19 | `Array`/`MutArray`, `Map`/`MutMap` split, with covariant read-only views (§3.2) |
+| Q20 | Turbofish `::<T>` for type args; `.` for associated items and enums |
+| Q21 | Server/client/shared contexts, enforced in v1 (§3.10) |
+| Q22 | Lossless CST (rowan) + typed AST layer |
+| Q23 | User `.d.mc` declarations for Luau/Wally interop, right after v1, together with imports (M10) |
+| Q24 | `interface` |
+| Q25 | Default and named arguments, post-v1 (M12) |
+| Q26 | `a.div(b)` |
+| Q27 | Per-package array base, plus a lint on `pub` signatures that take or return indices |
+| Q28 | `specialize` for type-specialized fast paths: mandatory generic `else`, concrete targets only, compiler-enforced `// FAST PATH:` comment. `unsafe { }` + `// SAFETY:` is reserved for genuinely unchecked operations later. (§3.8.1) |
+| Q29 | `Result` is second-class (return types, locals, `when`, `?`, receivers), which keeps its lowering allocation-free (§3.9) |
+| Q30 | `?` converts errors through an `@from` single-param variant; otherwise use an explicit `when` (§3.9) |
+| Q31 | Module contexts come from the `[contexts]` directory mapping in `mooncake.toml` (§3.10, §6.3) |
+| Q32 | Engine error classes have typed variants for known codes, plus a residual `Other(code: Int?, message: String)` (§3.9) |
+| — | Classes use Rust-style impl blocks (§3.5) |

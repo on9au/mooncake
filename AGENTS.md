@@ -24,8 +24,18 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 - **NixOS.** All tooling comes from the flake dev shell (`nix develop`, or direnv with `use flake`).
   Add new tools to `flake.nix`; don't rely on global installs.
-- **Luau tools.** `luau` and `luau-analyze` (0.738) and `luau-lsp` are on the host `PATH`. M0 adds
-  them to the flake.
+- **Dev shell tools.** Besides the Rust toolchain, the shell provides `cargo-insta`, `luau` and
+  `luau-analyze` (0.748), and `luau-lsp` (1.69). Run checks inside the shell, so the versions match
+  `flake.lock` and not whatever the host has installed.
+- **Pinned data files.** The shell also exports two files fetched and pinned by `flake.nix`:
+  - `MOONCAKE_ROBLOX_DEFS`: luau-lsp's Roblox type definitions at game-script security level.
+  - `MOONCAKE_API_DUMP`: the Roblox API dump the engine bindings are generated from.
+
+  To update either, change the URL in `flake.nix` and refresh its hash with
+  `nix store prefetch-file <url>`. Keep the definitions' tag equal to the luau-lsp version.
+- **Platforms.** x86_64-linux, aarch64-linux and aarch64-darwin. This nixpkgs no longer supports
+  x86_64-darwin.
+- **Formatting `flake.nix`.** Run `nix fmt` (alejandra).
 
 ## Commands
 
@@ -33,10 +43,12 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 cargo build
 cargo test
 cargo clippy -- -D warnings
-cargo insta review                                  # after M0 adds cargo-insta
+cargo insta review
 luau-analyze --mode=strict out.luau                 # new solver (default)
 luau-analyze --mode=strict --solver=old out.luau
 luau out.luau                                       # run generated code
+luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS" \
+  --flag:LuauSolverV2=false out.luau                # engine code; flags go before the file
 ```
 
 ## Testing (DESIGN.md §7)
@@ -45,9 +57,11 @@ luau out.luau                                       # run generated code
   diagnostics and Luau output. Review snapshot diffs before accepting them.
 - **Pure-language output** must pass `luau-analyze --mode=strict` under both the new and old
   solver.
-- **Engine output** is checked with `luau-lsp analyze --platform=roblox` against the vendored Roblox
-  definitions, because `luau-analyze` doesn't know Roblox types.
-- **Missing tools.** If a checker isn't installed, the test prints a skip notice instead of failing.
+- **Engine output** is checked with `luau-lsp analyze --platform=roblox` against
+  `$MOONCAKE_ROBLOX_DEFS`, under both solvers (`--flag:LuauSolverV2=true|false`). `luau-analyze`
+  doesn't know Roblox types.
+- **Missing tools.** If a checker or `$MOONCAKE_ROBLOX_DEFS` is missing (outside the dev shell), the
+  test prints a skip notice instead of failing.
 - **Runtime checks.** `// expect-output:` lines in a case are checked by running the output with
   `luau`.
 
@@ -60,8 +74,8 @@ These are tested facts; don't re-derive them.
 - **Old solver workarounds:** it needs `getmetatable(x :: any)`, and class tables used as table keys
   need `:: any`.
 - **Refinement Luau does on its own:** `~= nil` / `== nil`, early `return`/`error`, `and` chains, and
-  singleton tag checks (`s.__tag == "Circle"`). It doesn't refine on metatable comparisons, so
-  codegen emits casts there.
+  singleton tag checks (`s.__tag == "Circle"`). With the Roblox definitions, luau-lsp also refines
+  on `x:IsA("Part")`. It doesn't refine on metatable comparisons, so codegen emits casts there.
 - **Arrays:** Luau arrays are invariant, and `{ read T }` works only in the new solver. Covariant
   `Array` upcasts therefore emit `:: any`.
 - **Parsing:** a statement that starts with `(` on a new line is parsed as a new statement, not a

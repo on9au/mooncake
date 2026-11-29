@@ -951,6 +951,8 @@ applies. These cases were verified under both solvers:
 * early `return`/`error`
 * `and` chains
 * singleton tag checks
+* `x:IsA("Part")` on engine types: luau-lsp's Roblox definitions refine on it. That was verified
+  with the pinned definitions under both solvers, and an unrefined access is correctly rejected.
 
 Everything else gets an explicit downcast. When a narrowed variable is used more than once in a
 region, codegen binds it once (`local part = child :: BasePart`) instead of casting at every use.
@@ -1279,10 +1281,10 @@ User classes can't extend engine classes in v1. §10 has the plan for that.
 **Pipeline.**
 
 ```
-API-Dump.json (pinned, MaximumADHD/Roblox-Client-Tracker)
+API-Dump.json (MaximumADHD/Roblox-Client-Tracker, pinned by the flake as $MOONCAKE_API_DUMP)
     + bindings/overrides.toml (nullability, renames, skips, contexts)
     + bindings/datatypes.d.mc (hand-written: Vector3, Color3, CFrame…)
-        │  cargo xtask gen-bindings --dump <path> [--classes <allowlist>]
+        │  cargo xtask gen-bindings [--dump <path>] [--classes <allowlist>]   (--dump defaults to $MOONCAKE_API_DUMP)
         ▼
 bindings/engine.d.mc   (generated, committed, header records dump version + hash)
 ```
@@ -1335,7 +1337,7 @@ extern let workspace: Workspace;
 ```
 mooncake/
 ├── Cargo.toml                 # [workspace]
-├── flake.nix                  # + luau, luau-lsp, cargo-insta in devShell
+├── flake.nix                  # dev shell: Rust, luau, luau-lsp, cargo-insta, pinned Roblox defs + API dump
 ├── DESIGN.md
 ├── bindings/
 │   ├── prelude.d.mc
@@ -1401,7 +1403,8 @@ defaults.
   positions and bounds-checked writes.
 * **Strict type check of the output:**
   * **Pure-language cases:** `luau-analyze --mode=strict`, under both the new and old solver.
-  * **Engine cases:** `luau-lsp analyze --platform=roblox` with vendored, pinned Roblox definitions.
+  * **Engine cases:** `luau-lsp analyze --platform=roblox` with the Roblox definitions pinned by the
+    flake (`$MOONCAKE_ROBLOX_DEFS`). It runs under both solvers via `--flag:LuauSolverV2=true|false`.
   * If a tool isn't on `PATH`, the test prints a skip notice.
 * **Runtime tests.** `// expect-output:` lines are checked by running the output with `luau`. This
   covers construction order, dispatch and `when`.
@@ -1415,7 +1418,7 @@ Each milestone ends with a green `cargo test` (including the Luau checks) and `c
 
 | # | Milestone | Done when |
 |---|---|---|
-| M0 | Workspace scaffold, flake devShell (+luau, luau-lsp, cargo-insta), span/diagnostic crate, test harness, vendored luau-lsp defs | `cargo test` runs the empty harness; `nix develop` has all tools |
+| M0 | Workspace scaffold, span/diagnostic crate, test harness wired to the dev shell's Luau tools and pinned Roblox definitions | `cargo test` runs the empty harness; `nix develop` has all tools |
 | M1 | Lexer, incl. interpolation modes and nested comments | token snapshots + lexer-error diagnostics |
 | M2 | Parser + syntax tree + recovery for the whole §2 grammar (incl. impl blocks and `.d.mc`) | tree and parse-error snapshots, incl. recovery cases |
 | M3 | Name resolution, decl-file loading, prelude, class graph + impl-table checks | resolution-error snapshots |

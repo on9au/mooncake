@@ -1,11 +1,10 @@
 # mooncake
 
-mooncake is a programming language for Roblox games. It turns your code into regular Luau that runs
-in Roblox, and it catches common bugs before you press Play, such as using something that might be
-nil or misspelling a class name.
+mooncake is a statically typed language that compiles to readable, `--!strict` Roblox Luau. Nil
+errors, misspelled class names and unhandled cases become compile errors instead of runtime bugs.
 
-Under the hood it's statically typed, with Kotlin-style semantics and Rust-style syntax. The compiler
-is written in Rust. The aim is Roblox code that stays maintainable as it grows:
+It borrows Kotlin's semantics and Rust's syntax, and the compiler is written in Rust. The aim is
+Roblox code that stays maintainable as it grows:
 
 - **Null safety.** Nullable types are explicit (`Part?`), and smart casts, `?.` and `?:` handle
   them. Engine APIs that can return nil are typed that way.

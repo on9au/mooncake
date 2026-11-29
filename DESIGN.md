@@ -33,9 +33,8 @@ compiles to idiomatic Luau that passes `--!strict`. The compiler is written in R
 ## Tour
 
 These examples use the decided syntax: semicolons, `let`/`let mut`, `nil`, explicit `self`, `pub`,
-and impl blocks. Arrays are 0-based (the default; it's configurable per project, §6.3). Where an
-example depends on a still-open question, the comment says so. Every engine member used here is in
-the v1 binding allowlist (§5).
+and impl blocks. Indexes are always 0-based (§4.4). Every engine member used here is in the v1
+binding allowlist (§5).
 
 ### Functions, locals, expressions
 
@@ -962,19 +961,22 @@ region, codegen binds it once (`local part = child :: BasePart`) instead of cast
 * `!x`, `&&`, `||` and `!=` become `not x`, `and`, `or` and `~=`.
 * `for x in xs` becomes `for _, x in xs do`.
 * **Ranges.** `for i in a..b` becomes `for i = a, b - 1 do`, and `..=` becomes `for i = a, b do`.
-  Literal bounds are folded. Ranges are plain numbers and don't depend on the array base.
-* **Array base** (configurable, §6.3):
+  Literal bounds are folded.
+* **Indexes are always 0-based (Q3).** That covers arrays, `enumerate()`, `indexOf`, and string
+  positions (`s.find`, `s.sub`). It isn't configurable, so an index means the same thing in every
+  mooncake project and package. The `+1`/`-1` shift to Luau's 1-based tables happens only in the
+  generated code:
 
-  | mooncake | `array-base = 0` (default) | `array-base = 1` |
-  |---|---|---|
-  | `xs[i]` | `xs[i + 1]` (`xs[0]` folds to `xs[1]`) | `xs[i]` |
-  | `for (i, x) in xs.enumerate()` | `for i1, x in xs do local i = i1 - 1` | `for i, x in xs do` |
-  | `xs.indexOf(v)`, string positions (`s.find`, `s.sub`) | adjusted by 1 | as in Luau |
+  | mooncake | Luau |
+  |---|---|
+  | `xs[i]` | `xs[i + 1]` (`xs[0]` folds to `xs[1]`) |
+  | `for (i, x) in xs.enumerate()` | `for i1, x in xs do local i = i1 - 1` (the shift is dropped when `i` is only used to index `xs`) |
+  | `xs.indexOf(v)`, `s.find(…)`, `s.sub(i, j)` | positions shifted by 1 at the boundary |
 
 * **Reads (Q16).** `xs[i]` has type `T?`. Out-of-bounds is a nil that the type system makes you
   handle. `xs.first()` and `xs.last()` are also `T?`, and `for` loops and `enumerate()` cover most
   uses without indexing at all.
-* **Writes.** `xs[i] = v` works only on `MutArray`, and only for `0 ≤ i ≤ len` (base 0), where
+* **Writes.** `xs[i] = v` works only on `MutArray`, and only for `0 ≤ i ≤ len`, where
   `i == len` appends. Anything else would create a hole, so it's bounds-checked with one `#xs`
   comparison. A release profile could drop the check later.
 * `xs.len()` becomes `#xs`, and `xs.push(v)` becomes `table.insert(xs, v)`.
@@ -1362,7 +1364,7 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
 
 * **IR storage.** Arena-allocated IRs with typed index newtypes. Types are interned in a `TyCtx`.
 * **Facts the checker records for lowering.** Static vs dynamic dispatch, needed casts, the class
-  representation and the array base are decided in sema and stored on the HIR. Lowering stays
+  representation and index shifts are decided in sema and stored on the HIR. Lowering stays
   deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
   rendering.
@@ -1378,9 +1380,6 @@ name = "my-game"
 [build]
 src = "src"
 out = "out"
-
-[language]
-array-base = 0          # 0 (default) or 1; applies to indexing, enumerate(), indexOf, string positions
 
 [contexts]              # module-file contexts (§3.10); script files take theirs from the suffix
 server = ["src/server"]
@@ -1398,8 +1397,8 @@ defaults.
 * **Snapshot tests (insta).** `insta::glob!` over `tests/cases/**/*.mc`. Each case produces whichever
   of `tokens`, `ast`, `diagnostics` and `luau` snapshots apply. Error cases must produce diagnostics
   and no output.
-* **Array base.** Cases can set `// array-base: 1` to run under the other base. The array tests run
-  under both.
+* **Indexing.** Runtime tests cover the 0-based shift: indexing, `enumerate()`, `indexOf`, string
+  positions and bounds-checked writes.
 * **Strict type check of the output:**
   * **Pure-language cases:** `luau-analyze --mode=strict`, under both the new and old solver.
   * **Engine cases:** `luau-lsp analyze --platform=roblox` with vendored, pinned Roblox definitions.
@@ -1420,7 +1419,7 @@ Each milestone ends with a green `cargo test` (including the Luau checks) and `c
 | M1 | Lexer, incl. interpolation modes and nested comments | token snapshots + lexer-error diagnostics |
 | M2 | Parser + syntax tree + recovery for the whole §2 grammar (incl. impl blocks and `.d.mc`) | tree and parse-error snapshots, incl. recovery cases |
 | M3 | Name resolution, decl-file loading, prelude, class graph + impl-table checks | resolution-error snapshots |
-| M4 | Type checker + codegen for functions, lets, primitives (Int/Number), control flow, strings, Array/MutArray/Map/MutMap (both bases); source maps; `mooncake.toml`; `mooncake build` | end-to-end snapshots pass luau-analyze (both solvers) + runtime tests |
+| M4 | Type checker + codegen for functions, lets, primitives (Int/Number), control flow, strings, Array/MutArray/Map/MutMap (0-based indexing); source maps; `mooncake.toml`; `mooncake build` | end-to-end snapshots pass luau-analyze (both solvers) + runtime tests |
 | M5 | Nullability: `T?`, `?.`, `?:`, flow analysis and smart casts | nil-safety error snapshots, strict-clean output |
 | M6 | Classes + impl blocks: plain and metatable reps, interfaces, inheritance, two-phase construction, `super`, associated fns | construction-order runtime tests, dispatch snapshots |
 | M7 | Sealed + `when` + exhaustiveness + tagged rep + the `is` rules (§3.8) + `specialize` (§3.8.1) | exhaustiveness, E0410 and missing-`FAST PATH` diagnostics, tagged-output snapshots |
@@ -1635,7 +1634,7 @@ let path = await pool.solve(req);
 |---|---|
 | Q1 | Semicolons + Rust tail-expression rule |
 | Q2 | `Int` and `Number` (§3.1) |
-| Q3 | Array base configurable in `mooncake.toml`, default 0 (§6.3) |
+| Q3 | Indexes are always 0-based; not configurable (§4.4). This replaces the earlier "configurable, default 0" decision. |
 | Q4 | `let` / `let mut` (locals and fields) |
 | Q5 | `nil` |
 | Q6 | Top-level statements only in `.server.mc`/`.client.mc` |
@@ -1659,7 +1658,7 @@ let path = await pool.solve(req);
 | Q24 | `interface` |
 | Q25 | Default and named arguments, post-v1 (M12) |
 | Q26 | `a.div(b)` |
-| Q27 | Per-package array base, plus a lint on `pub` signatures that take or return indices |
+| Q27 | Moot: with one fixed base, an index means the same thing in every package |
 | Q28 | `specialize` for type-specialized fast paths: mandatory generic `else`, concrete targets only, compiler-enforced `// FAST PATH:` comment. `unsafe { }` + `// SAFETY:` is reserved for genuinely unchecked operations later. (§3.8.1) |
 | Q29 | `Result` is second-class (return types, locals, `when`, `?`, receivers), which keeps its lowering allocation-free (§3.9) |
 | Q30 | `?` converts errors through an `@from` single-param variant; otherwise use an explicit `when` (§3.9) |

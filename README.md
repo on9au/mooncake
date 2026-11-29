@@ -1,6 +1,6 @@
 # mooncake
 
-mooncake is a statically typed language that compiles to readable, `--!strict` Roblox Luau. Nil
+mooncake is a statically typed language that compiles to `--!strict` Roblox Luau. Nil
 errors, misspelled class names and unhandled cases become compile errors instead of runtime bugs.
 
 It borrows Kotlin's semantics and Rust's syntax, and the compiler is written in Rust. The aim is
@@ -13,7 +13,7 @@ Roblox code that stays maintainable as it grows:
 - **Sealed classes and exhaustive `when`.** Adding a variant breaks every match that doesn't handle
   it.
 - **Classes with impl blocks.** Single inheritance, interfaces, final by default.
-- **Readable, fast output.** The generated Luau passes `--!strict`, uses static dispatch wherever
+- **Strict, lean output.** The generated Luau passes `--!strict`, uses static dispatch wherever
   the type is known, and only gets metatables where dispatch is actually dynamic.
 
 ## Status

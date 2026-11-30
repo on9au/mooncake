@@ -1,0 +1,210 @@
+//! Snapshot and Luau-check harness over `tests/cases/**/*.mc` (DESIGN.md §7).
+//!
+//! For each case, the harness snapshots whatever the compiler produced (tokens, tree,
+//! diagnostics, Luau) into `tests/snapshots`. It then checks any generated Luau with the dev
+//! shell's Luau tools and compares its output with the case's `// expect-output:` lines.
+//!
+//! Cases under `tests/cases/engine/` are engine code and are checked with `luau-lsp` against the
+//! Roblox definitions; every other case is plain Luau and is checked with `luau-analyze`.
+
+mod case;
+mod luau;
+
+use std::fs;
+use std::panic::{self, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+
+use case::{Case, CaseKind};
+use luau::{Outcome, Solver};
+
+/// Everything the compiler produced for one case.
+#[derive(Debug, Default)]
+struct Outputs {
+    /// `(kind, text)` pairs, such as `("tokens", …)`, each stored as its own snapshot.
+    snapshots: Vec<(&'static str, String)>,
+    luau: Option<String>,
+}
+
+/// Runs the compiler over a case.
+///
+/// No compiler phase exists yet, so this produces nothing. Milestone M1 adds the token
+/// snapshot.
+fn compile(_case: &Case) -> Outputs {
+    Outputs::default()
+}
+
+#[test]
+fn cases() {
+    let root = tests_dir().join("cases");
+    let cases = case::discover(&root)
+        .unwrap_or_else(|err| panic!("cannot read cases under {}: {err}", root.display()));
+
+    let mut failed_cases = 0;
+    let mut report = String::new();
+    for case in &cases {
+        let failures = check_case(case, &compile(case));
+        if !failures.is_empty() {
+            failed_cases += 1;
+        }
+        for failure in failures {
+            report.push_str(&format!("\n{}: {failure}\n", case.name()));
+        }
+    }
+    assert!(
+        failed_cases == 0,
+        "{failed_cases} of {} cases failed:\n{report}",
+        cases.len()
+    );
+}
+
+/// Returns one message per problem with the case's outputs.
+fn check_case(case: &Case, outputs: &Outputs) -> Vec<String> {
+    let mut failures = Vec::new();
+    for (kind, text) in &outputs.snapshots {
+        if let Err(failure) = assert_snapshot(case, kind, text) {
+            failures.push(failure);
+        }
+    }
+    match &outputs.luau {
+        Some(code) => failures.extend(check_luau(case, code)),
+        None if case.expected_output.is_some() => {
+            failures.push("has `// expect-output:` lines but produced no Luau".to_owned());
+        }
+        None => {}
+    }
+    failures
+}
+
+fn assert_snapshot(case: &Case, kind: &str, text: &str) -> Result<(), String> {
+    let snapshot_dir = tests_dir()
+        .join("snapshots")
+        .join(case.rel_path.parent().unwrap_or(Path::new("")));
+    let name = format!("{}.{kind}", case.stem());
+    let mut settings = insta::Settings::clone_current();
+    settings.set_snapshot_path(snapshot_dir);
+    settings.set_prepend_module_to_snapshot(false);
+    settings.set_input_file(&case.path);
+    // insta reports a mismatch by panicking. Catching it lets the other cases run, which is
+    // what `insta::glob!` does too.
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        settings.bind(|| insta::assert_snapshot!(name.as_str(), text));
+    }))
+    .map_err(|_| format!("`{kind}` snapshot does not match; run `cargo insta review`"))
+}
+
+fn check_luau(case: &Case, code: &str) -> Vec<String> {
+    let file = scratch_file(&case.rel_path.with_extension("luau"), code);
+    let mut failures = Vec::new();
+    for solver in Solver::BOTH {
+        let outcome = match case.kind {
+            CaseKind::Pure => luau::analyze(&file, solver),
+            CaseKind::Engine => luau::analyze_engine(&file, solver),
+        };
+        if let Outcome::Failed { output } = outcome {
+            failures.push(format!("Luau check failed ({solver:?} solver):\n{output}"));
+        }
+    }
+
+    let Some(expected) = &case.expected_output else {
+        return failures;
+    };
+    if case.kind == CaseKind::Engine {
+        failures.push("engine cases can't use `// expect-output:`; `luau` can't run them".into());
+        return failures;
+    }
+    match luau::run(&file) {
+        Outcome::Passed { stdout } if stdout == *expected => {}
+        Outcome::Passed { stdout } => failures.push(format!(
+            "output differs\n--- expected\n{expected}--- actual\n{stdout}"
+        )),
+        Outcome::Failed { output } => failures.push(format!("runtime error:\n{output}")),
+        Outcome::Skipped => {}
+    }
+    failures
+}
+
+/// The repository's `tests` directory; the harness's package is the workspace root.
+fn tests_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")
+}
+
+/// Writes `contents` under Cargo's per-target temporary directory and returns the path.
+fn scratch_file(rel_path: &Path, contents: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("harness")
+        .join(rel_path);
+    let dir = path.parent().expect("a scratch path has a parent");
+    fs::create_dir_all(dir).unwrap_or_else(|err| panic!("cannot create {}: {err}", dir.display()));
+    fs::write(&path, contents)
+        .unwrap_or_else(|err| panic!("cannot write {}: {err}", path.display()));
+    path
+}
+
+/// Self-tests: the tools are wired up, so a check that passes means something.
+mod tools {
+    use super::*;
+
+    fn assert_passes(outcome: Outcome) {
+        assert!(
+            matches!(outcome, Outcome::Passed { .. } | Outcome::Skipped),
+            "{outcome:?}"
+        );
+    }
+
+    fn assert_fails_with(outcome: Outcome, needle: &str) {
+        match outcome {
+            Outcome::Failed { output } => assert!(output.contains(needle), "{output}"),
+            Outcome::Skipped => {}
+            Outcome::Passed { .. } => panic!("expected a failure mentioning {needle:?}"),
+        }
+    }
+
+    #[test]
+    fn luau_analyze_checks_strict_mode_under_both_solvers() {
+        let good = scratch_file(
+            Path::new("self-test/pure_ok.luau"),
+            "--!strict\nlocal x: number = 1\nprint(x + 1)\n",
+        );
+        let bad = scratch_file(
+            Path::new("self-test/pure_bad.luau"),
+            "--!strict\nlocal x: number = \"one\"\nprint(x)\n",
+        );
+        for solver in Solver::BOTH {
+            assert_passes(luau::analyze(&good, solver));
+            assert_fails_with(luau::analyze(&bad, solver), "TypeError");
+        }
+    }
+
+    #[test]
+    fn luau_lsp_checks_engine_code_under_both_solvers() {
+        let good = scratch_file(
+            Path::new("self-test/engine_ok.luau"),
+            "--!strict\nlocal part: Part = Instance.new(\"Part\")\npart.Anchored = true\n\
+             print(game:GetService(\"Players\").MaxPlayers)\n",
+        );
+        // Only the Roblox definitions know that `Instance.new("Model")` isn't a `Part`.
+        let bad = scratch_file(
+            Path::new("self-test/engine_bad.luau"),
+            "--!strict\nlocal part: Part = Instance.new(\"Model\")\nprint(part)\n",
+        );
+        for solver in Solver::BOTH {
+            assert_passes(luau::analyze_engine(&good, solver));
+            assert_fails_with(luau::analyze_engine(&bad, solver), "'Part'");
+        }
+    }
+
+    #[test]
+    fn luau_runs_code_and_reports_runtime_errors() {
+        let good = scratch_file(
+            Path::new("self-test/run_ok.luau"),
+            "print(\"hello\")\nprint(1 + 2)\n",
+        );
+        let bad = scratch_file(Path::new("self-test/run_bad.luau"), "error(\"boom\")\n");
+        match luau::run(&good) {
+            Outcome::Passed { stdout } => assert_eq!(stdout, "hello\n3\n"),
+            Outcome::Skipped => {}
+            Outcome::Failed { output } => panic!("{output}"),
+        }
+        assert_fails_with(luau::run(&bad), "boom");
+    }
+}

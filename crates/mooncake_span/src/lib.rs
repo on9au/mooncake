@@ -1,0 +1,12 @@
+//! Source files, spans and diagnostics shared by every compiler phase.
+//!
+//! Every phase reports user errors as [`Diagnostic`]s instead of failing, so this crate is the
+//! common currency between the lexer, parser, checker and driver.
+
+mod diagnostic;
+mod source;
+mod span;
+
+pub use diagnostic::{Code, ColorChoice, Diagnostic, Label, Severity};
+pub use source::{FileId, FileTooLargeError, SourceDb};
+pub use span::Span;

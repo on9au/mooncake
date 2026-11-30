@@ -1,0 +1,11 @@
+---
+source: crates/mooncake_span/src/diagnostic.rs
+expression: "diagnostic.render(&db, ColorChoice::Never)"
+---
+error[E0301]: msg
+   ╭─[ a.mc:1:18 ]
+   │
+ 1 │ let s = "héllo"; boom
+   │                  ──┬─  
+   │                    ╰─── this is `boom`
+───╯

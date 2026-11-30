@@ -1,0 +1,13 @@
+---
+source: crates/mooncake_span/src/diagnostic.rs
+expression: "diagnostic.render(&db, ColorChoice::Never)"
+---
+error[E0301]: value of type `Model?` may be nil
+   ╭─[ src/rename.mc:3:5 ]
+   │
+ 3 │     model.Name = "Hero";
+   │     ──┬──  
+   │       ╰──── `model` has type `Model?` here
+   │ 
+   │ Help: check it first (`if model != nil { … }`), or use `?.` / `?:`
+───╯

@@ -28,6 +28,13 @@
         # project on a different nixpkgs would read std from the wrong version.
         RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
 
+        # Use the tracked hooks in .githooks (pre-commit runs `cargo fmt --check`).
+        shellHook = ''
+          if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then
+            git config core.hooksPath .githooks
+          fi
+        '';
+
         # Keep the tag in sync with pkgs.luau-lsp.version.
         MOONCAKE_ROBLOX_DEFS = pkgs.fetchurl {
           url = "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.69.0/scripts/globalTypes.None.d.luau";

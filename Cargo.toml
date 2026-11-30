@@ -1,6 +1,48 @@
-[package]
-name = "rust-project"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# The root package holds only the `tests/cases` harness; include it in plain `cargo test`.
+default-members = [".", "crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+publish = false
 
-[dependencies]
+[workspace.dependencies]
+mooncake_span = { path = "crates/mooncake_span" }
+mooncake_syntax = { path = "crates/mooncake_syntax" }
+mooncake_sema = { path = "crates/mooncake_sema" }
+mooncake_luau = { path = "crates/mooncake_luau" }
+mooncake_driver = { path = "crates/mooncake_driver" }
+
+ariadne = "0.6"
+clap = { version = "4.6", features = ["derive"] }
+insta = "1.49"
+thiserror = "2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+
+# The snapshot harness over tests/cases (DESIGN.md §7). It lives in the root package so that
+# `cargo insta review` finds the snapshots in tests/snapshots.
+[package]
+name = "mooncake_tests"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+autolib = false
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

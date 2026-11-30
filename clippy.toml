@@ -1,0 +1,2 @@
+# Tests may unwrap; the workspace lints warn on it everywhere else.
+allow-unwrap-in-tests = true

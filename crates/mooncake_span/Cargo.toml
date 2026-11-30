@@ -1,0 +1,15 @@
+[package]
+name = "mooncake_span"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ariadne.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true

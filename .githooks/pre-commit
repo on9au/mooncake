@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# Rejects a commit whose Rust code isn't formatted. It checks the working tree, not just the
+# staged changes. Enabled by the dev shell, which sets core.hooksPath to .githooks.
+set -eu
+
+if command -v cargo >/dev/null 2>&1; then
+	cargo fmt --all --check
+else
+	# Committing from outside the dev shell, e.g. from an editor's git UI.
+	nix develop --command cargo fmt --all --check
+fi || {
+	echo "pre-commit: run \`cargo fmt\` and commit again" >&2
+	exit 1
+}

@@ -1336,7 +1336,9 @@ extern let workspace: Workspace;
 
 ```
 mooncake/
-├── Cargo.toml                 # [workspace]
+├── Cargo.toml                 # [workspace] + test-only root package `mooncake_tests`
+├── clippy.toml                # allows `unwrap` in tests
+├── .githooks/pre-commit       # `cargo fmt --check`; the dev shell sets core.hooksPath
 ├── flake.nix                  # dev shell: Rust, luau, luau-lsp, cargo-insta, pinned Roblox defs + API dump
 ├── DESIGN.md
 ├── bindings/
@@ -1352,7 +1354,10 @@ mooncake/
 │   ├── mooncake_driver/       # manifest, bindings loading, pipeline, outputs
 │   └── mooncake_cli/          # `mooncake build|check|ast` (bin: mooncake)
 ├── xtask/                     # gen-bindings
-└── tests/                     # cases/**/*.mc + snapshots
+└── tests/
+    ├── harness/               # snapshot + Luau-check harness (§7)
+    ├── cases/                 # **/*.mc; engine cases under cases/engine/
+    └── snapshots/
 ```
 
 ### 6.2 Pipeline and IR
@@ -1371,7 +1376,7 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
   rendering.
 * **Dependencies:** `ariadne`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
-  and `clap`.
+  `clap`, and `thiserror` for every type that implements `std::error::Error`.
 
 ### 6.3 Project manifest: `mooncake.toml`
 
@@ -1396,9 +1401,12 @@ defaults.
 
 ## 7. Testing
 
-* **Snapshot tests (insta).** `insta::glob!` over `tests/cases/**/*.mc`. Each case produces whichever
-  of `tokens`, `ast`, `diagnostics` and `luau` snapshots apply. Error cases must produce diagnostics
-  and no output.
+* **Snapshot tests (insta).** `tests/harness` runs every `tests/cases/**/*.mc`. Each case produces
+  whichever of `tokens`, `ast`, `diagnostics` and `luau` snapshots apply, stored as
+  `tests/snapshots/<dir>/<stem>.<kind>.snap`. Error cases must produce diagnostics and no output.
+  The harness doesn't use `insta::glob!`, whose snapshot names change as cases are added.
+* **Pure and engine cases.** Cases under `tests/cases/engine/` are engine cases; all others are
+  pure-language.
 * **Indexing.** Runtime tests cover the 0-based shift: indexing, `enumerate()`, `indexOf`, string
   positions and bounds-checked writes.
 * **Strict type check of the output:**
@@ -1406,15 +1414,17 @@ defaults.
   * **Engine cases:** `luau-lsp analyze --platform=roblox` with the Roblox definitions pinned by the
     flake (`$MOONCAKE_ROBLOX_DEFS`). It runs under both solvers via `--flag:LuauSolverV2=true|false`.
   * If a tool isn't on `PATH`, the test prints a skip notice.
-* **Runtime tests.** `// expect-output:` lines are checked by running the output with `luau`. This
-  covers construction order, dispatch and `when`.
+* **Runtime tests.** Each `// expect-output: <text>` line is one line of expected stdout, in order.
+  The harness runs a pure-language case's output with `luau` and compares stdout exactly. This covers
+  construction order, dispatch and `when`.
 * **Unit tests** cover lexer edge cases, exhaustiveness and LUB.
 
 ---
 
 ## 8. Milestones
 
-Each milestone ends with a green `cargo test` (including the Luau checks) and `cargo clippy -D warnings`.
+Each milestone ends with a clean `cargo fmt --check` and a green `cargo test` (including the Luau
+checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforces the formatting.
 
 | # | Milestone | Done when |
 |---|---|---|

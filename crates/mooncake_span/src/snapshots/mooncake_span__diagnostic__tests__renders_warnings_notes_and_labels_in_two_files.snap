@@ -1,0 +1,19 @@
+---
+source: crates/mooncake_span/src/diagnostic.rs
+expression: "diagnostic.render(&db, ColorChoice::Never)"
+---
+warning[W0001]: redundant parentheses
+   ╭─[ src/a.mc:1:4 ]
+   │
+ 1 │ if (ready) { go(); }
+   │    ───┬───  
+   │       ╰───── remove these
+   │
+   ├─[ src/b.mc:1:5 ]
+   │
+ 1 │ let ready = true;
+   │     ──┬──  
+   │       ╰──── `ready` is declared here
+   │ 
+   │ Note: conditions don't need parentheses
+───╯

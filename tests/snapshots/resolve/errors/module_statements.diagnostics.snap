@@ -1,0 +1,16 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/module_statements.mc
+---
+error[E0205]: statements aren't allowed at the top of a module
+   ╭─[ resolve/errors/module_statements.mc:5:1 ]
+   │
+ 5 │ let x = helper();
+   │ ────────┬────────  
+   │         ╰────────── a module holds only declarations
+   │ 
+   │ Help: move the code into a function, or make the file a script by naming it `*.server.mc` or `*.client.mc`
+   │ 
+   │ Note: 1 more statement follows
+───╯

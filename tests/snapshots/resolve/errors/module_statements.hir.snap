@@ -1,0 +1,17 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/module_statements.mc
+---
+fn helper() -> Int
+  block
+    int 1
+script
+  block
+    let x#0 =
+      call
+        function helper
+    expr
+      call
+        function print (prelude.d.mc)
+        local x#0

@@ -18,9 +18,9 @@ Roblox code that stays maintainable as it grows:
 
 ## Status
 
-Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestones M0 to M2
-(workspace, diagnostics, test harness, lexer and parser) are done; the compiler doesn't compile
-anything to Luau yet, and M3 (name resolution) is next.
+Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestones M0 to M3
+(workspace, diagnostics, test harness, lexer, parser and name resolution) are done; the compiler
+doesn't compile anything to Luau yet, and M4 (type checker and first codegen) is next.
 
 Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
 packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from

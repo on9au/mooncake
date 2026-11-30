@@ -1,0 +1,52 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/self_and_super.mc
+---
+fn helper()
+  block
+interface Shape
+  fn area() -> Number
+class Base [open]
+impl Base
+  fn swapped(self, x: Int)
+    block
+  fn make() -> Base
+    block
+      missing
+  fn hello(self) [open]
+    block
+      expr
+        call
+          field .hello
+            missing
+class Child : Base
+  ctor params n: Int
+  let size: Int
+  ctor
+    super call
+      call
+        class Base
+    init field size
+      field .n
+        missing
+impl Base for Child
+  fn hello(self)
+    block
+      let s#0 =
+        missing
+      let f#1 =
+        field .hello
+          missing
+fn outside()
+  block
+    expr
+      call
+        function print (prelude.d.mc)
+        missing
+    expr
+      missing
+    expr
+      call
+        field .x
+          missing

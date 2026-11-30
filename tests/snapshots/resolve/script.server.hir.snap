@@ -1,0 +1,114 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/script.server.mc
+---
+fn fib(n: Int) -> Int
+  block
+    if
+      binary <
+        local n#0
+        int 2
+      block
+        local n#0
+      block
+        binary +
+          call
+            function fib
+            binary -
+              local n#0
+              int 1
+          call
+            function fib
+            binary -
+              local n#0
+              int 2
+fn grade(score: Int) -> String
+  block
+    when
+      arm
+        binary >=
+          local score#0
+          int 90
+        =>
+          string
+            text "A"
+      arm
+        binary >=
+          local score#0
+          int 75
+        =>
+          string
+            text "B"
+      arm
+        else
+        =>
+          string
+            text "C"
+script
+  block
+    let limit#0 =
+      int 10
+    let mut total#1 =
+      int 0
+    for i#2 in
+      range ..
+        int 0
+        local limit#0
+      block
+        assign +=
+          local total#1
+          call
+            function fib
+            local i#2
+    let limit#3 =
+      binary *
+        local limit#0
+        int 2
+    while
+      binary >
+        local total#1
+        local limit#3
+      block
+        assign -=
+          local total#1
+          int 1
+        if
+          binary ==
+            local total#1
+            int 15
+          block
+            expr
+              break
+    for (i#4, x#5) in
+      array
+        int 1
+        int 2
+      block
+        expr
+          call
+            function print (prelude.d.mc)
+            local i#4
+            local x#5
+    expr
+      call
+        function print (prelude.d.mc)
+        string
+          text "total "
+          local total#1
+          text ", grade "
+          local total#1
+          text " "
+          call
+            function grade
+            local total#1
+    expr
+      call
+        function print (prelude.d.mc)
+        call
+          function math.max (prelude.d.mc)
+          int 1
+          value math.pi (prelude.d.mc)
+        call
+          function math.floor (prelude.d.mc)
+          number 2.5

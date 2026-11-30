@@ -1,0 +1,88 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/duplicates.mc
+---
+error[E0203]: the item `twice` is defined more than once
+   ╭─[ resolve/errors/duplicates.mc:4:4 ]
+   │
+ 3 │ fn twice() {}
+   │    ──┬──  
+   │      ╰──── first defined here
+ 4 │ fn twice() {}
+   │    ──┬──  
+   │      ╰──── defined again here
+───╯
+error[E0203]: the constructor parameter `x` is defined more than once
+   ╭─[ resolve/errors/duplicates.mc:6:24 ]
+   │
+ 6 │ class Point(x: Number, x: Number);
+   │             ┬          ┬  
+   │             ╰───────────── first defined here
+   │                        │  
+   │                        ╰── defined again here
+───╯
+error[E0203]: the field `a` is defined more than once
+   ╭─[ resolve/errors/duplicates.mc:9:9 ]
+   │
+ 8 │ class Pair(pub let a: Int) {
+   │                    ┬  
+   │                    ╰── first defined here
+ 9 │     let a: Int = 1;
+   │         ┬  
+   │         ╰── defined again here
+───╯
+error[E0203]: the parameter `a` is defined more than once
+    ╭─[ resolve/errors/duplicates.mc:12:19 ]
+    │
+ 12 │ fn params(a: Int, a: Int) {}
+    │           ┬       ┬  
+    │           ╰────────── first defined here
+    │                   │  
+    │                   ╰── defined again here
+────╯
+error[E0203]: the loop variable `k` is defined more than once
+    ╭─[ resolve/errors/duplicates.mc:15:13 ]
+    │
+ 15 │     for (k, k) in [1] {}
+    │          ┬  ┬  
+    │          ╰───── first defined here
+    │             │  
+    │             ╰── defined again here
+────╯
+error[E0204]: `print` is already a function from the prelude
+    ╭─[ resolve/errors/duplicates.mc:18:4 ]
+    │
+ 18 │ fn print() {}
+    │    ──┬──  
+    │      ╰──── this name is taken
+    │ 
+    │ Help: choose another name
+────╯
+error[E0204]: `String` is already a class from the prelude
+    ╭─[ resolve/errors/duplicates.mc:20:7 ]
+    │
+ 20 │ class String;
+    │       ───┬──  
+    │          ╰──── this name is taken
+    │ 
+    │ Help: choose another name
+────╯
+error[E0208]: `__secret` starts with `__`, which is reserved
+    ╭─[ resolve/errors/duplicates.mc:22:4 ]
+    │
+ 22 │ fn __secret() {}
+    │    ────┬───  
+    │        ╰───── names starting with `__` are reserved for the compiler
+    │ 
+    │ Help: rename it
+────╯
+error[E0208]: `__tmp` starts with `__`, which is reserved
+    ╭─[ resolve/errors/duplicates.mc:25:9 ]
+    │
+ 25 │     let __tmp = 1;
+    │         ──┬──  
+    │           ╰──── names starting with `__` are reserved for the compiler
+    │ 
+    │ Help: rename it
+────╯

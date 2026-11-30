@@ -275,13 +275,27 @@ impl Parser<'_> {
         self.missing_reported_at = self.last_end;
     }
 
-    /// Reports a missing token or expression, unless one was already reported at the same spot.
+    /// Reports a missing token or expression, unless one was already reported at the same spot, or
+    /// a lexer error sits where it was expected: `let name = 'Slime';` is one mistake, which the
+    /// lexer reported.
     pub(crate) fn report_missing(&mut self, diagnostic: Diagnostic) {
         let at = diagnostic.span().start();
-        if self.missing_reported_at != Some(at) {
+        if self.missing_reported_at != Some(at) && !self.lexer_error_ahead() {
             self.missing_reported_at = Some(at);
             self.push_diagnostic(diagnostic);
         }
+    }
+
+    /// Whether an `Error` token lies between the last token the grammar saw and the next one. It
+    /// may already be in the tree: starting a node flushes the skipped tokens before it.
+    fn lexer_error_ahead(&mut self) -> bool {
+        let next = self.nth_index(0).unwrap_or(self.tokens.len());
+        let before = self.tokens[..self.pos]
+            .iter()
+            .rev()
+            .take_while(|t| skipped(t.kind));
+        let after = self.tokens[self.pos..next].iter();
+        before.chain(after).any(|t| t.kind == SyntaxKind::Error)
     }
 
     /// Reports an error at the current token without consuming it.

@@ -1,0 +1,103 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/names.server.mc
+---
+error[E0201]: cannot find `count` in this scope
+   ╭─[ resolve/errors/names.server.mc:9:24 ]
+   │
+ 9 │     let doubled: Int = count * 2;          // a field, but initializers see only ctor params
+   │                        ──┬──  
+   │                          ╰──── not found
+   │ 
+   │ Help: this is a field; initializers can only use the constructor parameters
+───╯
+error[E0201]: cannot find `count` in this scope
+    ╭─[ resolve/errors/names.server.mc:13:21 ]
+    │
+ 13 │     fn bump(self) { count += 1; }          // fields are reached through `self`
+    │                     ──┬──  
+    │                       ╰──── not found
+    │ 
+    │ Help: this is a field; fields are reached through `self`: `self.count`
+────╯
+error[E0201]: cannot find `banner` in this scope
+    ╭─[ resolve/errors/names.server.mc:19:11 ]
+    │
+ 19 │     print(banner);                         // a script's `let`s aren't visible in items
+    │           ───┬──  
+    │              ╰──── not found
+    │ 
+    │ Help: a script's top-level `let`s aren't visible inside functions and classes; pass the value as a parameter
+────╯
+error[E0201]: cannot find `missing` in this scope
+    ╭─[ resolve/errors/names.server.mc:20:11 ]
+    │
+ 20 │     print(missing);
+    │           ───┬───  
+    │              ╰───── not found
+────╯
+error[E0209]: `Greeter` is an interface, not a value
+    ╭─[ resolve/errors/names.server.mc:21:13 ]
+    │
+ 21 │     let g = Greeter;
+    │             ───┬───  
+    │                ╰───── used as a value here
+    │ 
+    │ Help: interfaces can't be constructed and have no associated functions
+────╯
+error[E0209]: the namespace `math` isn't a value
+    ╭─[ resolve/errors/names.server.mc:22:13 ]
+    │
+ 22 │     let m = math;
+    │             ──┬─  
+    │               ╰─── used as a value here
+    │ 
+    │ Help: use one of its members: `math.member`
+────╯
+error[E0202]: cannot find type `Vector`
+    ╭─[ resolve/errors/names.server.mc:23:12 ]
+    │
+ 23 │     let x: Vector = 1;
+    │            ───┬──  
+    │               ╰──── not found in this scope
+────╯
+error[E0210]: `print` is a function, not a type
+    ╭─[ resolve/errors/names.server.mc:24:12 ]
+    │
+ 24 │     let y: print = 2;
+    │            ──┬──  
+    │              ╰──── expected a type here
+────╯
+error[E0210]: `math` is a namespace, not a type
+    ╭─[ resolve/errors/names.server.mc:25:12 ]
+    │
+ 25 │     let z: math = 3;
+    │            ──┬─  
+    │              ╰─── expected a type here
+────╯
+error[E0211]: namespace `math` has no type `Tau`
+    ╭─[ resolve/errors/names.server.mc:26:17 ]
+    │
+ 26 │     let w: math.Tau = 4;
+    │            ──┬─ ─┬─  
+    │              ╰─────── this is a namespace
+    │                  │   
+    │                  ╰─── not found
+────╯
+error[E0211]: namespace `math` has no member `tau`
+    ╭─[ resolve/errors/names.server.mc:27:16 ]
+    │
+ 27 │     print(math.tau);
+    │                ─┬─  
+    │                 ╰─── not found
+────╯
+error[E0221]: `Unknown` can only be used in declaration files
+    ╭─[ resolve/errors/names.server.mc:28:12 ]
+    │
+ 28 │     let u: Unknown = 5;
+    │            ───┬───  
+    │               ╰───── not available in `.mc` files
+    │ 
+    │ Help: use a concrete type
+────╯

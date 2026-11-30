@@ -1,0 +1,31 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/duplicates.mc
+---
+fn twice()
+  block
+fn twice()
+  block
+class Point
+  ctor params x: Number
+class Pair
+  ctor params a: Int (field)
+  let a: Int [pub]
+fn params(a: Int)
+  block
+fn loops()
+  block
+    for (k#0) in
+      array
+        int 1
+      block
+fn print()
+  block
+class String
+fn __secret()
+  block
+fn locals()
+  block
+    let __tmp#0 =
+      int 1

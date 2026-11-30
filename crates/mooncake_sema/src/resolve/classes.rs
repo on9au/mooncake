@@ -1,0 +1,311 @@
+//! Pass 4: the class graph (DESIGN.md §3.5, §3.7): superclasses, inheritance cycles and impl block
+//! headers. Checks on the methods inside impl blocks need their types and come with the checker.
+
+use mooncake_span::{Diagnostic, Span};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::Resolver;
+use crate::codes::{
+    DUPLICATE_IMPL, FINAL_SUPERCLASS, IMPL_NOT_ANCESTOR, INHERITANCE_CYCLE, INVALID_SUPERTYPE,
+    MISSING_SUPER_IMPL,
+};
+use crate::hir::{ClassModifier, DefId, DefKind, Origin, TypeRef};
+
+impl Resolver<'_> {
+    pub(super) fn check_classes(&mut self) {
+        let classes: Vec<DefId> = self
+            .hir
+            .defs()
+            .filter(|(_, def)| matches!(def.kind, DefKind::Class(_)))
+            .map(|(id, _)| id)
+            .collect();
+        for &class in &classes {
+            self.check_superclass(class);
+        }
+        for &class in &classes {
+            self.break_class_cycle(class);
+        }
+        let interfaces: Vec<DefId> = self
+            .hir
+            .defs()
+            .filter(|(_, def)| matches!(def.kind, DefKind::Interface(_)))
+            .map(|(id, _)| id)
+            .collect();
+        for &interface in &interfaces {
+            self.break_interface_cycle(interface);
+        }
+        self.check_impls();
+    }
+
+    /// Validates a class's superclass and records it as the class's base.
+    fn check_superclass(&mut self, class: DefId) {
+        let DefKind::Class(c) = &self.hir.def(class).kind else {
+            return;
+        };
+        let origin = c.origin;
+        let Some(TypeRef::Path {
+            def: base, span, ..
+        }) = c.superclass.clone()
+        else {
+            return;
+        };
+        let base_name = self.hir.path(base);
+        let problem = match (&self.hir.def(base).kind, origin) {
+            (DefKind::Class(b), Origin::User) if b.origin == Origin::User => {
+                if b.modifier == ClassModifier::Final {
+                    let base_span = self.hir.def(base).span;
+                    self.error(
+                        Diagnostic::error(
+                            FINAL_SUPERCLASS,
+                            span,
+                            format!("`{base_name}` is final and can't be subclassed"),
+                        )
+                        .with_label(span, "subclassed here")
+                        .with_label(base_span, format!("`{base_name}` is declared here"))
+                        .with_help(format!(
+                            "classes are final by default; declare `{base_name}` as `open`, \
+                             `abstract` or `sealed`"
+                        )),
+                    );
+                }
+                None
+            }
+            (DefKind::Class(_), Origin::User) => Some((
+                format!(
+                    "user classes can't extend `{base_name}`, which comes from {}",
+                    self.origin_of(base)
+                ),
+                "only classes written in mooncake can be subclassed".to_owned(),
+            )),
+            (DefKind::Class(_), Origin::Extern) => None,
+            (DefKind::Interface(_), _) => Some((
+                format!("`{base_name}` is an interface, not a class"),
+                format!("implement it with `impl {base_name} for …` instead"),
+            )),
+            (kind, _) => Some((
+                format!("`{base_name}` is a {}, not a class", kind.describe()),
+                "a superclass must be a class".to_owned(),
+            )),
+        };
+        match problem {
+            None => {
+                if let DefKind::Class(c) = &mut self.hir.def_mut(class).kind {
+                    c.base = Some(base);
+                }
+            }
+            Some((message, help)) => self.error(
+                Diagnostic::error(INVALID_SUPERTYPE, span, message)
+                    .with_label(span, "can't be a superclass")
+                    .with_help(help),
+            ),
+        }
+    }
+
+    fn base_of(&self, class: DefId) -> Option<DefId> {
+        match &self.hir.def(class).kind {
+            DefKind::Class(c) => c.base,
+            _ => None,
+        }
+    }
+
+    /// Reports a cycle that leads back to `class` and breaks it there, so later passes can walk
+    /// superclass chains without looping.
+    fn break_class_cycle(&mut self, class: DefId) {
+        let mut seen = FxHashSet::default();
+        let mut current = self.base_of(class);
+        while let Some(def) = current {
+            if def == class {
+                let span = match &self.hir.def(class).kind {
+                    DefKind::Class(c) => match &c.superclass {
+                        Some(TypeRef::Path { span, .. }) => *span,
+                        _ => self.hir.def(class).span,
+                    },
+                    _ => self.hir.def(class).span,
+                };
+                let name = self.hir.path(class);
+                self.error(
+                    Diagnostic::error(
+                        INHERITANCE_CYCLE,
+                        span,
+                        format!("`{name}` inherits from itself"),
+                    )
+                    .with_label(span, "this superclass leads back to the class"),
+                );
+                if let DefKind::Class(c) = &mut self.hir.def_mut(class).kind {
+                    c.base = None;
+                }
+                return;
+            }
+            if !seen.insert(def) {
+                // A cycle that doesn't include `class`; it's reported from one of its members.
+                return;
+            }
+            current = self.base_of(def);
+        }
+    }
+
+    fn supers_of(&self, interface: DefId) -> Vec<(DefId, Span)> {
+        match &self.hir.def(interface).kind {
+            DefKind::Interface(i) => i.supers.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Reports an interface that extends itself through its supers and drops the offending
+    /// supers.
+    fn break_interface_cycle(&mut self, interface: DefId) {
+        let supers = self.supers_of(interface);
+        let mut kept = Vec::new();
+        for (sup, span) in supers {
+            if sup == interface || self.extends(sup, interface) {
+                let name = self.hir.path(interface);
+                self.error(
+                    Diagnostic::error(INHERITANCE_CYCLE, span, format!("`{name}` extends itself"))
+                        .with_label(span, "this interface leads back to the one being declared"),
+                );
+            } else {
+                kept.push((sup, span));
+            }
+        }
+        if let DefKind::Interface(i) = &mut self.hir.def_mut(interface).kind {
+            i.supers = kept;
+        }
+    }
+
+    /// Whether `interface` extends `ancestor`, directly or through other interfaces.
+    fn extends(&self, interface: DefId, ancestor: DefId) -> bool {
+        let mut stack = vec![interface];
+        let mut seen = FxHashSet::default();
+        while let Some(current) = stack.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            for (sup, _) in self.supers_of(current) {
+                if sup == ancestor {
+                    return true;
+                }
+                stack.push(sup);
+            }
+        }
+        false
+    }
+
+    /// `class` and its ancestors, nearest first.
+    fn lineage(&self, class: DefId) -> Vec<DefId> {
+        let mut chain = vec![class];
+        let mut current = self.base_of(class);
+        while let Some(def) = current {
+            if chain.contains(&def) {
+                break;
+            }
+            chain.push(def);
+            current = self.base_of(def);
+        }
+        chain
+    }
+
+    fn check_impls(&mut self) {
+        let impls: Vec<DefId> = self
+            .hir
+            .defs()
+            .filter(|(_, def)| matches!(def.kind, DefKind::Impl(_)))
+            .map(|(id, _)| id)
+            .collect();
+
+        // `(interface, class)` pairs with the span of the impl header, for the supertrait rule.
+        let mut interface_impls: Vec<(DefId, DefId, Span)> = Vec::new();
+        let mut seen: FxHashMap<(DefId, DefId), Span> = FxHashMap::default();
+        for imp in impls {
+            let DefKind::Impl(header) = &self.hir.def(imp).kind else {
+                continue;
+            };
+            let (Some(target), Some((contract, span))) = (header.target, header.contract) else {
+                continue;
+            };
+            if let Some(&first) = seen.get(&(contract, target)) {
+                let contract_name = self.hir.path(contract);
+                let target_name = self.hir.path(target);
+                self.error(
+                    Diagnostic::error(
+                        DUPLICATE_IMPL,
+                        span,
+                        format!("`impl {contract_name} for {target_name}` is written twice"),
+                    )
+                    .with_label(span, "second block")
+                    .with_label(first, "first block")
+                    .with_help("put all of these methods in one block"),
+                );
+                continue;
+            }
+            seen.insert((contract, target), span);
+
+            match &self.hir.def(contract).kind {
+                DefKind::Interface(_) => interface_impls.push((contract, target, span)),
+                DefKind::Class(_) => {
+                    let is_ancestor =
+                        contract != target && self.lineage(target).contains(&contract);
+                    if !is_ancestor {
+                        self.not_an_ancestor(contract, target, span);
+                    }
+                }
+                _ => self.not_an_ancestor(contract, target, span),
+            }
+        }
+
+        // The supertrait rule: implementing `I` needs every interface `I` extends (Q44: an
+        // inherited impl counts).
+        for &(interface, class, span) in &interface_impls {
+            for (sup, _) in self.supers_of(interface) {
+                if !self.implements(class, sup, &interface_impls) {
+                    let interface_name = self.hir.path(interface);
+                    let sup_name = self.hir.path(sup);
+                    let class_name = self.hir.path(class);
+                    self.error(
+                        Diagnostic::error(
+                            MISSING_SUPER_IMPL,
+                            span,
+                            format!(
+                                "`{class_name}` implements `{interface_name}` but not `{sup_name}`, \
+                                 which it extends"
+                            ),
+                        )
+                        .with_label(span, format!("`{interface_name}` requires `{sup_name}`"))
+                        .with_help(format!("add `impl {sup_name} for {class_name} {{ … }}`")),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whether `class` or an ancestor has an `impl interface for …` block. An impl of an interface
+    /// extending `interface` doesn't count on its own: that impl is itself checked for `interface`.
+    fn implements(&self, class: DefId, interface: DefId, impls: &[(DefId, DefId, Span)]) -> bool {
+        self.lineage(class).into_iter().any(|owner| {
+            impls.iter().any(|&(implemented, implementor, _)| {
+                implementor == owner && implemented == interface
+            })
+        })
+    }
+
+    fn not_an_ancestor(&mut self, contract: DefId, target: DefId, span: Span) {
+        let contract_name = self.hir.path(contract);
+        let target_name = self.hir.path(target);
+        let help = if contract == target {
+            format!("methods `{target_name}` introduces go in `impl {target_name} {{ … }}`")
+        } else {
+            format!(
+                "an `impl Base for {target_name}` block overrides methods of an ancestor class of \
+                 `{target_name}`"
+            )
+        };
+        self.error(
+            Diagnostic::error(
+                IMPL_NOT_ANCESTOR,
+                span,
+                format!("`{contract_name}` isn't an ancestor of `{target_name}`"),
+            )
+            .with_label(span, "not a superclass of the target")
+            .with_help(help),
+        );
+    }
+}

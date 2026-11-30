@@ -460,6 +460,17 @@ impl Lexer<'_> {
     fn unexpected(&mut self) -> SyntaxKind {
         let start = self.pos;
         let first = self.bump();
+        // `'text'` is one mistake: keep it in one token, so `text` isn't read as a name.
+        if first == Some('\'') && self.skip_single_quoted() {
+            let span = self.span(start, self.pos);
+            let inner = &self.text[start + 1..self.pos - 1];
+            self.diagnostics.push(
+                Diagnostic::error(UNEXPECTED_CHARACTER, span, "strings use double quotes")
+                    .with_label(span, "single quotes don't make a string")
+                    .with_help(format!("write {}", code_quote(&format!("\"{inner}\"")))),
+            );
+            return SyntaxKind::Error;
+        }
         while self.peek().is_some_and(|_| self.starts_nothing()) {
             self.bump();
         }
@@ -478,6 +489,19 @@ impl Lexer<'_> {
         };
         self.diagnostics.push(diagnostic);
         SyntaxKind::Error
+    }
+
+    /// Moves past the `'` that closes a single-quoted literal, if one closes it on the same line.
+    fn skip_single_quoted(&mut self) -> bool {
+        let rest = &self.text[self.pos..];
+        let line = rest.split(['\n', '\r']).next().unwrap_or("");
+        match line.find('\'') {
+            Some(end) => {
+                self.pos += end + 1;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Whether the character at the cursor can't start any token in code.

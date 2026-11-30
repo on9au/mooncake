@@ -2,7 +2,8 @@
 //!
 //! A fenced block tagged `mooncake` is compiled. `error(E0006)` or `warning(W0101)` in its info
 //! string lists the codes it must produce, exactly; a block without them must produce no
-//! diagnostics at all. `decl` makes it a declaration file instead of a script.
+//! diagnostics at all. Blocks compile as scripts with the prelude in scope; `decl` makes one a
+//! declaration file and `module` a module file.
 
 use std::collections::BTreeSet;
 
@@ -49,13 +50,22 @@ fn examples(markdown: &str) -> Result<Vec<Example>, String> {
 }
 
 /// What a `mooncake` block's info string asks for.
+/// Which kind of file an example compiles as.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum FileKind {
+    #[default]
+    Script,
+    Module,
+    Declaration,
+}
+
 #[derive(Debug, Default)]
 struct Tags {
-    declaration: bool,
+    kind: FileKind,
     codes: BTreeSet<String>,
 }
 
-/// Parses `mooncake,decl,error(E0001, E0101)`. Returns `None` for other languages.
+/// Parses `mooncake,decl,error(E0001, E0101)` or `mooncake,module`. Returns `None` for other languages.
 fn tags(info: &str) -> Result<Option<Tags>, String> {
     let mut parts = Vec::new();
     let mut depth = 0;
@@ -81,7 +91,9 @@ fn tags(info: &str) -> Result<Option<Tags>, String> {
     let mut tags = Tags::default();
     for part in parts {
         if part == "decl" {
-            tags.declaration = true;
+            tags.kind = FileKind::Declaration;
+        } else if part == "module" {
+            tags.kind = FileKind::Module;
         } else if let Some(list) = part
             .strip_prefix("error(")
             .or_else(|| part.strip_prefix("warning("))
@@ -97,15 +109,17 @@ fn tags(info: &str) -> Result<Option<Tags>, String> {
 }
 
 /// Compiles one example and returns the codes it produced.
-fn produced_codes(code: &str, declaration: bool) -> BTreeSet<String> {
-    let name = if declaration {
-        "example.d.mc"
-    } else {
-        "example.server.mc"
+fn produced_codes(code: &str, kind: FileKind) -> BTreeSet<String> {
+    let name = match kind {
+        FileKind::Script => "example.server.mc",
+        FileKind::Module => "example.mc",
+        FileKind::Declaration => "example.d.mc",
     };
     let mut db = SourceDb::new();
+    let prelude = mooncake_driver::add_prelude(&mut db);
     let file = db.add(name, code).unwrap_or_else(|err| panic!("{err}"));
-    mooncake_driver::check(&db, file)
+    mooncake_driver::analyze(&db, &[prelude], file)
+        .diagnostics
         .iter()
         .map(|d| d.code().as_str().to_owned())
         .collect()
@@ -134,7 +148,7 @@ fn explanation_examples_produce_their_codes() {
                 }
             };
             demonstrated |= tags.codes.contains(code);
-            let produced = produced_codes(&example.code, tags.declaration);
+            let produced = produced_codes(&example.code, tags.kind);
             if produced != tags.codes {
                 failures.push(format!(
                     "{code}.md line {}: expected {:?}, produced {:?}\n{}",
@@ -154,10 +168,14 @@ fn tags_parse_lists_and_flags() {
     let parsed = tags("mooncake, decl, error(E0001, E0101)")
         .unwrap()
         .unwrap();
-    assert!(parsed.declaration);
+    assert_eq!(parsed.kind, FileKind::Declaration);
     assert_eq!(
         parsed.codes.into_iter().collect::<Vec<_>>(),
         ["E0001", "E0101"]
+    );
+    assert_eq!(
+        tags("mooncake,module").unwrap().unwrap().kind,
+        FileKind::Module
     );
     assert!(tags("text").unwrap().is_none());
     assert!(tags("mooncake,bogus").is_err());

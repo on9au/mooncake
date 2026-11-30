@@ -1,0 +1,67 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/class_graph.mc
+---
+interface Named
+  fn name(self) -> String
+interface Loud : Named
+  fn shout(self)
+class Point
+interface Odd
+class Point3 : Point
+  ctor
+    super call
+      call
+        class Point
+class Strange : Named
+  ctor
+    super call
+      call
+        interface Named
+class Text : String
+  ctor
+    super call
+      call
+        class String (prelude.d.mc)
+class A : B [open]
+  ctor
+    super call
+      call
+        class B
+class B : A [open]
+  ctor
+    super call
+      call
+        class A
+interface I
+interface J : I
+impl {error}
+impl {error}
+class Animal [open]
+class Dog : Animal
+  ctor
+    super call
+      call
+        class Animal
+class Cat : Animal
+  ctor
+    super call
+      call
+        class Animal
+class Rock
+impl Named for Animal
+  fn name(self) -> String
+    block
+      string
+        text "animal"
+impl Dog for Cat
+impl Point for Point
+impl Named for Dog
+impl Named for Dog
+impl Loud for Cat
+  fn shout(self)
+    block
+impl Loud for Rock
+  fn shout(self)
+    block

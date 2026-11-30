@@ -1,0 +1,6 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/script.server.mc
+---
+

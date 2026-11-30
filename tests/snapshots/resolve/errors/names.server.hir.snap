@@ -1,0 +1,57 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/names.server.mc
+---
+interface Greeter
+  fn greet(self)
+class Counter
+  ctor params start: Int
+  let mut count: Int
+  let doubled: Int
+  ctor
+    init field count
+      local start#0
+    init field doubled
+      binary *
+        error
+        int 2
+impl Counter
+  fn bump(self)
+    block
+      assign +=
+        error
+        int 1
+fn show()
+  block
+    expr
+      call
+        function print (prelude.d.mc)
+        error
+    expr
+      call
+        function print (prelude.d.mc)
+        error
+    let g#0 =
+      error
+    let m#1 =
+      error
+    let x#2: {error} =
+      int 1
+    let y#3: {error} =
+      int 2
+    let z#4: {error} =
+      int 3
+    let w#5: {error} =
+      int 4
+    expr
+      call
+        function print (prelude.d.mc)
+        error
+    let u#6: {error} =
+      int 5
+script
+  block
+    let banner#0 =
+      string
+        text "hi"

@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every v1 question (Q1–Q40) is decided;
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q44) is decided;
 one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -430,11 +430,14 @@ Assignment is a statement, not an expression.
 * **Delimiters.** A delimiter stack reports unclosed `(`/`[`/`{` at the opening location.
 * **One error per spot.** Only the first "expected …" error at a position is kept, so a file that
   ends inside nested constructs reports the unclosed delimiters and nothing else.
-* **Lexer errors.** The parser skips `Error` tokens (already reported by the lexer), and an
-  unterminated string suppresses the missing `;` it swallowed, so a lexer error isn't reported twice.
-* **Checked later.** The parser accepts top-level statements in every `.mc` file; Q6 (scripts only)
-  is checked once the file's role is known. `self` parameters, and names starting with `__`
-  (reserved for the compiler, §1), are also left to name resolution (M3).
+* **Lexer errors.** The parser skips `Error` tokens (already reported by the lexer). A missing
+  token isn't reported where a lexer error sits, or where an unterminated string swallowed it, so a
+  lexer error isn't reported twice. A single-quoted `'text'` is one `Error` token, so `text` isn't
+  read as a name.
+* **Checked by name resolution.** The parser accepts top-level statements in every `.mc` file;
+  name resolution checks Q6 (scripts only) once the file's role is known. It also checks where
+  `self` parameters appear and rejects declared names starting with `__` (reserved for the
+  compiler, §1).
 * **`?.` is one token.** `foo()?.bar()` lexes as a safe call, not as the post-v1 `?` followed by
   `.bar()`. Which one it should mean is open question O1 (§12).
 
@@ -574,7 +577,8 @@ The **class declaration** holds state and construction. Methods live only in **i
 * **`impl I for C` (interface implementation).**
   * Must define exactly `I`'s methods, all of them and nothing else.
   * Declaring the block is what makes `C <: I`. The class header doesn't list interfaces.
-  * If `I` extends `J`, an `impl J for C` must also exist (supertrait rule).
+  * If `I` extends `J`, `C` must also implement `J` (supertrait rule). An impl that `C` inherits
+    from an ancestor counts (Q44).
   * The implementations are final unless marked `open`.
 * **`impl B for C` (overrides).**
   * `B` must be an ancestor class of `C`.
@@ -592,7 +596,8 @@ The **class declaration** holds state and construction. Methods live only in **i
     orphan rule), and each `(interface, class)` pair may have only one impl.
 * **No `override` keyword.** The block header carries that information.
 * **Method calls.** `x.m(a)` calls a method. `super.m(a)` calls the nearest ancestor's
-  implementation of `m` statically.
+  implementation of `m` statically. It's allowed wherever `self` is (methods with a `self`
+  parameter and `init` blocks) in a class with a superclass. `super` is never a value on its own.
 * **Final by default.** `open class` allows subclassing. `abstract class` can't be instantiated.
   `sealed class` is abstract, and its direct subclasses must be in the same file.
 * **Single inheritance.** One superclass, any number of interface impls. In v1, interfaces hold only
@@ -649,7 +654,16 @@ allocation (§4.6).
   service singleton (a value).
 * **Top-level items are order-independent.** Script top-level statements run in order. Locals are
   lexically scoped, and shadowing with a new `let` is allowed.
-* **No shadowing engine or prelude types.** A user item with the same name as one is an error.
+* **Script locals stay out of items (Q41).** A script's top-level `let`s are locals of the script
+  body: later top-level statements see them, but functions, methods and field initializers don't.
+  Otherwise a function called before the `let` runs would read nil.
+* **No reusing engine or prelude names (Q42).** A user item with the same name as an engine or
+  prelude type *or value* (`print`, `math`, `workspace`) is an error. Locals and parameters may
+  shadow them.
+* **One name per item (Q43).** Every top-level item in a file needs its own name, whatever its kind:
+  `class Point` and `fn Point` can't coexist, because a class name is also used as a value
+  (`Point(1, 2)`, `Point.origin()`). The type/value split only matters for engine names such as
+  `Players`.
 * **Class graph checks.** The resolver reports inheritance cycles, subclassing a final class, a
   sealed subclass in another file, a duplicate impl, and an `impl B for C` where `B` isn't an
   ancestor of `C`.
@@ -1348,8 +1362,13 @@ extern let workspace: Workspace;
 * **Skipped members.** A member whose type isn't bound (events and callbacks, until function types
   exist) is skipped and listed in a trailing comment.
 * **Data types** are hand-written, as a minimal subset.
-* **Prelude.** `prelude.d.mc` declares `print`, `warn`, `panic(msg: String) -> Never` (which lowers
-  to Luau `error(msg)`), `math`, and the built-in methods on `String`/`Array`/`Map`/`Int`/`Number`.
+* **Prelude.** `bindings/prelude.d.mc`, built into the compiler, declares the built-in types as extern
+  classes that the compiler knows by name (`Int : Number`, `MutArray<T> : Array<T>`, `Unknown`, …),
+  plus `print`, `warn`, `panic(msg: String) -> Never` (which lowers to Luau `error(msg)`), `math`,
+  and the built-in methods on `String`/`Array`/`Map`/`Int`/`Number`. The methods are added as the
+  checker needs them (M4).
+* **Namespaces aren't values.** `math` can only be used as `math.member`; namespace members resolve
+  during name resolution, while member access on values waits for the checker.
 * **Throwing APIs (post-v1, with §3.9).** `overrides.toml` tags members whose failures are expected
   in normal operation with `@throws(DataStoreError)` and similar. Their generated signatures return
   `Result`. Until Results land, these members are omitted from the bindings rather than exposed as
@@ -1401,8 +1420,9 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   representation and index shifts are decided in sema and stored on the HIR. Lowering stays
   deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
-  rendering. Lexer errors use `E0001`–`E0099` and parser errors `E0101`–`E0199`; warnings use a
-  `W` prefix in the same ranges (`W0101`: redundant parentheses). Every code has a tested
+  rendering. Lexer errors use `E0001`–`E0099`, parser errors `E0101`–`E0199` and name-resolution
+  errors `E0201`–`E0299`; warnings use a `W` prefix in the same ranges (`W0101`: redundant
+  parentheses). Every code has a tested
   explanation (§13.5).
 * **Dependencies:** `ariadne`, `rowan`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
   `clap`, and `thiserror` for every type that implements `std::error::Error`.
@@ -1431,13 +1451,14 @@ defaults.
 ## 7. Testing
 
 * **Snapshot tests (insta).** `tests/harness` runs every `tests/cases/**/*.mc`. Each case produces
-  whichever of `tokens`, `ast`, `diagnostics` and `luau` snapshots apply, stored as
+  whichever of `tokens`, `ast`, `hir`, `diagnostics` and `luau` snapshots apply, stored as
   `tests/snapshots/<dir>/<stem>.<kind>.snap`. Error cases must produce diagnostics and no output.
 * **Pure and engine cases.** Cases under `tests/cases/engine/` are engine cases; all others are
   pure-language.
-* **Phases per case.** Cases under `tests/cases/lexer/` stop after lexing and snapshot `tokens`;
-  every other case snapshots its `ast`. Files ending in `.d.mc` parse as declaration files.
-  pure-language.
+* **Phases per case.** Cases under `tests/cases/lexer/` stop after lexing and snapshot `tokens`, and
+  cases under `tests/cases/parser/` stop after parsing and snapshot their `ast`. Every other case is
+  resolved with the prelude in scope and snapshots its `hir`, in which each name shows what it
+  resolved to. Files ending in `.d.mc` parse as declaration files.
 * **Indexing.** Runtime tests cover the 0-based shift: indexing, `enumerate()`, `indexOf`, string
   positions and bounds-checked writes.
 * **Strict type check of the output:**
@@ -1462,10 +1483,10 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 | M0 | Workspace scaffold, span/diagnostic crate, test harness wired to the dev shell's Luau tools and pinned Roblox definitions | `cargo test` runs the empty harness; `nix develop` has all tools |
 | M1 | Lexer, incl. interpolation modes and nested comments | token snapshots + lexer-error diagnostics |
 | M2 | Parser + syntax tree + recovery for the whole §2 grammar (incl. impl blocks and `.d.mc`) | tree and parse-error snapshots, incl. recovery cases |
-| M3 | Name resolution, decl-file loading, prelude, class graph + impl-table checks | resolution-error snapshots |
+| M3 | Name resolution, decl-file loading, prelude, class graph + impl-table checks (impl headers: targets, ancestors, duplicates, the supertrait rule) | resolution-error snapshots |
 | M4 | Type checker + codegen for functions, lets, primitives (Int/Number), control flow, strings, Array/MutArray/Map/MutMap (0-based indexing); source maps; `mooncake.toml`; `mooncake build` | end-to-end snapshots pass luau-analyze (both solvers) + runtime tests |
 | M5 | Nullability: `T?`, `?.`, `?:`, flow analysis and smart casts | nil-safety error snapshots, strict-clean output |
-| M6 | Classes + impl blocks: plain and metatable reps, interfaces, inheritance, two-phase construction, `super`, associated fns | construction-order runtime tests, dispatch snapshots |
+| M6 | Classes + impl blocks: plain and metatable reps, interfaces, inheritance, two-phase construction, `super`, associated fns; the member checks of §3.5 (interface member sets, overriding only `open`/`abstract` methods, abstract methods implemented, exact signatures, one name per member) | construction-order runtime tests, dispatch snapshots |
 | M7 | Sealed + `when` + exhaustiveness + tagged rep + the `is` rules (§3.8) + `specialize` (§3.8.1) | exhaustiveness, E0410 and missing-`FAST PATH` diagnostics, tagged-output snapshots |
 | M8 | Engine bindings: generator, overrides, data types, enums, services/creatable/`is`→`IsA`, typed lookup intrinsics, server/client/shared context checks (§3.10), `await`/`yields` checks (§3.11) | basic Instance programs type-check under luau-lsp Roblox defs; context-violation diagnostics |
 
@@ -1720,6 +1741,10 @@ let path = await pool.solve(req);
 | Q38 | Type parameters `<T, …>` on extern classes and functions, in declaration files only (§2) |
 | Q39 | In `when` and `specialize`, the last expression arm's comma is optional (§2) |
 | Q40 | Variadic parameters are written `..args: T` (§2) |
+| Q41 | A script's top-level `let`s aren't visible inside items (§3.7) |
+| Q42 | User items can't reuse engine or prelude names, types or values; locals and parameters may shadow them (§3.7) |
+| Q43 | One name per top-level item in a file, whatever its kind (§3.7) |
+| Q44 | The supertrait rule is met by an impl inherited from an ancestor (§3.5) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

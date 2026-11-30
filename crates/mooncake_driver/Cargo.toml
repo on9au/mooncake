@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+mooncake_sema.workspace = true
 mooncake_span.workspace = true
 mooncake_syntax.workspace = true
 

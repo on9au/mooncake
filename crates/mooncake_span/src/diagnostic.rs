@@ -224,9 +224,13 @@ impl Diagnostic {
             .with_color(color == ColorChoice::Always)
             .with_char_set(CharSet::Unicode)
             .with_index_type(IndexType::Byte);
+        // ariadne starts a new excerpt when a label comes before the previous one in the file, so
+        // labels are drawn in source order whatever order they were added in.
+        let mut labels: Vec<&Label> = self.labels.iter().collect();
+        labels.sort_by_key(|label| (label.span.file(), label.span.start(), label.span.end()));
         let mut report = Report::build(ReportKind::Error, ariadne_span(self.span))
             .with_config(config)
-            .with_labels(self.labels.iter().map(|label| {
+            .with_labels(labels.into_iter().map(|label| {
                 ariadne::Label::new(ariadne_span(label.span)).with_message(&label.message)
             }));
         report.with_notes(&self.notes);

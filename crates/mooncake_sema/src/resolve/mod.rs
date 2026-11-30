@@ -1,0 +1,415 @@
+//! Name resolution: from syntax trees to the [`Hir`] (DESIGN.md §3.7, M3).
+//!
+//! It runs in four passes, so every name can refer to any item regardless of order:
+//!
+//! 1. `collect` creates a definition for every item and member and fills the scopes.
+//! 2. `signatures` resolves the types in signatures and the headers of classes, interfaces and impl
+//!    blocks.
+//! 3. `body` lowers function, constructor and script bodies, resolving every name in them.
+//! 4. `classes` checks the class graph: superclasses, cycles and impl blocks.
+
+mod body;
+mod classes;
+mod collect;
+mod signatures;
+
+use mooncake_span::{Diagnostic, FileId, SourceDb, Span};
+use mooncake_syntax::ast::{self, AstNode};
+use mooncake_syntax::{Parse, SyntaxNode, SyntaxToken};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::codes::{DECL_ONLY_TYPE, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE};
+use crate::hir::{DefId, DefKind, FileRole, Hir, LangItems, TypeRef};
+
+/// The resolved program and every problem found while resolving it.
+#[derive(Debug)]
+pub struct Resolved {
+    /// The program.
+    pub hir: Hir,
+    /// Resolution errors, ordered by file and position. Syntax errors aren't included.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Resolves every name in `parses`.
+///
+/// Declaration files (`.d.mc`) declare names that every file sees. Each `.mc` file sees those and
+/// its own items; files don't see each other's items, because imports don't exist yet.
+///
+/// # Panics
+///
+/// Panics if a parse came from a different database.
+pub fn resolve(db: &SourceDb, parses: &[Parse]) -> Resolved {
+    let mut resolver = Resolver {
+        db,
+        hir: Hir::default(),
+        diagnostics: Vec::new(),
+        globals: Scope::default(),
+        namespaces: FxHashMap::default(),
+        file_items: FxHashMap::default(),
+        script_lets: FxHashMap::default(),
+        pending: Vec::new(),
+    };
+    let files: Vec<(FileId, FileRole, ast::SourceFile)> = parses
+        .iter()
+        .filter_map(|parse| {
+            let role = FileRole::from_file_name(db.name(parse.file()));
+            ast::SourceFile::cast(parse.syntax()).map(|root| (parse.file(), role, root))
+        })
+        .collect();
+
+    for (file, role, root) in &files {
+        if *role == FileRole::Declaration {
+            resolver.collect_declarations(*file, root);
+        }
+    }
+    resolver.hir.lang = resolver.lang_items();
+    for (file, role, root) in &files {
+        if *role != FileRole::Declaration {
+            resolver.collect_source(*file, *role, root);
+        }
+    }
+    resolver.resolve_signatures();
+    resolver.lower_bodies();
+    resolver.check_classes();
+
+    let mut diagnostics = resolver.diagnostics;
+    diagnostics.sort_by_key(|d| (d.span().file(), d.span().start(), d.span().end()));
+    Resolved {
+        hir: resolver.hir,
+        diagnostics,
+    }
+}
+
+/// Names visible in one place, in the two namespaces of §3.7.
+#[derive(Debug, Default)]
+struct Scope {
+    values: FxHashMap<String, DefId>,
+    types: FxHashMap<String, DefId>,
+}
+
+/// Where a type annotation is written, which decides the names it can see.
+#[derive(Debug, Clone)]
+enum TypeScope {
+    /// A `.mc` file: its items, then the declaration files' names. `owners` are the function or
+    /// class being declared, whose type parameters are visible after the parser rejected them,
+    /// so they aren't reported again as unknown.
+    Source { file: FileId, owners: Vec<DefId> },
+    /// A declaration file: type parameters and namespace members of the enclosing definitions
+    /// (innermost last), then the declaration files' names.
+    Decl(Vec<DefId>),
+}
+
+/// Work left for the passes after collection, with the syntax it needs.
+#[derive(Debug)]
+enum Pending {
+    Fn {
+        def: DefId,
+        node: ast::FnDecl,
+        file: FileId,
+        context: FnContext,
+    },
+    Class {
+        def: DefId,
+        node: ast::ClassDecl,
+        file: FileId,
+    },
+    Interface {
+        def: DefId,
+        node: ast::InterfaceDecl,
+        file: FileId,
+    },
+    Impl {
+        def: DefId,
+        node: ast::ImplBlock,
+        file: FileId,
+    },
+    Script {
+        file: FileId,
+        stmts: Vec<ast::Stmt>,
+    },
+    Extern {
+        def: DefId,
+        node: ast::Extern,
+        scope: Vec<DefId>,
+    },
+}
+
+/// Where a user function is declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FnContext {
+    TopLevel,
+    /// In an impl block.
+    Impl,
+    /// In an interface.
+    Interface,
+}
+
+struct Resolver<'db> {
+    db: &'db SourceDb,
+    hir: Hir,
+    diagnostics: Vec<Diagnostic>,
+    /// The names declaration files declare at their top level.
+    globals: Scope,
+    /// The members of each namespace.
+    namespaces: FxHashMap<DefId, Scope>,
+    /// The items of each `.mc` file (one namespace, Q43).
+    file_items: FxHashMap<FileId, FxHashMap<String, DefId>>,
+    /// The names of each `.mc` file's top-level `let`s, for the hint when an item uses one (Q41).
+    script_lets: FxHashMap<FileId, FxHashSet<String>>,
+    pending: Vec<Pending>,
+}
+
+impl Resolver<'_> {
+    fn error(&mut self, diagnostic: Diagnostic) {
+        self.diagnostics.push(diagnostic);
+    }
+
+    fn lang_items(&self) -> LangItems {
+        let ty = |name: &str| {
+            self.globals
+                .types
+                .get(name)
+                .copied()
+                .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Class(_)))
+        };
+        LangItems {
+            int: ty("Int"),
+            number: ty("Number"),
+            string: ty("String"),
+            bool: ty("Bool"),
+            unit: ty("Unit"),
+            never: ty("Never"),
+            unknown: ty("Unknown"),
+            array: ty("Array"),
+            mut_array: ty("MutArray"),
+            map: ty("Map"),
+            mut_map: ty("MutMap"),
+        }
+    }
+
+    /// Reports a user-declared name that starts with `__`, which the compiler reserves (§1).
+    fn check_reserved(&mut self, name: &str, span: Span) {
+        if name.starts_with("__") {
+            self.error(
+                Diagnostic::error(
+                    RESERVED_NAME,
+                    span,
+                    format!("`{name}` starts with `__`, which is reserved"),
+                )
+                .with_label(
+                    span,
+                    "names starting with `__` are reserved for the compiler",
+                )
+                .with_help("rename it"),
+            );
+        }
+    }
+
+    /// Describes the declaration file a definition comes from: "the prelude" or "`engine.d.mc`".
+    fn origin_of(&self, def: DefId) -> String {
+        let name = self.db.name(self.hir.def(def).span.file());
+        if name.ends_with("prelude.d.mc") {
+            "the prelude".to_owned()
+        } else {
+            format!("`{name}`")
+        }
+    }
+
+    // ---- types ----------------------------------------------------------------------------
+
+    /// Resolves a type annotation. Missing pieces become `TypeRef::Error`; the parser has reported
+    /// them.
+    fn lower_type(&mut self, ty: Option<&ast::Type>, scope: &TypeScope, at: Span) -> TypeRef {
+        let Some(ty) = ty else {
+            return TypeRef::Error { span: at };
+        };
+        let file = at.file();
+        let span = node_span(file, ty.syntax());
+        match ty {
+            ast::Type::PathType(path_type) => {
+                let Some(def) = path_type
+                    .path()
+                    .and_then(|path| self.resolve_type_path(&path, scope, file))
+                else {
+                    return TypeRef::Error { span };
+                };
+                let args = path_type
+                    .args()
+                    .map(|arg| self.lower_type(Some(&arg), scope, span))
+                    .collect();
+                TypeRef::Path { def, args, span }
+            }
+            ast::Type::NullableType(nullable) => TypeRef::Nullable {
+                inner: Box::new(self.lower_type(nullable.inner().as_ref(), scope, span)),
+                span,
+            },
+            ast::Type::ParenType(paren) => self.lower_type(paren.inner().as_ref(), scope, span),
+        }
+    }
+
+    /// Resolves the path of a type or impl header to a class, interface or type parameter.
+    fn resolve_type_path(
+        &mut self,
+        path: &ast::Path,
+        scope: &TypeScope,
+        file: FileId,
+    ) -> Option<DefId> {
+        let segments: Vec<SyntaxToken> = path.segments().collect();
+        let (first, rest) = segments.split_first()?;
+        let first_span = token_span(file, first);
+        let mut def = self.lookup_type_name(first.text(), first_span, scope)?;
+        let mut def_span = first_span;
+        for segment in rest {
+            let span = token_span(file, segment);
+            let member = self
+                .namespaces
+                .get(&def)
+                .and_then(|members| members.types.get(segment.text()))
+                .copied();
+            match member {
+                Some(member) => def = member,
+                None => {
+                    let owner = self.hir.path(def);
+                    let kind = self.hir.def(def).kind.describe();
+                    self.error(
+                        Diagnostic::error(
+                            UNKNOWN_MEMBER,
+                            span,
+                            format!("{kind} `{owner}` has no type `{}`", segment.text()),
+                        )
+                        .with_label(span, "not found")
+                        .with_label(def_span, format!("this is a {kind}")),
+                    );
+                    return None;
+                }
+            }
+            def_span = span;
+        }
+        match &self.hir.def(def).kind {
+            DefKind::Class(_) | DefKind::Interface(_) | DefKind::TypeParam => {}
+            kind => {
+                let kind = kind.describe();
+                let name = self.hir.path(def);
+                self.error(
+                    Diagnostic::error(
+                        NOT_A_TYPE,
+                        def_span,
+                        format!("`{name}` is a {kind}, not a type"),
+                    )
+                    .with_label(def_span, "expected a type here"),
+                );
+                return None;
+            }
+        }
+        if let TypeScope::Source { .. } = scope
+            && Some(def) == self.hir.lang.unknown
+        {
+            let span = node_span(file, path.syntax());
+            self.error(
+                Diagnostic::error(
+                    DECL_ONLY_TYPE,
+                    span,
+                    "`Unknown` can only be used in declaration files",
+                )
+                .with_label(span, "not available in `.mc` files")
+                .with_help("use a concrete type"),
+            );
+            return None;
+        }
+        Some(def)
+    }
+
+    /// Looks up the first segment of a type path.
+    fn lookup_type_name(&mut self, name: &str, span: Span, scope: &TypeScope) -> Option<DefId> {
+        match scope {
+            TypeScope::Source { file, owners } => {
+                for &owner in owners.iter().rev() {
+                    if let Some(def) = self.type_param_named(owner, name) {
+                        return Some(def);
+                    }
+                }
+                if let Some(&def) = self.file_items.get(file).and_then(|items| items.get(name)) {
+                    return Some(def);
+                }
+            }
+            TypeScope::Decl(chain) => {
+                for &owner in chain.iter().rev() {
+                    if let Some(def) = self.type_param_named(owner, name) {
+                        return Some(def);
+                    }
+                    if let Some(&def) = self
+                        .namespaces
+                        .get(&owner)
+                        .and_then(|members| members.types.get(name))
+                    {
+                        return Some(def);
+                    }
+                }
+            }
+        }
+        if let Some(&def) = self.globals.types.get(name) {
+            return Some(def);
+        }
+        if let Some(&def) = self.globals.values.get(name) {
+            // A value such as `print`: the kind check in `resolve_type_path` reports it.
+            return Some(def);
+        }
+        self.error(
+            Diagnostic::error(UNKNOWN_TYPE, span, format!("cannot find type `{name}`"))
+                .with_label(span, "not found in this scope"),
+        );
+        None
+    }
+
+    /// The class targeted by the impl block that declares `method`.
+    fn impl_target_of(&self, method: DefId) -> Option<DefId> {
+        let parent = self.hir.def(method).parent?;
+        match &self.hir.def(parent).kind {
+            DefKind::Impl(imp) => imp.target,
+            _ => None,
+        }
+    }
+
+    /// The type scope of a user function's signature and body: its class's and its own (rejected)
+    /// type parameters are visible.
+    fn fn_type_scope(&self, def: DefId, file: FileId) -> TypeScope {
+        TypeScope::Source {
+            file,
+            owners: self.impl_target_of(def).into_iter().chain([def]).collect(),
+        }
+    }
+
+    /// The type parameter of a class or function called `name`.
+    fn type_param_named(&self, owner: DefId, name: &str) -> Option<DefId> {
+        let params = match &self.hir.def(owner).kind {
+            DefKind::Class(class) => &class.type_params,
+            DefKind::Fn(f) => &f.type_params,
+            _ => return None,
+        };
+        params
+            .iter()
+            .copied()
+            .find(|&param| self.hir.def(param).name == name)
+    }
+}
+
+/// The span of a syntax node, which never includes the trivia around it.
+fn node_span(file: FileId, node: &SyntaxNode) -> Span {
+    let range = node.text_range();
+    Span::new(file, u32::from(range.start())..u32::from(range.end()))
+}
+
+fn token_span(file: FileId, token: &SyntaxToken) -> Span {
+    let range = token.text_range();
+    Span::new(file, u32::from(range.start())..u32::from(range.end()))
+}
+
+/// A declared name and its span, or `None` when the parser found no name.
+fn name_of(name: Option<ast::Name>, file: FileId) -> Option<(String, Span)> {
+    let name = name?;
+    let text = name.text();
+    if text.is_empty() {
+        return None;
+    }
+    Some((text, node_span(file, name.syntax())))
+}

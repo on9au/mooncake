@@ -33,11 +33,13 @@ struct Outputs {
 
 /// Runs the compiler phases that exist so far over a case.
 ///
-/// Cases under `lexer/` stop after lexing and snapshot their tokens; the rest are parsed and
-/// snapshot their tree. Every case gets a `diagnostics` snapshot, empty when the case is clean, so a
+/// Cases under `lexer/` stop after lexing and snapshot their tokens, and cases under `parser/`
+/// stop after parsing and snapshot their tree. The rest are resolved with the prelude in scope and
+/// snapshot their HIR. Every case gets a `diagnostics` snapshot, empty when the case is clean, so a
 /// new error in a case that used to compile shows up as a diff.
 fn compile(case: &Case) -> Outputs {
     let mut db = SourceDb::new();
+    let prelude = mooncake_driver::add_prelude(&mut db);
     let file = db
         .add(case.name(), case.source.as_str())
         .unwrap_or_else(|err| panic!("{err}"));
@@ -66,14 +68,26 @@ fn compile(case: &Case) -> Outputs {
         };
     }
 
-    let parse = mooncake_syntax::parse(&db, file, FileKind::from_file_name(&case.name()));
+    if case.rel_path.starts_with("parser") {
+        let parse = mooncake_syntax::parse(&db, file, FileKind::from_file_name(&case.name()));
+        return Outputs {
+            snapshots: vec![
+                ("ast", mooncake_syntax::dump_tree(&parse.syntax())),
+                ("diagnostics", render(parse.diagnostics())),
+            ],
+            luau: None,
+            codes: codes(parse.diagnostics()),
+        };
+    }
+
+    let analysis = mooncake_driver::analyze(&db, &[prelude], file);
     Outputs {
         snapshots: vec![
-            ("ast", mooncake_syntax::dump_tree(&parse.syntax())),
-            ("diagnostics", render(parse.diagnostics())),
+            ("hir", mooncake_sema::dump_file(&db, &analysis.hir, file)),
+            ("diagnostics", render(&analysis.diagnostics)),
         ],
         luau: None,
-        codes: codes(parse.diagnostics()),
+        codes: codes(&analysis.diagnostics),
     }
 }
 

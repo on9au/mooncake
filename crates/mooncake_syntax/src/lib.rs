@@ -1,5 +1,6 @@
 //! Lexer, lossless syntax tree and parser for mooncake source (DESIGN.md §1, §2, Q22).
 
+pub mod ast;
 mod codes;
 mod grammar;
 mod kind;

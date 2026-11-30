@@ -1,0 +1,114 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/class_graph.mc
+---
+error[E0214]: an interface can only extend interfaces, but `Point` is a class
+    ╭─[ resolve/errors/class_graph.mc:12:17 ]
+    │
+ 12 │ interface Odd : Point {}
+    │                 ──┬──  
+    │                   ╰──── not an interface
+────╯
+error[E0215]: `Point` is final and can't be subclassed
+    ╭─[ resolve/errors/class_graph.mc:14:16 ]
+    │
+ 11 │ class Point;
+    │       ──┬──  
+    │         ╰──── `Point` is declared here
+    │ 
+ 14 │ class Point3 : Point();
+    │                ──┬──  
+    │                  ╰──── subclassed here
+    │ 
+    │ Help: classes are final by default; declare `Point` as `open`, `abstract` or `sealed`
+────╯
+error[E0214]: `Named` is an interface, not a class
+    ╭─[ resolve/errors/class_graph.mc:15:17 ]
+    │
+ 15 │ class Strange : Named();
+    │                 ──┬──  
+    │                   ╰──── can't be a superclass
+    │ 
+    │ Help: implement it with `impl Named for …` instead
+────╯
+error[E0214]: user classes can't extend `String`, which comes from the prelude
+    ╭─[ resolve/errors/class_graph.mc:16:14 ]
+    │
+ 16 │ class Text : String();
+    │              ───┬──  
+    │                 ╰──── can't be a superclass
+    │ 
+    │ Help: only classes written in mooncake can be subclassed
+────╯
+error[E0216]: `A` inherits from itself
+    ╭─[ resolve/errors/class_graph.mc:18:16 ]
+    │
+ 18 │ open class A : B();
+    │                ┬  
+    │                ╰── this superclass leads back to the class
+────╯
+error[E0216]: `I` extends itself
+    ╭─[ resolve/errors/class_graph.mc:21:15 ]
+    │
+ 21 │ interface I : J {}
+    │               ┬  
+    │               ╰── this interface leads back to the one being declared
+────╯
+error[E0217]: `Named` is an interface; an impl block adds methods to a class
+    ╭─[ resolve/errors/class_graph.mc:24:6 ]
+    │
+ 24 │ impl Named {}
+    │      ──┬──  
+    │        ╰──── not a class of this file
+    │ 
+    │ Help: write `impl Interface for Class` to implement an interface
+────╯
+error[E0217]: can't add methods to `String`, which comes from the prelude
+    ╭─[ resolve/errors/class_graph.mc:25:6 ]
+    │
+ 25 │ impl String {}
+    │      ───┬──  
+    │         ╰──── not a class of this file
+    │ 
+    │ Help: impl blocks can only target classes declared in this file
+────╯
+error[E0218]: `Dog` isn't an ancestor of `Cat`
+    ╭─[ resolve/errors/class_graph.mc:36:6 ]
+    │
+ 36 │ impl Dog for Cat {}
+    │      ─┬─  
+    │       ╰─── not a superclass of the target
+    │ 
+    │ Help: an `impl Base for Cat` block overrides methods of an ancestor class of `Cat`
+────╯
+error[E0218]: `Point` isn't an ancestor of `Point`
+    ╭─[ resolve/errors/class_graph.mc:37:6 ]
+    │
+ 37 │ impl Point for Point {}
+    │      ──┬──  
+    │        ╰──── not a superclass of the target
+    │ 
+    │ Help: methods `Point` introduces go in `impl Point { … }`
+────╯
+error[E0219]: `impl Named for Dog` is written twice
+    ╭─[ resolve/errors/class_graph.mc:40:6 ]
+    │
+ 39 │ impl Named for Dog {}
+    │      ──┬──  
+    │        ╰──── first block
+ 40 │ impl Named for Dog {}
+    │      ──┬──  
+    │        ╰──── second block
+    │ 
+    │ Help: put all of these methods in one block
+────╯
+error[E0220]: `Rock` implements `Loud` but not `Named`, which it extends
+    ╭─[ resolve/errors/class_graph.mc:46:6 ]
+    │
+ 46 │ impl Loud for Rock {
+    │      ──┬─  
+    │        ╰─── `Loud` requires `Named`
+    │ 
+    │ Help: add `impl Named for Rock { … }`
+────╯

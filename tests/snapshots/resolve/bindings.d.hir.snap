@@ -1,0 +1,21 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/bindings.d.mc
+---
+extern class Bag<T> : MutArray<T>
+  fn take() -> T?
+  fn of<U>(..items: U) -> Bag<U> [static]
+  constructor(capacity: Int = 8)
+  operator +(other: Bag<T>) -> Bag<T>
+@service extern class Store
+  @yields fn load(key: String) -> Record?
+extern class Record
+  let mut value: Number
+let store: Store
+namespace Enum
+  extern class Mood
+    let Happy: Enum.Mood [static]
+    let Sad: Enum.Mood [static]
+  namespace Inner
+    fn pick() -> Enum.Mood

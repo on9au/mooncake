@@ -1,0 +1,92 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/self_and_super.mc
+---
+error[E0206]: a top-level function can't take `self`
+   ╭─[ resolve/errors/self_and_super.mc:3:11 ]
+   │
+ 3 │ fn helper(self) {}
+   │           ──┬─  
+   │             ╰─── only methods take `self`
+   │ 
+   │ Help: move the function into an impl block, or remove `self`
+───╯
+error[E0206]: an interface method must take `self` first
+   ╭─[ resolve/errors/self_and_super.mc:6:8 ]
+   │
+ 6 │     fn area() -> Number;
+   │        ──┬─  
+   │          ╰─── this method has no `self` parameter
+   │ 
+   │ Help: write `fn name(self, …)`; interfaces have no associated functions
+───╯
+error[E0206]: `self` must be the first parameter
+    ╭─[ resolve/errors/self_and_super.mc:12:24 ]
+    │
+ 12 │     fn swapped(x: Int, self) {}
+    │                        ──┬─  
+    │                          ╰─── move this to the front
+────╯
+error[E0207]: this associated function has no `self`
+    ╭─[ resolve/errors/self_and_super.mc:13:25 ]
+    │
+ 13 │     fn make() -> Base { self }
+    │                         ──┬─  
+    │                           ╰─── `self` isn't available here
+    │ 
+    │ Help: add `self` as the first parameter to make it a method
+────╯
+error[E0212]: `Base` has no superclass
+    ╭─[ resolve/errors/self_and_super.mc:14:27 ]
+    │
+ 14 │     open fn hello(self) { super.hello(); }
+    │                           ──┬──  
+    │                             ╰──── `super` refers to the superclass
+────╯
+error[E0207]: field initializers can't use `self`
+    ╭─[ resolve/errors/self_and_super.mc:18:21 ]
+    │
+ 18 │     let size: Int = self.n;
+    │                     ──┬─  
+    │                       ╰─── `self` isn't available here
+    │ 
+    │ Help: they run before every field is set; use the constructor parameters, or move the code into an `init` block
+────╯
+error[E0212]: `super` can only be used to call a method
+    ╭─[ resolve/errors/self_and_super.mc:23:17 ]
+    │
+ 23 │         let s = super;
+    │                 ──┬──  
+    │                   ╰──── expected `super.method(…)`
+────╯
+error[E0212]: `super` can only be used to call a method
+    ╭─[ resolve/errors/self_and_super.mc:24:17 ]
+    │
+ 24 │         let f = super.hello;
+    │                 ──┬──  
+    │                   ╰──── expected `super.method(…)`
+────╯
+error[E0207]: `self` is only available in methods
+    ╭─[ resolve/errors/self_and_super.mc:29:11 ]
+    │
+ 29 │     print(self);
+    │           ──┬─  
+    │             ╰─── `self` isn't available here
+    │ 
+    │ Help: methods go in an impl block and take `self` as their first parameter
+────╯
+error[E0213]: `break` outside of a loop
+    ╭─[ resolve/errors/self_and_super.mc:30:5 ]
+    │
+ 30 │     break;
+    │     ──┬──  
+    │       ╰──── only allowed inside `while` or `for`
+────╯
+error[E0212]: `super` is only available in methods and `init` blocks
+    ╭─[ resolve/errors/self_and_super.mc:31:5 ]
+    │
+ 31 │     super.x();
+    │     ──┬──  
+    │       ╰──── there is no superclass object here
+────╯

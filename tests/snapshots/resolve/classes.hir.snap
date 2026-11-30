@@ -1,0 +1,179 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/classes.mc
+---
+interface Named [pub]
+  fn name(self) -> String
+interface Damageable : Named [pub]
+  fn takeDamage(self, amount: Number)
+class Enemy [pub abstract]
+  ctor params label: String (field), maxHp: Number
+  let label: String [pub]
+  let mut hp: Number [pub]
+  ctor
+    init field hp
+      local maxHp#1
+    init
+      block
+        expr
+          call
+            field .announce
+              self
+impl Enemy
+  fn announce(self) [pub open]
+    block
+      expr
+        call
+          function print (prelude.d.mc)
+          string
+            field .label
+              self
+            text " appears"
+  fn onDeath(self) [abstract]
+  fn make(label: String) -> Slime [pub]
+    block
+      call
+        class Slime
+        local label#0
+        int 2
+impl Named for Enemy
+  fn name(self) -> String
+    block
+      field .label
+        self
+impl Damageable for Enemy
+  fn takeDamage(self, amount: Number) [open]
+    block
+      assign =
+        field .hp
+          self
+        call
+          function math.max (prelude.d.mc)
+          int 0
+          binary -
+            field .hp
+              self
+            local amount#0
+      if
+        binary ==
+          field .hp
+            self
+          int 0
+        block
+          expr
+            call
+              field .onDeath
+                self
+class Slime : Enemy [pub]
+  ctor params label: String, size: Int (field)
+  let size: Int [pub]
+  let half: Int
+  ctor
+    super call
+      call
+        class Enemy
+        local label#0
+        binary *
+          local size#1
+          int 10
+    init field half
+      local size#1
+impl Enemy for Slime
+  fn onDeath(self)
+    block
+      expr
+        call
+          function print (prelude.d.mc)
+          string
+            text "splits into "
+            field .size
+              self
+  fn announce(self)
+    block
+      expr
+        call
+          field .announce
+            super
+impl Damageable for Slime
+  fn takeDamage(self, amount: Number)
+    block
+      expr
+        call
+          field .takeDamage
+            super
+          binary /
+            local amount#0
+            int 2
+class Shape [pub sealed]
+class Circle : Shape [pub]
+  ctor params r: Number (field)
+  let r: Number [pub]
+  ctor
+    super call
+      call
+        class Shape
+class Square : Shape [pub]
+  ctor params side: Number (field)
+  let side: Number [pub]
+  ctor
+    super call
+      call
+        class Shape
+fn area(s: Shape?) -> Number
+  block
+    when
+      local s#0
+      arm
+        nil
+        =>
+          int 0
+      arm
+        is Circle
+        =>
+          binary *
+            binary *
+              value math.pi (prelude.d.mc)
+              field .r
+                local s#0
+            field .r
+              local s#0
+      arm
+        is Square
+        =>
+          binary *
+            field .side
+              local s#0
+            field .side
+              local s#0
+fn total(shapes: Array<Shape>) -> Number
+  block
+    let mut sum#1: Number =
+      int 0
+    for s#2 in
+      local shapes#0
+      block
+        assign +=
+          local sum#1
+          specialize
+            local s#2
+            arm is Circle
+              binary *
+                binary *
+                  value math.pi (prelude.d.mc)
+                  field .r
+                    local s#2
+                field .r
+                  local s#2
+            arm else
+              call
+                function area
+                local s#2
+    local sum#1
+fn summon() -> Enemy
+  block
+    call
+      field .make
+        class Enemy
+      string
+        text "slime"

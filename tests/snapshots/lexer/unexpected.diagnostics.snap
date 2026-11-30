@@ -21,23 +21,14 @@ error[E0001]: unexpected character `|`
    │ 
    │ Help: logical or is `||`
 ───╯
-error[E0001]: unexpected character `'`
+error[E0001]: strings use double quotes
    ╭─[ lexer/unexpected.mc:3:9 ]
    │
  3 │ let g = 'h';
-   │         ┬  
-   │         ╰── not part of any token
+   │         ─┬─  
+   │          ╰─── single quotes don't make a string
    │ 
-   │ Help: strings use double quotes: "text"
-───╯
-error[E0001]: unexpected character `'`
-   ╭─[ lexer/unexpected.mc:3:11 ]
-   │
- 3 │ let g = 'h';
-   │           ┬  
-   │           ╰── not part of any token
-   │ 
-   │ Help: strings use double quotes: "text"
+   │ Help: write `"h"`
 ───╯
 error[E0001]: unexpected character `$`
    ╭─[ lexer/unexpected.mc:4:9 ]

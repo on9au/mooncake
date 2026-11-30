@@ -1,13 +1,21 @@
 //! Runs the compiler pipeline and collects outputs and diagnostics.
 //!
-//! The pipeline is the lexer and parser so far; later phases add themselves to [`check`].
+//! The pipeline is lexing, parsing and name resolution so far; later phases add themselves to
+//! [`analyze`].
 
+use mooncake_sema::Hir;
 use mooncake_span::{CodeDoc, Diagnostic, FileId, SourceDb};
 use mooncake_syntax::FileKind;
 
+/// The prelude's file name in a [`SourceDb`], as diagnostics show it.
+pub const PRELUDE_NAME: &str = "prelude.d.mc";
+
+/// The prelude's source (DESIGN.md §5), built into the compiler.
+pub const PRELUDE: &str = include_str!("../../../bindings/prelude.d.mc");
+
 /// Every diagnostic code the compiler can report, with its explanation, across all phases.
 pub fn codes() -> impl Iterator<Item = &'static CodeDoc> {
-    mooncake_syntax::CODES.iter()
+    mooncake_syntax::CODES.iter().chain(mooncake_sema::CODES)
 }
 
 /// Looks up a code's explanation for `mooncake explain`. The case of `code` doesn't matter.
@@ -15,18 +23,46 @@ pub fn explain(code: &str) -> Option<&'static CodeDoc> {
     codes().find(|doc| doc.code().as_str().eq_ignore_ascii_case(code))
 }
 
-/// Runs every phase that exists over one file and returns its diagnostics in source order.
+/// Adds the prelude to `db` and returns its id.
+pub fn add_prelude(db: &mut SourceDb) -> FileId {
+    db.add(PRELUDE_NAME, PRELUDE)
+        .expect("the prelude is far smaller than the file size limit")
+}
+
+/// The result of running every phase that exists over one file.
+#[derive(Debug)]
+pub struct Analysis {
+    /// The resolved program: the file plus the declaration files it was given.
+    pub hir: Hir,
+    /// Every diagnostic, the declaration files' included, ordered by file and position.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Runs every phase that exists over `file`, with `declarations` (such as the prelude from
+/// [`add_prelude`]) in scope.
 ///
-/// The grammar follows the file name: `.d.mc` files are declaration files.
+/// Each file's grammar follows its name: `.d.mc` files are declaration files.
 ///
 /// # Panics
 ///
-/// Panics if `file` came from a different database.
-pub fn check(db: &SourceDb, file: FileId) -> Vec<Diagnostic> {
-    let kind = FileKind::from_file_name(db.name(file));
-    mooncake_syntax::parse(db, file, kind)
-        .diagnostics()
-        .to_vec()
+/// Panics if a file came from a different database.
+pub fn analyze(db: &SourceDb, declarations: &[FileId], file: FileId) -> Analysis {
+    let parses: Vec<_> = declarations
+        .iter()
+        .chain([&file])
+        .map(|&id| mooncake_syntax::parse(db, id, FileKind::from_file_name(db.name(id))))
+        .collect();
+    let mut diagnostics: Vec<Diagnostic> = parses
+        .iter()
+        .flat_map(|parse| parse.diagnostics().iter().cloned())
+        .collect();
+    let resolved = mooncake_sema::resolve(db, &parses);
+    diagnostics.extend(resolved.diagnostics);
+    diagnostics.sort_by_key(|d| (d.span().file(), d.span().start(), d.span().end()));
+    Analysis {
+        hir: resolved.hir,
+        diagnostics,
+    }
 }
 
 #[cfg(test)]
@@ -63,5 +99,152 @@ mod tests {
         let doc = explain("e0006").expect("E0006 is registered");
         assert_eq!(doc.code().as_str(), "E0006");
         assert!(explain("E9999").is_none());
+    }
+
+    /// Arbitrary input must never make a phase panic. Fragments that exercise names, scopes and
+    /// class headers are glued in random orders; a fixed-seed xorshift generator keeps the test
+    /// deterministic. `MOONCAKE_FUZZ_ROUNDS` sets the number of rounds, and with
+    /// `MOONCAKE_FUZZ_DEBUG` set each input is printed, so the last one before a failure is the
+    /// culprit.
+    #[test]
+    fn arbitrary_input_never_panics() {
+        let fragments = [
+            "fn",
+            "class",
+            "interface",
+            "impl",
+            "for",
+            "pub",
+            "open",
+            "abstract",
+            "sealed",
+            "final",
+            "extern",
+            "namespace",
+            "let",
+            "mut",
+            "init",
+            "self",
+            "super",
+            "if",
+            "else",
+            "when",
+            "is",
+            "specialize",
+            "await",
+            "while",
+            "in",
+            "return",
+            "break",
+            "continue",
+            "nil",
+            "true",
+            "static",
+            "constructor",
+            "operator",
+            "x",
+            "y",
+            "Foo",
+            "Bar",
+            "print",
+            "math",
+            "Int",
+            "Array",
+            "Unknown",
+            "__x",
+            "1",
+            "2.5",
+            "\"s ${x} $y\"",
+            "{",
+            "}",
+            "(",
+            ")",
+            "[",
+            "]",
+            "<",
+            ">",
+            ",",
+            ";",
+            ":",
+            "::",
+            ".",
+            "?.",
+            "?:",
+            "?",
+            "->",
+            "=>",
+            "..",
+            "@",
+            "!",
+            "=",
+            "==",
+            "+",
+            "+=",
+            "&&",
+            "'q'",
+            "/* c */",
+            "\n",
+        ];
+        let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
+            .ok()
+            .and_then(|rounds| rounds.parse().ok())
+            .unwrap_or(2_000u32);
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for round in 0..rounds {
+            let len = (next() % 60) as usize;
+            let mut text = String::new();
+            for _ in 0..len {
+                text.push_str(fragments[(next() % fragments.len() as u64) as usize]);
+                text.push(' ');
+            }
+            let name = ["a.mc", "a.server.mc", "a.d.mc"][round as usize % 3];
+            if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
+                eprintln!("{name} {text:?}");
+            }
+            let mut db = SourceDb::new();
+            let prelude = add_prelude(&mut db);
+            let file = db.add(name, text).unwrap();
+            let analysis = analyze(&db, &[prelude], file);
+            for diagnostic in &analysis.diagnostics {
+                diagnostic.render(&db, mooncake_span::ColorChoice::Never);
+            }
+            mooncake_sema::dump_file(&db, &analysis.hir, file);
+        }
+    }
+
+    #[test]
+    fn the_prelude_is_clean_and_declares_the_lang_items() {
+        let mut db = SourceDb::new();
+        let prelude = add_prelude(&mut db);
+        let file = db.add("empty.mc", "").unwrap();
+        let analysis = analyze(&db, &[prelude], file);
+        let rendered: Vec<String> = analysis
+            .diagnostics
+            .iter()
+            .map(|d| d.render(&db, mooncake_span::ColorChoice::Never))
+            .collect();
+        assert!(rendered.is_empty(), "{}", rendered.join("\n"));
+        let lang = analysis.hir.lang;
+        for (name, def) in [
+            ("Int", lang.int),
+            ("Number", lang.number),
+            ("String", lang.string),
+            ("Bool", lang.bool),
+            ("Unit", lang.unit),
+            ("Never", lang.never),
+            ("Unknown", lang.unknown),
+            ("Array", lang.array),
+            ("MutArray", lang.mut_array),
+            ("Map", lang.map),
+            ("MutMap", lang.mut_map),
+        ] {
+            assert!(def.is_some(), "the prelude doesn't declare `{name}`");
+        }
     }
 }

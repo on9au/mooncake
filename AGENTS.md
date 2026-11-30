@@ -5,25 +5,29 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q40) is decided. One post-v1
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q44) is decided. One post-v1
   question is open (O1, `?.` versus Result `?`), to settle before M11.
-- M0 to M2 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
-  `tests/harness` snapshot and Luau-check harness, and the lexer and parser in `mooncake_syntax`
-  (a rowan CST). M3 (name resolution) is next (DESIGN.md §8).
-- **Waiting for M3:**
-  - The typed AST layer over the CST (Q22) doesn't exist yet; M3 adds it as resolution needs it.
-  - The parser leaves these checks to M3: top-level statements only in scripts (Q6), where `self`
-    parameters may appear, and names starting with `__` (reserved, DESIGN.md §1).
-  - Explanation examples and parser cases use names nothing declares yet (`print`, `math`, `Array`,
-    `Vector3`, classes from other files). Once resolution reports unknown names, expect those to
-    fail: declare the names in the example, or wait for the prelude (M3 loads it).
+- M0 to M3 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
+  `tests/harness` snapshot and Luau-check harness, the lexer and parser in `mooncake_syntax` (a
+  rowan CST plus the typed AST in `ast.rs`), and name resolution in `mooncake_sema`. M4 (type
+  checker and first codegen) is next (DESIGN.md §8).
+- **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
+  `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
+  namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
+  `signatures.rs`, `body.rs`, `classes.rs`). Checks on the methods inside impl blocks (interface
+  member sets, overriding only `open` methods, abstract methods, exact signatures) are M6.
+- **The prelude** is `bindings/prelude.d.mc`, built into the driver. It declares the built-in types
+  (the compiler knows them by name, `hir.lang`), `print`, `warn`, `panic` and part of `math`, but
+  no methods yet: M4 adds those as the checker needs them. Engine names (`Part`, `Vector3`,
+  `workspace`) don't exist until the bindings (M8), so resolve cases can't use them.
 - Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
   others aren't scheduled, so ask before starting one.
-- `mooncake_sema` and `mooncake_luau` are empty placeholders, the CLI only has `explain`, and
-  `xtask/` and `bindings/` don't exist yet (M8). `mooncake_driver` only joins the code registries
-  and runs lexing and parsing over a file.
-- Cases under `tests/cases/lexer/` snapshot `tokens`; all others snapshot `ast`. Every case also gets
-  a `diagnostics` snapshot. Parser cases live in `tests/cases/parser/`, error cases in its `errors/`.
+- `mooncake_luau` is an empty placeholder, the CLI only has `explain`, and `xtask/` and the
+  generated bindings don't exist yet (M8). `mooncake_driver::analyze` runs lexing, parsing and
+  resolution over one file with declaration files in scope.
+- Cases under `tests/cases/lexer/` snapshot `tokens` and cases under `tests/cases/parser/` snapshot
+  `ast`; both stop there. All other cases are resolved with the prelude and snapshot `hir`. Every
+  case also gets a `diagnostics` snapshot. Error cases live in each directory's `errors/`.
 
 ## How to work
 
@@ -64,6 +68,7 @@ cargo clippy -- -D warnings
 cargo insta review
 cargo run -p mooncake_cli -- explain E0006            # print a diagnostic code's explanation
 MOONCAKE_FUZZ_ROUNDS=300000 cargo test --release -p mooncake_syntax   # longer randomized run
+MOONCAKE_FUZZ_ROUNDS=100000 cargo test --release -p mooncake_driver   # same, whole pipeline
 luau-analyze --mode=strict out.luau                 # new solver (default)
 luau-analyze --mode=strict --solver=old out.luau
 luau out.luau                                       # run generated code
@@ -76,8 +81,8 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
 - **Harness.** `tests/harness` (the test-only root package `mooncake_tests`) runs every
   `tests/cases/**/*.mc` and stores snapshots in `tests/snapshots`. New phases plug in through its
   `compile` function. It sits in the root package so `cargo insta review` finds those snapshots.
-- **Snapshots.** insta snapshots of tokens, tree, diagnostics and Luau output. Review snapshot diffs
-  before accepting them.
+- **Snapshots.** insta snapshots of tokens, tree, HIR, diagnostics and Luau output. Review snapshot
+  diffs before accepting them.
 - **Engine cases** live under `tests/cases/engine/`; every other case is pure-language.
 - **Pure-language output** must pass `luau-analyze --mode=strict` under both the new and old
   solver.
@@ -90,9 +95,10 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
   expected stdout, in order; running the output with `luau` must print exactly those lines.
 - **Clippy** allows `unwrap` in tests (`clippy.toml`); elsewhere the workspace lints warn on it.
 - **Randomized tests.** The lexer and parser each have one: arbitrary input must not panic, and the
-  tokens or tree must reproduce the input exactly. `MOONCAKE_FUZZ_ROUNDS` sets the number of rounds;
-  run a long release-mode pass after changing the grammar. With `MOONCAKE_FUZZ_DEBUG` set, the
-  parser test prints each input, so the last one printed before a failure is the culprit.
+  tokens or tree must reproduce the input exactly. `mooncake_driver` has one over the whole pipeline
+  (no panic in any phase). `MOONCAKE_FUZZ_ROUNDS` sets the number of rounds; run a long
+  release-mode pass after changing the grammar or resolution. With `MOONCAKE_FUZZ_DEBUG` set, the
+  parser and driver tests print each input, so the last one printed before a failure is the culprit.
 - **Explanation examples.** `tests/harness/explanations.rs` compiles every `mooncake` block in
   `codes/*.md` and checks the codes it claims (DESIGN.md §13.5). It also fails if a registered code
   isn't produced by any case.
@@ -129,11 +135,13 @@ These are tested facts; don't re-derive them.
 - **Diagnostic codes.** A new code goes in its phase crate's `src/codes.rs` (`diagnostic_codes!`),
   with `codes/<CODE>.md`: a `# Title`, an explanation, an example tagged `error(<CODE>)` and,
   where possible, a corrected one. Add a case under `tests/cases` that produces it. Lexer codes are
-  `E00xx`, parser `E01xx`; warnings use `W` with the same numbers.
+  `E00xx`, parser `E01xx`, name resolution `E02xx`; warnings use `W` with the same numbers.
   - Explanations are user-facing (`mooncake explain`): no DESIGN.md references such as `§3.5` or
     `Q35`.
-  - Examples compile as scripts, so top-level statements are fine. Keep them self-contained: declare
-    every name they use. An error example must produce only its codes, so pick one without cascades.
+  - Examples compile as scripts with the prelude in scope, so top-level statements and prelude
+    names (`print`, `math`) are fine; tag a block `module` or `decl` for the other file kinds. Keep
+    them self-contained: declare every other name they use. An error example must produce only its
+    codes, so pick one without cascades.
 - **Parser loops.** Every loop in the grammar must consume a token or exit on each iteration.
   `Parser::recover` returns whether it skipped anything; when it didn't, the current token is a sync
   point and the loop must break or consume it. The parser's stuck guard turns a violation into a

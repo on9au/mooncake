@@ -1,0 +1,117 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/reserved.mc
+---
+error[E0008]: `scope` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:1 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │ ──┬──  
+   │   ╰──── reserved for a future language feature
+───╯
+error[E0008]: `spawn` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:7 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │       ──┬──  
+   │         ╰──── reserved for a future language feature
+───╯
+error[E0008]: `select` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:13 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │             ───┬──  
+   │                ╰──── reserved for a future language feature
+───╯
+error[E0008]: `defer` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:20 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │                    ──┬──  
+   │                      ╰──── reserved for a future language feature
+───╯
+error[E0008]: `atomic` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:26 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │                          ───┬──  
+   │                             ╰──── reserved for a future language feature
+───╯
+error[E0008]: `actor` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:33 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │                                 ──┬──  
+   │                                   ╰──── reserved for a future language feature
+───╯
+error[E0008]: `parallel` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:39 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │                                       ────┬───  
+   │                                           ╰───── reserved for a future language feature
+───╯
+error[E0008]: `synchronize` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:1:48 ]
+   │
+ 1 │ scope spawn select defer atomic actor parallel synchronize
+   │                                                ─────┬─────  
+   │                                                     ╰─────── reserved for a future language feature
+───╯
+error[E0008]: `on` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:1 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │ ─┬  
+   │  ╰── reserved for a future language feature
+───╯
+error[E0008]: `unsafe` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:4 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │    ───┬──  
+   │       ╰──── reserved for a future language feature
+───╯
+error[E0008]: `trait` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:11 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │           ──┬──  
+   │             ╰──── reserved for a future language feature
+───╯
+error[E0008]: `enum` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:17 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │                 ──┬─  
+   │                   ╰─── reserved for a future language feature
+───╯
+error[E0008]: `data` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:22 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │                      ──┬─  
+   │                        ╰─── reserved for a future language feature
+───╯
+error[E0008]: `type` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:27 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │                           ──┬─  
+   │                             ╰─── reserved for a future language feature
+───╯
+error[E0008]: `match` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:32 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │                                ──┬──  
+   │                                  ╰──── reserved for a future language feature
+───╯
+error[E0008]: `async` is reserved and can't be used as a name
+   ╭─[ lexer/reserved.mc:2:38 ]
+   │
+ 2 │ on unsafe trait enum data type match async
+   │                                      ──┬──  
+   │                                        ╰──── reserved for a future language feature
+───╯

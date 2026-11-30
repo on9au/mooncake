@@ -1,0 +1,128 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/number_errors.mc
+---
+error[E0006]: invalid number `0x`
+   ╭─[ lexer/number_errors.mc:1:1 ]
+   │
+ 1 │ 0x
+   │ ─┬  
+   │  ╰── expected hexadecimal digits after `0x`
+───╯
+error[E0006]: invalid number `0b`
+   ╭─[ lexer/number_errors.mc:2:1 ]
+   │
+ 2 │ 0b
+   │ ─┬  
+   │  ╰── expected binary digits after `0b`
+───╯
+error[E0006]: invalid number `0xG1`
+   ╭─[ lexer/number_errors.mc:3:1 ]
+   │
+ 3 │ 0xG1
+   │ ──┬─  
+   │   ╰─── `G` is not a hexadecimal digit
+───╯
+error[E0006]: invalid number `0b102`
+   ╭─[ lexer/number_errors.mc:4:1 ]
+   │
+ 4 │ 0b102
+   │ ──┬──  
+   │   ╰──── `2` is not a binary digit
+───╯
+error[E0006]: invalid number `0X1F`
+   ╭─[ lexer/number_errors.mc:5:1 ]
+   │
+ 5 │ 0X1F
+   │ ──┬─  
+   │   ╰─── write the prefix of `0X1F` in lowercase
+───╯
+error[E0006]: invalid number `0B11`
+   ╭─[ lexer/number_errors.mc:6:1 ]
+   │
+ 6 │ 0B11
+   │ ──┬─  
+   │   ╰─── write the prefix of `0B11` in lowercase
+───╯
+error[E0006]: invalid number `1__000`
+   ╭─[ lexer/number_errors.mc:7:1 ]
+   │
+ 7 │ 1__000
+   │ ───┬──  
+   │    ╰──── `_` may only appear between two digits
+───╯
+error[E0006]: invalid number `1_`
+   ╭─[ lexer/number_errors.mc:8:1 ]
+   │
+ 8 │ 1_
+   │ ─┬  
+   │  ╰── `_` may only appear between two digits
+───╯
+error[E0006]: invalid number `1_000_.5`
+   ╭─[ lexer/number_errors.mc:9:1 ]
+   │
+ 9 │ 1_000_.5
+   │ ────┬───  
+   │     ╰───── `_` may only appear between two digits
+───╯
+error[E0006]: invalid number `0x_FF`
+    ╭─[ lexer/number_errors.mc:10:1 ]
+    │
+ 10 │ 0x_FF
+    │ ──┬──  
+    │   ╰──── `_` may only appear between two digits
+────╯
+error[E0006]: invalid number `0xFF_`
+    ╭─[ lexer/number_errors.mc:11:1 ]
+    │
+ 11 │ 0xFF_
+    │ ──┬──  
+    │   ╰──── `_` may only appear between two digits
+────╯
+error[E0006]: invalid number `123abc`
+    ╭─[ lexer/number_errors.mc:12:1 ]
+    │
+ 12 │ 123abc
+    │ ───┬──  
+    │    ╰──── `abc` can't follow a number
+────╯
+error[E0006]: invalid number `1.5f`
+    ╭─[ lexer/number_errors.mc:13:1 ]
+    │
+ 13 │ 1.5f
+    │ ──┬─  
+    │   ╰─── `f` can't follow a number
+────╯
+error[E0006]: invalid number `1e`
+    ╭─[ lexer/number_errors.mc:14:1 ]
+    │
+ 14 │ 1e
+    │ ─┬  
+    │  ╰── `e` can't follow a number
+────╯
+error[E0006]: invalid number `1e`
+    ╭─[ lexer/number_errors.mc:15:1 ]
+    │
+ 15 │ 1e+
+    │ ─┬  
+    │  ╰── `e` can't follow a number
+────╯
+error[E0007]: a number can't start with `.`
+    ╭─[ lexer/number_errors.mc:16:1 ]
+    │
+ 16 │ .5
+    │ ─┬  
+    │  ╰── add a `0` before the `.`
+    │ 
+    │ Help: write `0.5`
+────╯
+error[E0007]: a number can't start with `.`
+    ╭─[ lexer/number_errors.mc:17:1 ]
+    │
+ 17 │ .25e3
+    │ ──┬──  
+    │   ╰──── add a `0` before the `.`
+    │ 
+    │ Help: write `0.25e3`
+────╯

@@ -1,0 +1,14 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/string_unterminated_eof.mc
+---
+error[E0003]: unterminated string
+   ╭─[ lexer/string_unterminated_eof.mc:1:9 ]
+   │
+ 1 │ let s = "never closed
+   │         ┬  
+   │         ╰── this string has no closing `"` on its line
+   │ 
+   │ Help: a string can't span lines; write `\n` for a line break
+───╯

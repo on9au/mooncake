@@ -1,0 +1,15 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/block_comment_unterminated.mc
+---
+FnKw@0..2 "fn"
+Whitespace@2..3 " "
+Ident@3..4 "f"
+LParen@4..5 "("
+RParen@5..6 ")"
+Whitespace@6..7 " "
+LBrace@7..8 "{"
+RBrace@8..9 "}"
+Whitespace@9..10 "\n"
+BlockComment@10..42 "/* outer /* inner */ still open\n"

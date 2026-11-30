@@ -1,0 +1,11 @@
+let a = "\q \r \0 \'";
+let k = "\`";
+let b = "\u1F600";
+let c = "\u{}";
+let d = "\u{1234567}";
+let e = "\u{D800} \u{110000}";
+let f = "\u{12";
+let g = "no closing quote;
+let h = "after the error";
+let i = "outer ${ "inner } ";
+let j = "still inside the unclosed interpolation";

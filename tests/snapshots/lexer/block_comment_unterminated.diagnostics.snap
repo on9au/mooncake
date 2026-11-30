@@ -1,0 +1,14 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/block_comment_unterminated.mc
+---
+error[E0002]: unterminated block comment
+   ╭─[ lexer/block_comment_unterminated.mc:2:1 ]
+   │
+ 2 │ /* outer /* inner */ still open
+   │ ─┬  
+   │  ╰── this comment is never closed with `*/`
+   │ 
+   │ Note: block comments nest, so each `/*` needs its own `*/`
+───╯

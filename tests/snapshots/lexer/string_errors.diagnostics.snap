@@ -1,0 +1,120 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/string_errors.mc
+---
+error[E0004]: unknown escape `\q`
+   ╭─[ lexer/string_errors.mc:1:10 ]
+   │
+ 1 │ let a = "\q \r \0 \'";
+   │          ─┬  
+   │           ╰── not a valid escape
+   │ 
+   │ Help: the escapes are `\n`, `\t`, `\\`, `\"`, `\$` and `\u{…}`
+───╯
+error[E0004]: unknown escape `\r`
+   ╭─[ lexer/string_errors.mc:1:13 ]
+   │
+ 1 │ let a = "\q \r \0 \'";
+   │             ─┬  
+   │              ╰── not a valid escape
+   │ 
+   │ Help: the escapes are `\n`, `\t`, `\\`, `\"`, `\$` and `\u{…}`
+───╯
+error[E0004]: unknown escape `\0`
+   ╭─[ lexer/string_errors.mc:1:16 ]
+   │
+ 1 │ let a = "\q \r \0 \'";
+   │                ─┬  
+   │                 ╰── not a valid escape
+   │ 
+   │ Help: the escapes are `\n`, `\t`, `\\`, `\"`, `\$` and `\u{…}`
+───╯
+error[E0004]: unknown escape `\'`
+   ╭─[ lexer/string_errors.mc:1:19 ]
+   │
+ 1 │ let a = "\q \r \0 \'";
+   │                   ─┬  
+   │                    ╰── not a valid escape
+   │ 
+   │ Help: the escapes are `\n`, `\t`, `\\`, `\"`, `\$` and `\u{…}`
+───╯
+error[E0004]: unknown escape `` \` ``
+   ╭─[ lexer/string_errors.mc:2:10 ]
+   │
+ 2 │ let k = "\`";
+   │          ─┬  
+   │           ╰── not a valid escape
+   │ 
+   │ Help: the escapes are `\n`, `\t`, `\\`, `\"`, `\$` and `\u{…}`
+───╯
+error[E0005]: invalid unicode escape
+   ╭─[ lexer/string_errors.mc:3:10 ]
+   │
+ 3 │ let b = "\u1F600";
+   │          ─┬  
+   │           ╰── expected `{` after `\u`
+   │ 
+   │ Help: write a code point as `\u{1F600}`
+───╯
+error[E0005]: invalid unicode escape
+   ╭─[ lexer/string_errors.mc:4:10 ]
+   │
+ 4 │ let c = "\u{}";
+   │          ──┬─  
+   │            ╰─── expected hex digits between the braces
+   │ 
+   │ Help: write a code point as `\u{1F600}`
+───╯
+error[E0005]: invalid unicode escape
+   ╭─[ lexer/string_errors.mc:5:10 ]
+   │
+ 5 │ let d = "\u{1234567}";
+   │          ─────┬─────  
+   │               ╰─────── at most 6 hex digits are allowed
+   │ 
+   │ Help: write a code point as `\u{1F600}`
+───╯
+error[E0005]: invalid unicode escape
+   ╭─[ lexer/string_errors.mc:6:10 ]
+   │
+ 6 │ let e = "\u{D800} \u{110000}";
+   │          ────┬───  
+   │              ╰───── `D800` is not a Unicode scalar value
+   │ 
+   │ Help: write a code point as `\u{1F600}`
+───╯
+error[E0005]: invalid unicode escape
+   ╭─[ lexer/string_errors.mc:6:19 ]
+   │
+ 6 │ let e = "\u{D800} \u{110000}";
+   │                   ─────┬────  
+   │                        ╰────── `110000` is not a Unicode scalar value
+   │ 
+   │ Help: write a code point as `\u{1F600}`
+───╯
+error[E0005]: invalid unicode escape
+   ╭─[ lexer/string_errors.mc:7:10 ]
+   │
+ 7 │ let f = "\u{12";
+   │          ──┬──  
+   │            ╰──── expected hex digits and a closing `}`
+   │ 
+   │ Help: write a code point as `\u{1F600}`
+───╯
+error[E0003]: unterminated string
+   ╭─[ lexer/string_errors.mc:8:9 ]
+   │
+ 8 │ let g = "no closing quote;
+   │         ┬  
+   │         ╰── this string has no closing `"` on its line
+   │ 
+   │ Help: a string can't span lines; write `\n` for a line break
+───╯
+error[E0009]: unterminated string interpolation
+    ╭─[ lexer/string_errors.mc:10:16 ]
+    │
+ 10 │ let i = "outer ${ "inner } ";
+    │                ─┬  
+    │                 ╰── this `${` is never closed with `}`
+────╯

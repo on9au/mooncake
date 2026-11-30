@@ -1,0 +1,32 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/non_ascii.mc
+---
+LetKw@0..3 "let"
+Whitespace@3..4 " "
+Ident@4..9 "café"
+Whitespace@9..10 " "
+Eq@10..11 "="
+Whitespace@11..12 " "
+Int@12..13 "1"
+Semi@13..14 ";"
+Whitespace@14..15 "\n"
+LetKw@15..18 "let"
+Whitespace@18..19 " "
+Ident@19..31 "naïve_count"
+Whitespace@31..32 " "
+Eq@32..33 "="
+Whitespace@33..34 " "
+Int@34..35 "2"
+Semi@35..36 ";"
+Whitespace@36..37 "\n"
+LetKw@37..40 "let"
+Whitespace@40..41 " "
+Ident@41..42 "x"
+Whitespace@42..43 " "
+Eq@43..44 "="
+Whitespace@44..45 " "
+Error@45..49 "😀"
+Semi@49..50 ";"
+Whitespace@50..51 "\n"

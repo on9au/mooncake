@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use case::{Case, CaseKind};
 use luau::{Outcome, Solver};
+use mooncake_span::{ColorChoice, SourceDb};
 
 /// Everything the compiler produced for one case.
 #[derive(Debug, Default)]
@@ -25,12 +26,28 @@ struct Outputs {
     luau: Option<String>,
 }
 
-/// Runs the compiler over a case.
+/// Runs the compiler phases that exist so far over a case.
 ///
-/// No compiler phase exists yet, so this produces nothing. Milestone M1 adds the token
-/// snapshot.
-fn compile(_case: &Case) -> Outputs {
-    Outputs::default()
+/// Every case gets a `diagnostics` snapshot, empty when the case is clean, so a new error in a
+/// case that used to compile shows up as a diff.
+fn compile(case: &Case) -> Outputs {
+    let mut db = SourceDb::new();
+    let file = db
+        .add(case.name(), case.source.as_str())
+        .unwrap_or_else(|err| panic!("{err}"));
+    let lexed = mooncake_syntax::lex(&db, file);
+    let diagnostics: String = lexed
+        .diagnostics
+        .iter()
+        .map(|d| d.render(&db, ColorChoice::Never))
+        .collect();
+    Outputs {
+        snapshots: vec![
+            ("tokens", mooncake_syntax::dump_tokens(&db, &lexed.tokens)),
+            ("diagnostics", diagnostics),
+        ],
+        luau: None,
+    }
 }
 
 #[test]

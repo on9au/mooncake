@@ -43,6 +43,8 @@ autolib = false
 
 [dev-dependencies]
 insta.workspace = true
+mooncake_span.workspace = true
+mooncake_syntax.workspace = true
 
 [lints]
 workspace = true

@@ -1,3 +1,9 @@
 //! Lexer, lossless syntax tree and parser for mooncake source.
 //!
-//! Empty until milestones M1 (lexer) and M2 (parser).
+//! The lexer is in place; the parser arrives in milestone M2.
+
+mod kind;
+mod lexer;
+
+pub use kind::SyntaxKind;
+pub use lexer::{Lexed, Token, dump_tokens, lex};

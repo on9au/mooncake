@@ -1,0 +1,92 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/unexpected.mc
+---
+error[E0001]: unexpected character `&`
+   ╭─[ lexer/unexpected.mc:1:11 ]
+   │
+ 1 │ let a = b & c;
+   │           ┬  
+   │           ╰── not part of any token
+   │ 
+   │ Help: logical and is `&&`
+───╯
+error[E0001]: unexpected character `|`
+   ╭─[ lexer/unexpected.mc:2:11 ]
+   │
+ 2 │ let d = e | f;
+   │           ┬  
+   │           ╰── not part of any token
+   │ 
+   │ Help: logical or is `||`
+───╯
+error[E0001]: unexpected character `'`
+   ╭─[ lexer/unexpected.mc:3:9 ]
+   │
+ 3 │ let g = 'h';
+   │         ┬  
+   │         ╰── not part of any token
+   │ 
+   │ Help: strings use double quotes: "text"
+───╯
+error[E0001]: unexpected character `'`
+   ╭─[ lexer/unexpected.mc:3:11 ]
+   │
+ 3 │ let g = 'h';
+   │           ┬  
+   │           ╰── not part of any token
+   │ 
+   │ Help: strings use double quotes: "text"
+───╯
+error[E0001]: unexpected character `$`
+   ╭─[ lexer/unexpected.mc:4:9 ]
+   │
+ 4 │ let i = $j;
+   │         ┬  
+   │         ╰── not part of any token
+   │ 
+   │ Help: `$` interpolates only inside a string
+───╯
+error[E0001]: unexpected character `#`
+   ╭─[ lexer/unexpected.mc:5:1 ]
+   │
+ 5 │ #[attr] ~x ^y `z` \w
+   │ ┬  
+   │ ╰── not part of any token
+───╯
+error[E0001]: unexpected character `~`
+   ╭─[ lexer/unexpected.mc:5:9 ]
+   │
+ 5 │ #[attr] ~x ^y `z` \w
+   │         ┬  
+   │         ╰── not part of any token
+───╯
+error[E0001]: unexpected character `^`
+   ╭─[ lexer/unexpected.mc:5:12 ]
+   │
+ 5 │ #[attr] ~x ^y `z` \w
+   │            ┬  
+   │            ╰── not part of any token
+───╯
+error[E0001]: unexpected character `` ` ``
+   ╭─[ lexer/unexpected.mc:5:15 ]
+   │
+ 5 │ #[attr] ~x ^y `z` \w
+   │               ┬  
+   │               ╰── not part of any token
+───╯
+error[E0001]: unexpected character `` ` ``
+   ╭─[ lexer/unexpected.mc:5:17 ]
+   │
+ 5 │ #[attr] ~x ^y `z` \w
+   │                 ┬  
+   │                 ╰── not part of any token
+───╯
+error[E0001]: unexpected character `\`
+   ╭─[ lexer/unexpected.mc:5:19 ]
+   │
+ 5 │ #[attr] ~x ^y `z` \w
+   │                   ┬  
+   │                   ╰── not part of any token
+───╯

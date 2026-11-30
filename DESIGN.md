@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every question (Q1–Q32) is decided; see
+Status: **design complete, approved for implementation.** Every question (Q1–Q35) is decided; see
 [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -284,9 +284,9 @@ end
 |---|---|
 | Comments | `// line`, `/* block, /* nestable */ */`, `/// doc` (attached to the next item) |
 | Identifiers | ASCII `[A-Za-z_][A-Za-z0-9_]*`. Identifiers that start with `__` are reserved for the compiler. |
-| Int literal | `42`, `1_000`, `0xFF`, `0b1010` |
-| Number literal | `1.5`, `1e3`, `2.5e-3`. `.5` is **not** allowed (write `0.5`). |
-| String | `"text"`, escapes `\n \t \\ \" \$ \u{1F600}`, interpolation `"hp: ${self.hp}"` |
+| Int literal | `42`, `1_000`, `0xFF`, `0b1010` (Q35) |
+| Number literal | `1.5`, `1e3`, `1E+3`, `2.5e-3`. `.5` is **not** allowed (write `0.5`). (Q35) |
+| String | `"text"`, escapes `\n \t \\ \" \$ \u{1F600}`, interpolation `"hp: ${self.hp}"` and `"hi $name"` (Q34). No line breaks (Q33). |
 | Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator` |
 | Reserved (future) | `scope spawn select defer atomic actor parallel synchronize on unsafe trait enum data type match async` |
 | Punctuation | `{ } ( ) [ ] < > , ; : :: . ?. ?: ? -> => .. ..= @ ! = == != < <= > >= + - * / % += -= *= /= %= && \|\|` |
@@ -295,6 +295,18 @@ Statements end with `;`. A block's value is its final expression, written withou
 
 The lexer switches modes for string interpolation. Inside `${ ... }` it lexes ordinary tokens and
 tracks brace depth.
+
+* **Numbers (Q35).** `_` may only sit between two digits, in any digit group: `0xFF_FF`, `1_000.5`
+  and `1e1_0` are fine, `1__0`, `1_` and `0x_FF` aren't. The exponent is `e` or `E` with an optional
+  sign. Hex digits may be either case, but the `0x`/`0b` prefix is lowercase. A fraction needs a
+  digit after the `.`, so `1..2` is a range and `1.len()` a call. Letters straight after a number
+  (`123abc`, `1.5f`) are an error.
+* **No line breaks in strings (Q33).** A string with no closing `"` on its line is an error, and
+  `\n` writes a line break. The code inside `${ … }` may span lines.
+* **`$name` shorthand (Q34).** As in Kotlin, `$` followed by an identifier interpolates that one
+  name: `"hi $name"` is `"hi ${name}"`, and `"$name.len()"` interpolates only `name`. Any other
+  `$` is literal text, so `"costs $5"` needs no escape. `\$` writes a literal `$` before a name or
+  `{`.
 
 ---
 
@@ -959,7 +971,7 @@ region, codegen binds it once (`local part = child :: BasePart`) instead of cast
 
 ### 4.4 Primitives, strings, arrays
 
-* `"hp: ${self.hp}"` becomes `` `hp: {self.hp}` ``.
+* `"hp: ${self.hp}"` becomes `` `hp: {self.hp}` ``, and `"hi $name"` becomes `` `hi {name}` ``.
 * `!x`, `&&`, `||` and `!=` become `not x`, `and`, `or` and `~=`.
 * `for x in xs` becomes `for _, x in xs do`.
 * **Ranges.** `for i in a..b` becomes `for i = a, b - 1 do`, and `..=` becomes `for i = a, b do`.
@@ -1374,7 +1386,7 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   representation and index shifts are decided in sema and stored on the HIR. Lowering stays
   deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
-  rendering.
+  rendering. Lexer errors use `E0001`–`E0099`.
 * **Dependencies:** `ariadne`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
   `clap`, and `thiserror` for every type that implements `std::error::Error`.
 
@@ -1677,4 +1689,7 @@ let path = await pool.solve(req);
 | Q30 | `?` converts errors through an `@from` single-param variant; otherwise use an explicit `when` (§3.9) |
 | Q31 | Module contexts come from the `[contexts]` directory mapping in `mooncake.toml` (§3.10, §6.3) |
 | Q32 | Engine error classes have typed variants for known codes, plus a residual `Other(code: Int?, message: String)` (§3.9) |
+| Q33 | String literals can't contain line breaks; `${ … }` code inside them can (§1) |
+| Q34 | Kotlin's `"$name"` interpolation shorthand; any other `$` is literal (§1) |
+| Q35 | Strict number literals: `_` only between digits, `e`/`E` with optional sign, lowercase `0x`/`0b` (§1) |
 | — | Classes use Rust-style impl blocks (§3.5) |

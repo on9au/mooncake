@@ -18,9 +18,9 @@ Roblox code that stays maintainable as it grows:
 
 ## Status
 
-Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestone M0 (workspace
-scaffold, diagnostics and test harness) is done; the compiler doesn't compile anything yet, and M1
-(lexer) is next.
+Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestones M0 (workspace
+scaffold, diagnostics and test harness) and M1 (lexer) are done; the compiler doesn't compile
+anything yet, and M2 (parser) is next.
 
 ## Example
 

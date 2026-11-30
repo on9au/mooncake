@@ -231,12 +231,17 @@ dependencies = [
 [[package]]
 name = "mooncake_syntax"
 version = "0.1.0"
+dependencies = [
+ "mooncake_span",
+]
 
 [[package]]
 name = "mooncake_tests"
 version = "0.1.0"
 dependencies = [
  "insta",
+ "mooncake_span",
+ "mooncake_syntax",
 ]
 
 [[package]]

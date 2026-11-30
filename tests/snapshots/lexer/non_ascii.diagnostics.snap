@@ -1,0 +1,26 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lexer/non_ascii.mc
+---
+error[E0010]: identifier `café` contains non-ASCII characters
+   ╭─[ lexer/non_ascii.mc:1:5 ]
+   │
+ 1 │ let café = 1;
+   │     ──┬─  
+   │       ╰─── identifiers may only use `A-Z`, `a-z`, `0-9` and `_`
+───╯
+error[E0010]: identifier `naïve_count` contains non-ASCII characters
+   ╭─[ lexer/non_ascii.mc:2:5 ]
+   │
+ 2 │ let naïve_count = 2;
+   │     ─────┬─────  
+   │          ╰─────── identifiers may only use `A-Z`, `a-z`, `0-9` and `_`
+───╯
+error[E0001]: unexpected character `😀`
+   ╭─[ lexer/non_ascii.mc:3:9 ]
+   │
+ 3 │ let x = 😀;
+   │         ┬─  
+   │         ╰─── not part of any token
+───╯

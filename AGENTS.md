@@ -5,10 +5,13 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every question in DESIGN.md §12 (Q1 to Q32) is decided.
-- M0 is done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics) and the
-  `tests/harness` snapshot and Luau-check harness. M1 (lexer) is next (DESIGN.md §8).
-- The other crates are empty placeholders, and `xtask/` and `bindings/` don't exist yet (M8).
+- The design is complete: every question in DESIGN.md §12 (Q1 to Q35) is decided.
+- M0 and M1 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
+  `tests/harness` snapshot and Luau-check harness, and the lexer in `mooncake_syntax`. M2 (parser)
+  is next (DESIGN.md §8).
+- `mooncake_sema`, `mooncake_luau` and `mooncake_driver` are empty placeholders, the CLI only has
+  `--version`, and `xtask/` and `bindings/` don't exist yet (M8).
+- Lexer cases live in `tests/cases/lexer/`; every case gets `tokens` and `diagnostics` snapshots.
 
 ## How to work
 

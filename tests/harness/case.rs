@@ -21,13 +21,14 @@ pub(crate) struct Case {
     /// Path relative to the cases root, such as `lexer/strings.mc`.
     pub(crate) rel_path: PathBuf,
     pub(crate) path: PathBuf,
+    pub(crate) source: String,
     pub(crate) kind: CaseKind,
     /// Stdout the generated Luau must print, from the case's `// expect-output:` lines.
     pub(crate) expected_output: Option<String>,
 }
 
 impl Case {
-    fn new(root: &Path, path: PathBuf, source: &str) -> Self {
+    fn new(root: &Path, path: PathBuf, source: String) -> Self {
         let rel_path = path
             .strip_prefix(root)
             .expect("discovered cases are under the cases root")
@@ -37,10 +38,11 @@ impl Case {
         } else {
             CaseKind::Pure
         };
-        let expected_output = expected_output(source);
+        let expected_output = expected_output(&source);
         Self {
             rel_path,
             path,
+            source,
             kind,
             expected_output,
         }
@@ -83,7 +85,7 @@ pub(crate) fn discover(root: &Path) -> io::Result<Vec<Case>> {
         .into_iter()
         .map(|path| {
             let source = fs::read_to_string(&path)?;
-            Ok(Case::new(root, path, &source))
+            Ok(Case::new(root, path, source))
         })
         .collect()
 }
@@ -141,8 +143,8 @@ fn main() {}
     #[test]
     fn cases_under_engine_are_engine_cases() {
         let root = Path::new("/cases");
-        let engine = Case::new(root, root.join("engine/spawn.server.mc"), "");
-        let pure = Case::new(root, root.join("lexer/engine.mc"), "");
+        let engine = Case::new(root, root.join("engine/spawn.server.mc"), String::new());
+        let pure = Case::new(root, root.join("lexer/engine.mc"), String::new());
         assert_eq!(engine.kind, CaseKind::Engine);
         assert_eq!(engine.name(), "engine/spawn.server.mc");
         assert_eq!(engine.stem(), "spawn.server");

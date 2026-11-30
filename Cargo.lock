@@ -217,11 +217,16 @@ name = "mooncake_cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "mooncake_driver",
 ]
 
 [[package]]
 name = "mooncake_driver"
 version = "0.1.0"
+dependencies = [
+ "mooncake_span",
+ "mooncake_syntax",
+]
 
 [[package]]
 name = "mooncake_luau"
@@ -253,6 +258,7 @@ name = "mooncake_tests"
 version = "0.1.0"
 dependencies = [
  "insta",
+ "mooncake_driver",
  "mooncake_span",
  "mooncake_syntax",
 ]

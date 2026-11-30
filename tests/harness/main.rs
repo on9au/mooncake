@@ -8,8 +8,10 @@
 //! Roblox definitions; every other case is plain Luau and is checked with `luau-analyze`.
 
 mod case;
+mod explanations;
 mod luau;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -25,6 +27,8 @@ struct Outputs {
     /// `(kind, text)` pairs, such as `("tokens", …)`, each stored as its own snapshot.
     snapshots: Vec<(&'static str, String)>,
     luau: Option<String>,
+    /// The code of every diagnostic, for the check that each registered code has a case.
+    codes: Vec<String>,
 }
 
 /// Runs the compiler phases that exist so far over a case.
@@ -43,6 +47,12 @@ fn compile(case: &Case) -> Outputs {
             .map(|d| d.render(&db, ColorChoice::Never))
             .collect()
     };
+    let codes = |diagnostics: &[Diagnostic]| -> Vec<String> {
+        diagnostics
+            .iter()
+            .map(|d| d.code().as_str().to_owned())
+            .collect()
+    };
 
     if case.rel_path.starts_with("lexer") {
         let lexed = mooncake_syntax::lex(&db, file);
@@ -52,6 +62,7 @@ fn compile(case: &Case) -> Outputs {
                 ("diagnostics", render(&lexed.diagnostics)),
             ],
             luau: None,
+            codes: codes(&lexed.diagnostics),
         };
     }
 
@@ -62,6 +73,7 @@ fn compile(case: &Case) -> Outputs {
             ("diagnostics", render(parse.diagnostics())),
         ],
         luau: None,
+        codes: codes(parse.diagnostics()),
     }
 }
 
@@ -73,8 +85,11 @@ fn cases() {
 
     let mut failed_cases = 0;
     let mut report = String::new();
+    let mut produced = BTreeSet::new();
     for case in &cases {
-        let failures = check_case(case, &compile(case));
+        let outputs = compile(case);
+        produced.extend(outputs.codes.iter().cloned());
+        let failures = check_case(case, &outputs);
         if !failures.is_empty() {
             failed_cases += 1;
         }
@@ -87,6 +102,13 @@ fn cases() {
         "{failed_cases} of {} cases failed:\n{report}",
         cases.len()
     );
+
+    // Every registered code is produced by some case (DESIGN.md §13.5).
+    let untested: Vec<_> = mooncake_driver::codes()
+        .map(|doc| doc.code().as_str())
+        .filter(|code| !produced.contains(*code))
+        .collect();
+    assert!(untested.is_empty(), "no case produces {untested:?}");
 }
 
 /// Returns one message per problem with the case's outputs.

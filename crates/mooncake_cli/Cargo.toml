@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+mooncake_driver.workspace = true
 
 [lints]
 workspace = true

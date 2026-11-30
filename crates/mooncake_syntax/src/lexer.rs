@@ -3,21 +3,15 @@
 //! The lexer has three modes, kept on a stack: ordinary code, string text, and the code inside a
 //! `${ … }` interpolation, which tracks brace depth so that the matching `}` returns to the string.
 
-use mooncake_span::{Code, Diagnostic, FileId, SourceDb, Span};
+use mooncake_span::{Diagnostic, FileId, SourceDb, Span};
 
 use crate::SyntaxKind;
+use crate::codes::{
+    INVALID_NUMBER, INVALID_UNICODE_ESCAPE, LEADING_DOT_NUMBER, NON_ASCII_IDENTIFIER,
+    RESERVED_WORD, UNEXPECTED_CHARACTER, UNKNOWN_ESCAPE, UNTERMINATED_BLOCK_COMMENT,
+    UNTERMINATED_INTERPOLATION, UNTERMINATED_STRING,
+};
 use crate::kind::is_reserved;
-
-const UNEXPECTED_CHARACTER: Code = Code::new("E0001");
-const UNTERMINATED_BLOCK_COMMENT: Code = Code::new("E0002");
-const UNTERMINATED_STRING: Code = Code::new("E0003");
-const UNKNOWN_ESCAPE: Code = Code::new("E0004");
-const INVALID_UNICODE_ESCAPE: Code = Code::new("E0005");
-const INVALID_NUMBER: Code = Code::new("E0006");
-const LEADING_DOT_NUMBER: Code = Code::new("E0007");
-const RESERVED_WORD: Code = Code::new("E0008");
-const UNTERMINATED_INTERPOLATION: Code = Code::new("E0009");
-const NON_ASCII_IDENTIFIER: Code = Code::new("E0010");
 
 /// The longest `\u{…}` escape: six hex digits cover every Unicode scalar value.
 const MAX_UNICODE_ESCAPE_DIGITS: usize = 6;

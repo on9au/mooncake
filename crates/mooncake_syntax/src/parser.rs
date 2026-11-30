@@ -11,27 +11,13 @@ use crate::lexer::{Token, lex};
 use crate::tree::{FileKind, Parse};
 use crate::{SyntaxKind, grammar};
 
-pub(crate) const EXPECTED_TOKEN: Code = Code::new("E0101");
-pub(crate) const UNCLOSED_DELIMITER: Code = Code::new("E0102");
-pub(crate) const EXPECTED_EXPRESSION: Code = Code::new("E0103");
-pub(crate) const EXPECTED_TYPE: Code = Code::new("E0104");
-pub(crate) const EXPECTED_ITEM: Code = Code::new("E0105");
-pub(crate) const FOREIGN_KEYWORD: Code = Code::new("E0106");
-pub(crate) const OVERRIDE_KEYWORD: Code = Code::new("E0107");
-pub(crate) const CHAINED_COMPARISON: Code = Code::new("E0108");
-pub(crate) const RANGE_OUTSIDE_FOR: Code = Code::new("E0109");
-pub(crate) const METHOD_IN_CLASS_BODY: Code = Code::new("E0111");
-pub(crate) const MISPLACED_MODIFIER: Code = Code::new("E0112");
-pub(crate) const BODY_MISMATCH: Code = Code::new("E0113");
-pub(crate) const INVALID_ASSIGNMENT_TARGET: Code = Code::new("E0114");
-pub(crate) const MISPLACED_ATTRIBUTE: Code = Code::new("E0115");
-pub(crate) const WRONG_FILE_KIND: Code = Code::new("E0116");
-pub(crate) const KEYWORD_INTERPOLATION: Code = Code::new("E0117");
-pub(crate) const INVALID_OPERATOR: Code = Code::new("E0118");
-pub(crate) const SPECIALIZE_ELSE: Code = Code::new("E0119");
-pub(crate) const GENERICS_IN_SOURCE: Code = Code::new("E0120");
-pub(crate) const KEYWORD_AS_NAME: Code = Code::new("E0121");
-pub(crate) const REDUNDANT_PARENS: Code = Code::new("W0101");
+pub(crate) use crate::codes::{
+    BODY_MISMATCH, CHAINED_COMPARISON, EXPECTED_EXPRESSION, EXPECTED_ITEM, EXPECTED_TOKEN,
+    EXPECTED_TYPE, FOREIGN_KEYWORD, GENERICS_IN_SOURCE, INVALID_ASSIGNMENT_TARGET,
+    INVALID_OPERATOR, KEYWORD_AS_NAME, KEYWORD_INTERPOLATION, METHOD_IN_CLASS_BODY,
+    MISPLACED_ATTRIBUTE, MISPLACED_MODIFIER, OVERRIDE_KEYWORD, RANGE_OUTSIDE_FOR, REDUNDANT_PARENS,
+    SPECIALIZE_ELSE, UNCLOSED_DELIMITER, WRONG_FILE_KIND,
+};
 
 /// How many times the parser may look at the same token before it is considered stuck. A stuck
 /// parser is a bug; this turns an endless loop into a panic that tests catch.
@@ -97,7 +83,7 @@ impl Parser<'_> {
             .iter()
             .enumerate()
             .skip(self.pos)
-            .filter(|(_, t)| !t.kind.is_trivia())
+            .filter(|(_, t)| !skipped(t.kind))
             .nth(n)
             .map(|(i, _)| i)
     }
@@ -227,7 +213,7 @@ impl Parser<'_> {
     /// Adds trivia up to the next non-trivia token.
     pub(crate) fn flush_trivia(&mut self) {
         while let Some(token) = self.tokens.get(self.pos) {
-            if !token.kind.is_trivia() {
+            if !skipped(token.kind) {
                 break;
             }
             self.builder.token(
@@ -281,6 +267,12 @@ impl Parser<'_> {
             )
             .with_label(at, format!("expected {what} here")),
         );
+    }
+
+    /// Suppresses "missing token" errors at the current position, after a lexer error that
+    /// explains them, such as an unterminated string that swallowed the `;`.
+    pub(crate) fn suppress_missing_here(&mut self) {
+        self.missing_reported_at = self.last_end;
     }
 
     /// Reports a missing token or expression, unless one was already reported at the same spot.
@@ -384,6 +376,12 @@ impl Parser<'_> {
     fn at_sync(&mut self, stop: &[SyntaxKind]) -> bool {
         self.at_any(stop) || self.at_any(ITEM_KEYWORDS) || self.at(SyntaxKind::Eof)
     }
+}
+
+/// Tokens the grammar never sees: trivia, and `Error` tokens, which the lexer has already reported.
+/// They still go into the tree, between nodes.
+fn skipped(kind: SyntaxKind) -> bool {
+    kind.is_trivia() || kind == SyntaxKind::Error
 }
 
 /// Keywords that can only start an item, where the parser resynchronises after an error.

@@ -49,7 +49,7 @@ error[E0101]: expected a name, found `=`
    │        │ 
    │        ╰─ expected a name here
 ───╯
-error[E0114]: invalid assignment target
+error[E0113]: invalid assignment target
    ╭─[ parser/errors/expressions.mc:8:5 ]
    │
  8 │     f() = 1;
@@ -58,7 +58,7 @@ error[E0114]: invalid assignment target
    │ 
    │ Help: only a variable, a field or an indexed element can be assigned
 ───╯
-error[E0114]: invalid assignment target
+error[E0113]: invalid assignment target
    ╭─[ parser/errors/expressions.mc:9:5 ]
    │
  9 │     a?.b = 2;
@@ -67,7 +67,7 @@ error[E0114]: invalid assignment target
    │ 
    │ Help: `?.` may skip the access, so it can't be assigned through; check for nil first
 ───╯
-error[E0114]: invalid assignment target
+error[E0113]: invalid assignment target
     ╭─[ parser/errors/expressions.mc:10:5 ]
     │
  10 │     a + b = 3;
@@ -113,7 +113,7 @@ error[E0103]: expected an expression, found `?`
     │            │ 
     │            ╰─ expected an expression here
 ────╯
-error[E0117]: `$if` interpolates the keyword `if`
+error[E0116]: `$if` interpolates the keyword `if`
     ╭─[ parser/errors/expressions.mc:15:15 ]
     │
  15 │     let k = "$if and $self";

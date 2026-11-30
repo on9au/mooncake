@@ -105,7 +105,7 @@ fn missing_expr(p: &mut Parser<'_>) {
         .with_label(at, "expected an expression here"),
     );
     if p.at_any(&[
-        Error, Question, At, Dot, Colon, ColonColon, Arrow, Star, Slash, Percent,
+        Question, At, Dot, Colon, ColonColon, Arrow, Star, Slash, Percent,
     ]) {
         p.start(ErrorNode);
         p.bump();
@@ -518,8 +518,12 @@ fn string(p: &mut Parser<'_>) {
                 p.bump();
                 break;
             }
-            // An unterminated string, which the lexer reported.
-            _ => break,
+            // An unterminated string, which the lexer reported. Whatever it swallowed (often the
+            // `;`) would otherwise be reported again as missing.
+            _ => {
+                p.suppress_missing_here();
+                break;
+            }
         }
     }
     p.finish();

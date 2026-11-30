@@ -1,14 +1,43 @@
 //! The `mooncake` command-line compiler.
 //!
-//! No subcommands exist yet; `build`, `check` and `ast` arrive with the phases they run.
+//! `build`, `check` and `ast` arrive with the phases they run.
 
-use clap::Parser;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
 
 /// Compiles mooncake source to Roblox Luau.
 #[derive(Debug, Parser)]
 #[command(name = "mooncake", version, about)]
-struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
 
-fn main() {
-    Cli::parse();
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Explains a diagnostic code, such as E0006.
+    Explain {
+        /// The code from the diagnostic, as in `error[E0006]`.
+        code: String,
+    },
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Command::Explain { code } => explain(&code),
+    }
+}
+
+fn explain(code: &str) -> ExitCode {
+    match mooncake_driver::explain(code) {
+        Some(doc) => {
+            print!("{}", doc.explanation());
+            ExitCode::SUCCESS
+        }
+        None => {
+            eprintln!("error: `{code}` is not a mooncake diagnostic code");
+            ExitCode::FAILURE
+        }
+    }
 }

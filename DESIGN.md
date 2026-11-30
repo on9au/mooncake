@@ -430,6 +430,8 @@ Assignment is a statement, not an expression.
 * **Delimiters.** A delimiter stack reports unclosed `(`/`[`/`{` at the opening location.
 * **One error per spot.** Only the first "expected …" error at a position is kept, so a file that
   ends inside nested constructs reports the unclosed delimiters and nothing else.
+* **Lexer errors.** The parser skips `Error` tokens (already reported by the lexer), and an
+  unterminated string suppresses the missing `;` it swallowed, so a lexer error isn't reported twice.
 * **Checked later.** The parser accepts top-level statements in every `.mc` file; Q6 (scripts only)
   is checked once the file's role is known. `self` parameters are also checked later.
 
@@ -1397,7 +1399,8 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
   rendering. Lexer errors use `E0001`–`E0099` and parser errors `E0101`–`E0199`; warnings use a
-  `W` prefix in the same ranges (`W0101`: redundant parentheses).
+  `W` prefix in the same ranges (`W0101`: redundant parentheses). Every code has a tested
+  explanation (§13.5).
 * **Dependencies:** `ariadne`, `rowan`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
   `clap`, and `thiserror` for every type that implements `std::error::Error`.
 
@@ -1720,9 +1723,9 @@ let path = await pool.solve(req);
 
 ## 13. Tooling plans (not yet scheduled)
 
-Nothing in this section is implemented. It records how the editor support, packaging and generated
-documentation should work, so that the compiler is built in a way that supports them. The order
-proposed in §13.6 gets re-planned before any of it starts.
+This section records how the editor support, packaging and generated documentation should work, so
+that the compiler is built in a way that supports them. Only T1, the error-code registry (§13.5),
+is implemented. The rest of the order proposed in §13.6 gets re-planned before it starts.
 
 One rule runs through all of it: **anything that describes the compiler is generated from the
 compiler.** Keyword lists for highlighters, the error-code index and API docs all come from the
@@ -1805,36 +1808,38 @@ Like rustdoc and docs.rs, the documentation of mooncake code comes from the code
 
 ### 13.5 Error code index, generated from the compiler
 
-Diagnostic codes are `const`s spread across the phase crates (`E0001`–`E0010` in the lexer,
-`E0101`–`E0121` in the parser). An explanation for each one written somewhere else would drift from
-what the compiler actually reports, so the explanations live with the codes and everything else is
-generated from them.
+An explanation of each diagnostic code written somewhere else would drift from what the compiler
+actually reports, so the explanations live with the codes and everything else is generated from
+them. This part is implemented (T1); the index page and the editor links come later.
 
-* **One registry.** Each code is declared once, through a macro that also records its explanation.
-  The explanation is a Markdown file per code, `crates/<phase>/codes/E0006.md`, pulled in with
-  `include_str!`, which is how rustc does it. The macro produces the `Code` constant and a registry
-  entry, so a code without an explanation doesn't compile.
-* **Explanations are tested.** Each explanation has examples tagged with the code they produce
-  (```` ```mooncake,error(E0006) ````) and corrected versions tagged as compiling. The test harness
-  compiles every example and checks it produces exactly the code it claims. An explanation can't go
-  stale without a test failing.
-* **More tests on the registry:** codes are unique, every registered code is used by the compiler,
-  and every code is produced by at least one case in `tests/cases`.
+* **One registry per phase crate.** Each crate declares its codes once, in `src/codes.rs`, with
+  `mooncake_span::diagnostic_codes!`. Each entry, such as `E0006 INVALID_NUMBER`, defines the `Code`
+  constant and adds a `CodeDoc` to the crate's `CODES`, with the explanation read from
+  `codes/E0006.md` in the crate's directory (as rustc does). A code without its file doesn't
+  compile. `mooncake_driver::codes()` joins the crates' registries.
+* **Explanation format.** Markdown whose first line is a `# Title`. Fenced blocks tagged `mooncake`
+  are compiled as a script (`example.server.mc`), or as a declaration file with the `decl` tag.
+  `error(E0006)` or `warning(W0101)` lists the codes a block must produce, exactly; a block without
+  them must produce no diagnostics.
+* **Tests** (in `tests/harness`):
+  * every example produces exactly the codes it lists, and each explanation has at least one
+    example that produces its own code, so an explanation can't go stale without a test failing;
+  * every registered code is produced by at least one case in `tests/cases`;
+  * codes are unique, and every explanation has a title.
 * **Where it shows up:**
   * `mooncake explain E0006` prints the explanation, which is embedded in the binary, so it works
-    offline.
-  * `mooncake doc --error-index` (or an `xtask`) renders every code into one HTML page.
+    offline. Implemented.
+  * `mooncake doc --error-index` (or an `xtask`) renders every code into one HTML page (T5).
   * The language server sets each diagnostic's `codeDescription` to that page's anchor, so editors
-    link the code to its explanation.
-  * A rendered diagnostic ends with "for more information, run `mooncake explain E0006`".
-* **Timing.** Every milestone adds codes, so the registry is cheapest to build soon. It's proposed
-  below as the first tooling task.
+    link the code to its explanation (T2).
+  * When `mooncake build` prints diagnostics (M4), it ends with "for more information, run
+    `mooncake explain E0006`", once for all the codes it reported.
 
 ### 13.6 Proposed order
 
 | # | Task | Needs |
 |---|---|---|
-| T1 | Error code registry, explanations for the existing codes, `mooncake explain` (§13.5) | nothing; best done before M3 adds more codes |
+| T1 | Error code registry, explanations for the existing codes, `mooncake explain` (§13.5). **Done.** | nothing |
 | T2 | Language server with diagnostics and semantic tokens; VS Code extension with its TextMate grammar (§13.1, §13.2) | `mooncake build` (M4) for useful diagnostics beyond syntax |
 | T3 | tree-sitter grammar and the Neovim plugin (§13.2) | T2 |
 | T4 | Flake `packages`, `apps`, `checks` and overlay (§13.3) | T2 and T3 for the editor packages; the CLI package can come first |

@@ -17,7 +17,7 @@ error[E0101]: expected `=>`, found `20`
    │          │ 
    │          ╰─ expected `=>` here
 ───╯
-error[E0119]: `specialize` needs an `else` arm
+error[E0118]: `specialize` needs an `else` arm
    ╭─[ parser/errors/when.mc:8:13 ]
    │
  8 │     let b = specialize x {
@@ -26,7 +26,7 @@ error[E0119]: `specialize` needs an `else` arm
    │ 
    │ Help: the `else` arm is the generic path; it must be correct on its own
 ───╯
-error[E0119]: arm after the `else` arm
+error[E0118]: arm after the `else` arm
     ╭─[ parser/errors/when.mc:13:9 ]
     │
  13 │         is Circle => 2,

@@ -10,6 +10,8 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   `tests/harness` snapshot and Luau-check harness, and the lexer and parser in `mooncake_syntax`
   (a rowan CST). M3 (name resolution) is next (DESIGN.md §8).
 - The typed AST layer over the CST (Q22) doesn't exist yet; M3 adds it as resolution needs it.
+- Tooling (language server, VS Code and Neovim support, flake packages, `mooncake doc`, a generated
+  error-code index) is planned in DESIGN.md §13 but not scheduled; ask before starting a T-task.
 - `mooncake_sema`, `mooncake_luau` and `mooncake_driver` are empty placeholders, the CLI only has
   `--version`, and `xtask/` and `bindings/` don't exist yet (M8).
 - Cases under `tests/cases/lexer/` snapshot `tokens`; all others snapshot `ast`. Every case also gets

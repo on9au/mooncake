@@ -1473,6 +1473,10 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 | M12 | Default and named arguments (Q25) |
 | M13+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics |
 
+**Tooling** (language server, editor support, flake packages, generated docs and the error-code
+index) is a separate track, planned in §13. Its tasks T1–T6 slot between milestones as §13.6
+describes.
+
 ---
 
 ## 9. Deliberately out of v1
@@ -1711,3 +1715,128 @@ let path = await pool.solve(req);
 | Q39 | In `when` and `specialize`, the last expression arm's comma is optional (§2) |
 | Q40 | Variadic parameters are written `..args: T` (§2) |
 | — | Classes use Rust-style impl blocks (§3.5) |
+
+---
+
+## 13. Tooling plans (not yet scheduled)
+
+Nothing in this section is implemented. It records how the editor support, packaging and generated
+documentation should work, so that the compiler is built in a way that supports them. The order
+proposed in §13.6 gets re-planned before any of it starts.
+
+One rule runs through all of it: **anything that describes the compiler is generated from the
+compiler.** Keyword lists for highlighters, the error-code index and API docs all come from the
+source that defines them, with a test that fails when a generated file is stale.
+
+### 13.1 Language server
+
+* **Crate.** `crates/mooncake_lsp` (binary `mooncake-lsp`), built on `lsp-server` and `lsp-types`,
+  the synchronous crates rust-analyzer uses. The compiler is synchronous, so there's no need for an
+  async runtime.
+* **It reuses the pipeline.** The lexer and parser already recover from every error and keep the
+  whole file (§2, Q22), so the server can work on code that doesn't compile.
+* **Features, in order:**
+  1. Diagnostics on open and on change.
+  2. Semantic tokens: highlighting from the real token kinds, including contextual keywords
+     (`namespace`) and string interpolation.
+  3. Document symbols (the outline).
+  4. Go to definition, find references and hover, once name resolution and types exist (M3, M4).
+  5. Completion, then code actions for the fix-its diagnostics already carry (`fun` → `fn`, a
+     missing `await`).
+  6. Formatting, once a formatter exists. The lossless tree keeps comments, so a formatter can
+     work on it directly.
+* **Changes the compiler needs first:**
+  * `SourceDb` is append-only today. The server needs to replace a file's text.
+  * LSP positions count UTF-16 code units, while spans are byte offsets, so `SourceDb` needs a line
+    index that converts between them.
+  * Re-checking a whole file on every change is fine at first, because Roblox scripts are small. An
+    incremental query layer (for example `salsa`) waits until profiling shows it's needed.
+
+### 13.2 Syntax highlighting: VS Code and Neovim
+
+* **The server is the source of truth.** With the server running, both editors highlight from
+  semantic tokens, so highlighting can't disagree with the compiler.
+* **A static grammar covers the rest**: before the server starts, without it, and on GitHub.
+  * **VS Code:** an extension in `editors/vscode/` with a TextMate grammar, language
+    configuration (comments, brackets, auto-closing) and a client that starts `mooncake-lsp`.
+  * **Neovim:** a tree-sitter grammar in `editors/tree-sitter-mooncake/` with highlight, fold and
+    indent queries, plus a small plugin in `editors/neovim/` that registers the filetype and the
+    server.
+* **No hand-kept keyword lists.** An `xtask` writes the keyword and punctuation lists into the
+  TextMate grammar and the tree-sitter highlight queries from `SyntaxKind`. A test fails if the
+  committed files differ from what it would write.
+* **Corpus tests.** The tree-sitter grammar is tested against the `.mc` files in `tests/cases`
+  that have no diagnostics, so it accepts everything the real parser accepts.
+
+### 13.3 Nix flake outputs
+
+The flake currently provides only the dev shell. It should also make mooncake easy to install and
+to develop editor support for, on NixOS and with home-manager:
+
+* **`packages`:** `mooncake` (the CLI, also `default`) and `mooncake-lsp`, built from `Cargo.lock`
+  with `rustPlatform.buildRustPackage`. Also `vscode-extension`, built with
+  `vscode-utils.buildVscodeExtension` so it can go in `programs.vscode.extensions`, and
+  `neovim-plugin`, built with `vimUtils.buildVimPlugin` with the compiled tree-sitter grammar, for
+  `programs.neovim.plugins`.
+* **`apps`:** `nix run .#mooncake` and `nix run .#mooncake-lsp`.
+* **`checks`:** `cargo fmt --check`, clippy and `cargo test`, run by `nix flake check`. This is also
+  the obvious body for CI once there is CI.
+* **`overlays.default`**, so the packages can be added to a NixOS or home-manager configuration.
+* **Dev shell additions** for editor work: `nodejs` and `vsce` for the extension, and the
+  `tree-sitter` CLI.
+
+### 13.4 Generated documentation: `mooncake doc`
+
+Like rustdoc and docs.rs, the documentation of mooncake code comes from the code.
+
+* **Input.** `///` doc comments, which the lexer already keeps as their own token kind (§1),
+  attached to the item that follows, plus signatures from the checked HIR.
+* **Format.** Markdown (CommonMark, rendered with `pulldown-cmark`). Intra-doc links such as
+  ``[`Enemy`]`` resolve through name resolution, so a rename that breaks a link is a warning.
+* **Output.** Static HTML: a page per module and per class, with its impl blocks grouped by header
+  (inherent methods, interface implementations, overrides), which matches how §3.5 already sorts
+  methods. Plus a client-side search index.
+* **The engine reference.** Running it over `prelude.d.mc`, `datatypes.d.mc` and the generated
+  `engine.d.mc` gives a reference for exactly the API mooncake exposes, including the typed sugar
+  (`findChild::<T>`) that Roblox's own docs don't describe.
+* **Doc tests (later).** Code blocks in doc comments compile as test cases, as in rustdoc.
+* **Hosting.** The output is a static site. A docs.rs-style host for packages would need a package
+  registry and waits for one.
+
+### 13.5 Error code index, generated from the compiler
+
+Diagnostic codes are `const`s spread across the phase crates (`E0001`–`E0010` in the lexer,
+`E0101`–`E0121` in the parser). An explanation for each one written somewhere else would drift from
+what the compiler actually reports, so the explanations live with the codes and everything else is
+generated from them.
+
+* **One registry.** Each code is declared once, through a macro that also records its explanation.
+  The explanation is a Markdown file per code, `crates/<phase>/codes/E0006.md`, pulled in with
+  `include_str!`, which is how rustc does it. The macro produces the `Code` constant and a registry
+  entry, so a code without an explanation doesn't compile.
+* **Explanations are tested.** Each explanation has examples tagged with the code they produce
+  (```` ```mooncake,error(E0006) ````) and corrected versions tagged as compiling. The test harness
+  compiles every example and checks it produces exactly the code it claims. An explanation can't go
+  stale without a test failing.
+* **More tests on the registry:** codes are unique, every registered code is used by the compiler,
+  and every code is produced by at least one case in `tests/cases`.
+* **Where it shows up:**
+  * `mooncake explain E0006` prints the explanation, which is embedded in the binary, so it works
+    offline.
+  * `mooncake doc --error-index` (or an `xtask`) renders every code into one HTML page.
+  * The language server sets each diagnostic's `codeDescription` to that page's anchor, so editors
+    link the code to its explanation.
+  * A rendered diagnostic ends with "for more information, run `mooncake explain E0006`".
+* **Timing.** Every milestone adds codes, so the registry is cheapest to build soon. It's proposed
+  below as the first tooling task.
+
+### 13.6 Proposed order
+
+| # | Task | Needs |
+|---|---|---|
+| T1 | Error code registry, explanations for the existing codes, `mooncake explain` (§13.5) | nothing; best done before M3 adds more codes |
+| T2 | Language server with diagnostics and semantic tokens; VS Code extension with its TextMate grammar (§13.1, §13.2) | `mooncake build` (M4) for useful diagnostics beyond syntax |
+| T3 | tree-sitter grammar and the Neovim plugin (§13.2) | T2 |
+| T4 | Flake `packages`, `apps`, `checks` and overlay (§13.3) | T2 and T3 for the editor packages; the CLI package can come first |
+| T5 | `mooncake doc` and the error index page (§13.4, §13.5) | type checking (M4 onward) for signatures |
+| T6 | Definition, references, hover and completion in the server (§13.1) | M3 and M4 |

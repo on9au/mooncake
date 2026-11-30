@@ -22,6 +22,10 @@ Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Miles
 (workspace, diagnostics, test harness, lexer and parser) are done; the compiler doesn't compile
 anything to Luau yet, and M3 (name resolution) is next.
 
+Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
+packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from
+the compiler itself.
+
 ## Example
 
 ```rust

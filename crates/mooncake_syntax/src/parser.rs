@@ -507,7 +507,7 @@ mod tests {
             state ^= state << 17;
             state
         };
-        for round in 0..4_000 {
+        for round in 0..crate::fuzz_rounds(4_000) {
             let len = (next() % 40) as usize;
             let mut text = String::new();
             for _ in 0..len {
@@ -519,6 +519,7 @@ mod tests {
             } else {
                 FileKind::Source
             };
+            // With `MOONCAKE_FUZZ_DEBUG` set, the last input printed before a failure is the culprit.
             if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
                 eprintln!("{kind:?} {text:?}");
             }

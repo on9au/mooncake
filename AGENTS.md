@@ -5,11 +5,18 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every question in DESIGN.md §12 (Q1 to Q40) is decided.
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q40) is decided. One post-v1
+  question is open (O1, `?.` versus Result `?`), to settle before M11.
 - M0 to M2 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
   `tests/harness` snapshot and Luau-check harness, and the lexer and parser in `mooncake_syntax`
   (a rowan CST). M3 (name resolution) is next (DESIGN.md §8).
-- The typed AST layer over the CST (Q22) doesn't exist yet; M3 adds it as resolution needs it.
+- **Waiting for M3:**
+  - The typed AST layer over the CST (Q22) doesn't exist yet; M3 adds it as resolution needs it.
+  - The parser leaves these checks to M3: top-level statements only in scripts (Q6), where `self`
+    parameters may appear, and names starting with `__` (reserved, DESIGN.md §1).
+  - Explanation examples and parser cases use names nothing declares yet (`print`, `math`, `Array`,
+    `Vector3`, classes from other files). Once resolution reports unknown names, expect those to
+    fail: declare the names in the example, or wait for the prelude (M3 loads it).
 - Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
   others aren't scheduled, so ask before starting one.
 - `mooncake_sema` and `mooncake_luau` are empty placeholders, the CLI only has `explain`, and
@@ -56,6 +63,7 @@ cargo test
 cargo clippy -- -D warnings
 cargo insta review
 cargo run -p mooncake_cli -- explain E0006            # print a diagnostic code's explanation
+MOONCAKE_FUZZ_ROUNDS=300000 cargo test --release -p mooncake_syntax   # longer randomized run
 luau-analyze --mode=strict out.luau                 # new solver (default)
 luau-analyze --mode=strict --solver=old out.luau
 luau out.luau                                       # run generated code
@@ -81,6 +89,16 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
 - **Runtime checks.** Each `// expect-output: <text>` line in a pure-language case is one line of
   expected stdout, in order; running the output with `luau` must print exactly those lines.
 - **Clippy** allows `unwrap` in tests (`clippy.toml`); elsewhere the workspace lints warn on it.
+- **Randomized tests.** The lexer and parser each have one: arbitrary input must not panic, and the
+  tokens or tree must reproduce the input exactly. `MOONCAKE_FUZZ_ROUNDS` sets the number of rounds;
+  run a long release-mode pass after changing the grammar. With `MOONCAKE_FUZZ_DEBUG` set, the
+  parser test prints each input, so the last one printed before a failure is the culprit.
+- **Explanation examples.** `tests/harness/explanations.rs` compiles every `mooncake` block in
+  `codes/*.md` and checks the codes it claims (DESIGN.md §13.5). It also fails if a registered code
+  isn't produced by any case.
+- **Fixtures with backslashes.** Write files containing escapes such as `ὠ0` with a file-editing
+  tool, and check the bytes with `od -c`. zsh's `echo` interprets escapes, and agent shell tooling
+  has been seen to turn an unbraced `\uXXXX` into the character itself.
 
 ## Verified Luau behaviour
 
@@ -99,6 +117,9 @@ These are tested facts; don't re-derive them.
   call.
 - **Multi-return Results:** functions typed `(boolean, T | E)`, with a cast after the `ok` check,
   pass both solvers.
+- **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings
+  such as `LocalUnused` are printed but leave the exit code at 0, so the harness treats exit 0 as a
+  pass. `luau` exits 1 on a runtime error. luau-lsp prints `[INFO]` lines and needs no sourcemap.
 
 ## Conventions
 
@@ -109,6 +130,16 @@ These are tested facts; don't re-derive them.
   with `codes/<CODE>.md`: a `# Title`, an explanation, an example tagged `error(<CODE>)` and,
   where possible, a corrected one. Add a case under `tests/cases` that produces it. Lexer codes are
   `E00xx`, parser `E01xx`; warnings use `W` with the same numbers.
+  - Explanations are user-facing (`mooncake explain`): no DESIGN.md references such as `§3.5` or
+    `Q35`.
+  - Examples compile as scripts, so top-level statements are fine. Keep them self-contained: declare
+    every name they use. An error example must produce only its codes, so pick one without cascades.
+- **Parser loops.** Every loop in the grammar must consume a token or exit on each iteration.
+  `Parser::recover` returns whether it skipped anything; when it didn't, the current token is a sync
+  point and the loop must break or consume it. The parser's stuck guard turns a violation into a
+  panic, which the randomized test catches.
+- **Error recovery quality.** Aim for one diagnostic per mistake. Review the `diagnostics`
+  snapshots of error cases for cascades, and prefer recovering in place over skipping.
 - **Generated Luau.** Starts with `--!strict` and a "generated by mooncake" header, and is indented
   with tabs.
 - **Commits.** Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`)

@@ -12,3 +12,12 @@ pub use kind::SyntaxKind;
 pub use lexer::{Lexed, Token, dump_tokens, lex};
 pub use parser::parse;
 pub use tree::{FileKind, Mooncake, Parse, SyntaxElement, SyntaxNode, SyntaxToken, dump_tree};
+
+/// Rounds for a randomized test: `default`, or `MOONCAKE_FUZZ_ROUNDS` for a longer local run.
+#[cfg(test)]
+fn fuzz_rounds(default: u32) -> u32 {
+    std::env::var("MOONCAKE_FUZZ_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(default)
+}

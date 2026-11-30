@@ -1,7 +1,7 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every question (Q1–Q40) is decided; see
-[§12](#12-decisions).
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q40) is decided;
+one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
 compiles to idiomatic Luau that passes `--!strict`. The compiler is written in Rust.
@@ -433,7 +433,10 @@ Assignment is a statement, not an expression.
 * **Lexer errors.** The parser skips `Error` tokens (already reported by the lexer), and an
   unterminated string suppresses the missing `;` it swallowed, so a lexer error isn't reported twice.
 * **Checked later.** The parser accepts top-level statements in every `.mc` file; Q6 (scripts only)
-  is checked once the file's role is known. `self` parameters are also checked later.
+  is checked once the file's role is known. `self` parameters, and names starting with `__`
+  (reserved for the compiler, §1), are also left to name resolution (M3).
+* **`?.` is one token.** `foo()?.bar()` lexes as a safe call, not as the post-v1 `?` followed by
+  `.bar()`. Which one it should mean is open question O1 (§12).
 
 ---
 
@@ -1718,6 +1721,14 @@ let path = await pool.solve(req);
 | Q39 | In `when` and `specialize`, the last expression arm's comma is optional (§2) |
 | Q40 | Variadic parameters are written `..args: T` (§2) |
 | — | Classes use Rust-style impl blocks (§3.5) |
+
+### Open
+
+These don't block v1, but each must be decided before the milestone named.
+
+| # | Question | Decide before |
+|---|---|---|
+| O1 | `r?.m()` on a `Result`: is it a safe call (`?.`), or `?` propagation followed by `.m()`? The lexer currently always produces the safe-call token `?.`, and a `Result` may be a method receiver (Q29). Options: give `?` propagation priority when the receiver is a `Result` (needs types, so the parser can't do it alone), require `(r?).m()`, or spell one of them differently. | M11 |
 
 ---
 

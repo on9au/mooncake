@@ -771,7 +771,7 @@ mod tests {
         let alphabet: Vec<char> = "\"$\\{}/*\n\r.0123456789xXbeE_+-u aZé😀&|'#=<>?:!;"
             .chars()
             .collect();
-        for _ in 0..20_000 {
+        for _ in 0..crate::fuzz_rounds(20_000) {
             let len = (next() % 24) as usize;
             let text: String = (0..len)
                 .map(|_| alphabet[(next() % alphabet.len() as u64) as usize])

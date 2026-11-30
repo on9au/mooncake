@@ -1,0 +1,386 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/script.server.mc
+---
+SourceFile@0..645
+  FnDecl@0..234
+    FnKw@0..2 "fn"
+    Whitespace@2..3 " "
+    Name@3..12
+      Ident@3..12 "makeCrate"
+    ParamList@12..25
+      LParen@12..13 "("
+      Param@13..24
+        Name@13..15
+          Ident@13..15 "at"
+        Colon@15..16 ":"
+        Whitespace@16..17 " "
+        PathType@17..24
+          Path@17..24
+            Ident@17..24 "Vector3"
+      RParen@24..25 ")"
+    Whitespace@25..26 " "
+    RetType@26..33
+      Arrow@26..28 "->"
+      Whitespace@28..29 " "
+      PathType@29..33
+        Path@29..33
+          Ident@29..33 "Part"
+    Whitespace@33..34 " "
+    Block@34..234
+      LBrace@34..35 "{"
+      Whitespace@35..40 "\n    "
+      LetStmt@40..59
+        LetKw@40..43 "let"
+        Whitespace@43..44 " "
+        Name@44..49
+          Ident@44..49 "crate"
+        Whitespace@49..50 " "
+        Eq@50..51 "="
+        Whitespace@51..52 " "
+        CallExpr@52..58
+          NameRef@52..56
+            Ident@52..56 "Part"
+          ArgList@56..58
+            LParen@56..57 "("
+            RParen@57..58 ")"
+        Semi@58..59 ";"
+      Whitespace@59..64 "\n    "
+      AssignStmt@64..85
+        FieldExpr@64..74
+          NameRef@64..69
+            Ident@64..69 "crate"
+          Dot@69..70 "."
+          NameRef@70..74
+            Ident@70..74 "Name"
+        Whitespace@74..75 " "
+        Eq@75..76 "="
+        Whitespace@76..77 " "
+        StringLit@77..84
+          StrStart@77..78 "\""
+          StrText@78..83 "Crate"
+          StrEnd@83..84 "\""
+        Semi@84..85 ";"
+      Whitespace@85..90 "\n    "
+      AssignStmt@90..120
+        FieldExpr@90..100
+          NameRef@90..95
+            Ident@90..95 "crate"
+          Dot@95..96 "."
+          NameRef@96..100
+            Ident@96..100 "Size"
+        Whitespace@100..101 " "
+        Eq@101..102 "="
+        Whitespace@102..103 " "
+        CallExpr@103..119
+          NameRef@103..110
+            Ident@103..110 "Vector3"
+          ArgList@110..119
+            LParen@110..111 "("
+            Literal@111..112
+              Int@111..112 "4"
+            Comma@112..113 ","
+            Whitespace@113..114 " "
+            Literal@114..115
+              Int@114..115 "4"
+            Comma@115..116 ","
+            Whitespace@116..117 " "
+            Literal@117..118
+              Int@117..118 "4"
+            RParen@118..119 ")"
+        Semi@119..120 ";"
+      Whitespace@120..125 "\n    "
+      AssignStmt@125..145
+        FieldExpr@125..139
+          NameRef@125..130
+            Ident@125..130 "crate"
+          Dot@130..131 "."
+          NameRef@131..139
+            Ident@131..139 "Position"
+        Whitespace@139..140 " "
+        Eq@140..141 "="
+        Whitespace@141..142 " "
+        NameRef@142..144
+          Ident@142..144 "at"
+        Semi@144..145 ";"
+      Whitespace@145..150 "\n    "
+      AssignStmt@150..192
+        FieldExpr@150..164
+          NameRef@150..155
+            Ident@150..155 "crate"
+          Dot@155..156 "."
+          NameRef@156..164
+            Ident@156..164 "Material"
+        Whitespace@164..165 " "
+        Eq@165..166 "="
+        Whitespace@166..167 " "
+        FieldExpr@167..191
+          FieldExpr@167..180
+            NameRef@167..171
+              Ident@167..171 "Enum"
+            Dot@171..172 "."
+            NameRef@172..180
+              Ident@172..180 "Material"
+          Dot@180..181 "."
+          NameRef@181..191
+            Ident@181..191 "WoodPlanks"
+        Semi@191..192 ";"
+      Whitespace@192..197 "\n    "
+      AssignStmt@197..222
+        FieldExpr@197..209
+          NameRef@197..202
+            Ident@197..202 "crate"
+          Dot@202..203 "."
+          NameRef@203..209
+            Ident@203..209 "Parent"
+        Whitespace@209..210 " "
+        Eq@210..211 "="
+        Whitespace@211..212 " "
+        NameRef@212..221
+          Ident@212..221 "workspace"
+        Semi@221..222 ";"
+      Whitespace@222..227 "\n    "
+      NameRef@227..232
+        Ident@227..232 "crate"
+      Whitespace@232..233 "\n"
+      RBrace@233..234 "}"
+  Whitespace@234..236 "\n\n"
+  ForStmt@236..291
+    ForKw@236..239 "for"
+    Whitespace@239..240 " "
+    Name@240..241
+      Ident@240..241 "i"
+    Whitespace@241..242 " "
+    InKw@242..244 "in"
+    Whitespace@244..245 " "
+    RangeExpr@245..249
+      Literal@245..246
+        Int@245..246 "0"
+      DotDot@246..248 ".."
+      Literal@248..249
+        Int@248..249 "5"
+    Whitespace@249..250 " "
+    Block@250..291
+      LBrace@250..251 "{"
+      Whitespace@251..256 "\n    "
+      ExprStmt@256..289
+        CallExpr@256..288
+          NameRef@256..265
+            Ident@256..265 "makeCrate"
+          ArgList@265..288
+            LParen@265..266 "("
+            CallExpr@266..287
+              NameRef@266..273
+                Ident@266..273 "Vector3"
+              ArgList@273..287
+                LParen@273..274 "("
+                BinExpr@274..279
+                  NameRef@274..275
+                    Ident@274..275 "i"
+                  Whitespace@275..276 " "
+                  Star@276..277 "*"
+                  Whitespace@277..278 " "
+                  Literal@278..279
+                    Int@278..279 "6"
+                Comma@279..280 ","
+                Whitespace@280..281 " "
+                Literal@281..283
+                  Int@281..283 "20"
+                Comma@283..284 ","
+                Whitespace@284..285 " "
+                Literal@285..286
+                  Int@285..286 "0"
+                RParen@286..287 ")"
+            RParen@287..288 ")"
+        Semi@288..289 ";"
+      Whitespace@289..290 "\n"
+      RBrace@290..291 "}"
+  Whitespace@291..293 "\n\n"
+  LetStmt@293..378
+    LetKw@293..296 "let"
+    Whitespace@296..297 " "
+    Name@297..303
+      Ident@297..303 "spawns"
+    Whitespace@303..304 " "
+    Eq@304..305 "="
+    Whitespace@305..306 " "
+    BinExpr@306..377
+      CallExpr@306..340
+        FieldExpr@306..330
+          NameRef@306..315
+            Ident@306..315 "workspace"
+          Dot@315..316 "."
+          NameRef@316..330
+            Ident@316..330 "FindFirstChild"
+        ArgList@330..340
+          LParen@330..331 "("
+          StringLit@331..339
+            StrStart@331..332 "\""
+            StrText@332..338 "Spawns"
+            StrEnd@338..339 "\""
+          RParen@339..340 ")"
+      Whitespace@340..341 " "
+      QuestionColon@341..343 "?:"
+      Whitespace@343..344 " "
+      CallExpr@344..377
+        NameRef@344..349
+          Ident@344..349 "panic"
+        ArgList@349..377
+          LParen@349..350 "("
+          StringLit@350..376
+            StrStart@350..351 "\""
+            StrText@351..375 "map has no Spawns folder"
+            StrEnd@375..376 "\""
+          RParen@376..377 ")"
+    Semi@377..378 ";"
+  Whitespace@378..379 "\n"
+  ForStmt@379..482
+    ForKw@379..382 "for"
+    Whitespace@382..383 " "
+    Name@383..387
+      Ident@383..387 "part"
+    Whitespace@387..388 " "
+    InKw@388..390 "in"
+    Whitespace@390..391 " "
+    CallExpr@391..422
+      FieldExpr@391..420
+        NameRef@391..397
+          Ident@391..397 "spawns"
+        Dot@397..398 "."
+        NameRef@398..408
+          Ident@398..408 "childrenOf"
+        TypeArgList@408..420
+          ColonColon@408..410 "::"
+          Lt@410..411 "<"
+          PathType@411..419
+            Path@411..419
+              Ident@411..419 "BasePart"
+          Gt@419..420 ">"
+      ArgList@420..422
+        LParen@420..421 "("
+        RParen@421..422 ")"
+    Whitespace@422..423 " "
+    Block@423..482
+      LBrace@423..424 "{"
+      Whitespace@424..429 "\n    "
+      AssignStmt@429..451
+        FieldExpr@429..446
+          NameRef@429..433
+            Ident@429..433 "part"
+          Dot@433..434 "."
+          NameRef@434..446
+            Ident@434..446 "Transparency"
+        Whitespace@446..447 " "
+        Eq@447..448 "="
+        Whitespace@448..449 " "
+        Literal@449..450
+          Int@449..450 "1"
+        Semi@450..451 ";"
+      Whitespace@451..456 "\n    "
+      AssignStmt@456..480
+        FieldExpr@456..471
+          NameRef@456..460
+            Ident@456..460 "part"
+          Dot@460..461 "."
+          NameRef@461..471
+            Ident@461..471 "CanCollide"
+        Whitespace@471..472 " "
+        Eq@472..473 "="
+        Whitespace@473..474 " "
+        Literal@474..479
+          FalseKw@474..479 "false"
+        Semi@479..480 ";"
+      Whitespace@480..481 "\n"
+      RBrace@481..482 "}"
+  Whitespace@482..484 "\n\n"
+  ForStmt@484..644
+    ForKw@484..487 "for"
+    Whitespace@487..488 " "
+    Name@488..494
+      Ident@488..494 "player"
+    Whitespace@494..495 " "
+    InKw@495..497 "in"
+    Whitespace@497..498 " "
+    CallExpr@498..518
+      FieldExpr@498..516
+        NameRef@498..505
+          Ident@498..505 "Players"
+        Dot@505..506 "."
+        NameRef@506..516
+          Ident@506..516 "GetPlayers"
+      ArgList@516..518
+        LParen@516..517 "("
+        RParen@517..518 ")"
+    Whitespace@518..519 " "
+    Block@519..644
+      LBrace@519..520 "{"
+      Whitespace@520..525 "\n    "
+      LetStmt@525..570
+        LetKw@525..528 "let"
+        Whitespace@528..529 " "
+        Name@529..538
+          Ident@529..538 "character"
+        Whitespace@538..539 " "
+        Eq@539..540 "="
+        Whitespace@540..541 " "
+        BinExpr@541..569
+          FieldExpr@541..557
+            NameRef@541..547
+              Ident@541..547 "player"
+            Dot@547..548 "."
+            NameRef@548..557
+              Ident@548..557 "Character"
+          Whitespace@557..558 " "
+          QuestionColon@558..560 "?:"
+          Whitespace@560..561 " "
+          ContinueExpr@561..569
+            ContinueKw@561..569 "continue"
+        Semi@569..570 ";"
+      Whitespace@570..575 "\n    "
+      ExprStmt@575..642
+        CallExpr@575..641
+          NameRef@575..580
+            Ident@575..580 "print"
+          ArgList@580..641
+            LParen@580..581 "("
+            StringLit@581..640
+              StrStart@581..582 "\""
+              Interp@582..596
+                InterpStart@582..584 "${"
+                FieldExpr@584..595
+                  NameRef@584..590
+                    Ident@584..590 "player"
+                  Dot@590..591 "."
+                  NameRef@591..595
+                    Ident@591..595 "Name"
+                InterpEnd@595..596 "}"
+              StrText@596..601 " has "
+              Interp@601..633
+                InterpStart@601..603 "${"
+                CallExpr@603..632
+                  FieldExpr@603..630
+                    CallExpr@603..626
+                      FieldExpr@603..624
+                        NameRef@603..612
+                          Ident@603..612 "character"
+                        Dot@612..613 "."
+                        NameRef@613..624
+                          Ident@613..624 "GetChildren"
+                      ArgList@624..626
+                        LParen@624..625 "("
+                        RParen@625..626 ")"
+                    Dot@626..627 "."
+                    NameRef@627..630
+                      Ident@627..630 "len"
+                  ArgList@630..632
+                    LParen@630..631 "("
+                    RParen@631..632 ")"
+                InterpEnd@632..633 "}"
+              StrText@633..639 " parts"
+              StrEnd@639..640 "\""
+            RParen@640..641 ")"
+        Semi@641..642 ";"
+      Whitespace@642..643 "\n"
+      RBrace@643..644 "}"
+  Whitespace@644..645 "\n"

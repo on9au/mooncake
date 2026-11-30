@@ -1,0 +1,193 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/unclosed_delimiters.mc
+---
+SourceFile@0..227
+  FnDecl@0..65
+    FnKw@0..2 "fn"
+    Whitespace@2..3 " "
+    Name@3..7
+      Ident@3..7 "call"
+    ParamList@7..9
+      LParen@7..8 "("
+      RParen@8..9 ")"
+    Whitespace@9..10 " "
+    Block@10..65
+      LBrace@10..11 "{"
+      Whitespace@11..16 "\n    "
+      ExprStmt@16..27
+        CallExpr@16..26
+          NameRef@16..21
+            Ident@16..21 "print"
+          ArgList@21..26
+            LParen@21..22 "("
+            NameRef@22..23
+              Ident@22..23 "a"
+            Comma@23..24 ","
+            Whitespace@24..25 " "
+            NameRef@25..26
+              Ident@25..26 "b"
+        Semi@26..27 ";"
+      Whitespace@27..32 "\n    "
+      LetStmt@32..47
+        LetKw@32..35 "let"
+        Whitespace@35..36 " "
+        Name@36..38
+          Ident@36..38 "xs"
+        Whitespace@38..39 " "
+        Eq@39..40 "="
+        Whitespace@40..41 " "
+        ArrayLit@41..46
+          LBracket@41..42 "["
+          Literal@42..43
+            Int@42..43 "1"
+          Comma@43..44 ","
+          Whitespace@44..45 " "
+          Literal@45..46
+            Int@45..46 "2"
+        Semi@46..47 ";"
+      Whitespace@47..52 "\n    "
+      LetStmt@52..63
+        LetKw@52..55 "let"
+        Whitespace@55..56 " "
+        Name@56..58
+          Ident@56..58 "ok"
+        Whitespace@58..59 " "
+        Eq@59..60 "="
+        Whitespace@60..61 " "
+        Literal@61..62
+          Int@61..62 "1"
+        Semi@62..63 ";"
+      Whitespace@63..64 "\n"
+      RBrace@64..65 "}"
+  Whitespace@65..67 "\n\n"
+  FnDecl@67..115
+    FnKw@67..69 "fn"
+    Whitespace@69..70 " "
+    Name@70..82
+      Ident@70..82 "missingBrace"
+    ParamList@82..84
+      LParen@82..83 "("
+      RParen@83..84 ")"
+    Whitespace@84..85 " "
+    Block@85..115
+      LBrace@85..86 "{"
+      Whitespace@86..91 "\n    "
+      ExprStmt@91..115
+        IfExpr@91..115
+          IfKw@91..93 "if"
+          Whitespace@93..94 " "
+          NameRef@94..99
+            Ident@94..99 "ready"
+          Whitespace@99..100 " "
+          Block@100..115
+            LBrace@100..101 "{"
+            Whitespace@101..110 "\n        "
+            ExprStmt@110..115
+              CallExpr@110..114
+                NameRef@110..112
+                  Ident@110..112 "go"
+                ArgList@112..114
+                  LParen@112..113 "("
+                  RParen@113..114 ")"
+              Semi@114..115 ";"
+  Whitespace@115..117 "\n\n"
+  FnDecl@117..139
+    FnKw@117..119 "fn"
+    Whitespace@119..120 " "
+    Name@120..124
+      Ident@120..124 "next"
+    ParamList@124..126
+      LParen@124..125 "("
+      RParen@125..126 ")"
+    Whitespace@126..127 " "
+    RetType@127..133
+      Arrow@127..129 "->"
+      Whitespace@129..130 " "
+      PathType@130..133
+        Path@130..133
+          Ident@130..133 "Int"
+    Whitespace@133..134 " "
+    Block@134..139
+      LBrace@134..135 "{"
+      Whitespace@135..136 " "
+      Literal@136..137
+        Int@136..137 "1"
+      Whitespace@137..138 " "
+      RBrace@138..139 "}"
+  Whitespace@139..141 "\n\n"
+  ClassDecl@141..184
+    ClassKw@141..146 "class"
+    Whitespace@146..147 " "
+    Name@147..153
+      Ident@147..153 "Holder"
+    CtorParamList@153..160
+      LParen@153..154 "("
+      CtorParam@154..160
+        Name@154..155
+          Ident@154..155 "x"
+        Colon@155..156 ":"
+        Whitespace@156..157 " "
+        PathType@157..160
+          Path@157..160
+            Ident@157..160 "Int"
+    Whitespace@160..161 " "
+    ClassBody@161..184
+      LBrace@161..162 "{"
+      Whitespace@162..167 "\n    "
+      FieldDecl@167..182
+        LetKw@167..170 "let"
+        Whitespace@170..171 " "
+        Name@171..172
+          Ident@171..172 "y"
+        Colon@172..173 ":"
+        Whitespace@173..174 " "
+        PathType@174..177
+          Path@174..177
+            Ident@174..177 "Int"
+        Whitespace@177..178 " "
+        Eq@178..179 "="
+        Whitespace@179..180 " "
+        NameRef@180..181
+          Ident@180..181 "x"
+        Semi@181..182 ";"
+      Whitespace@182..183 "\n"
+      RBrace@183..184 "}"
+  Whitespace@184..186 "\n\n"
+  FnDecl@186..226
+    FnKw@186..188 "fn"
+    Whitespace@188..189 " "
+    Name@189..199
+      Ident@189..199 "mismatched"
+    ParamList@199..201
+      LParen@199..200 "("
+      RParen@200..201 ")"
+    Whitespace@201..202 " "
+    Block@202..226
+      LBrace@202..203 "{"
+      Whitespace@203..208 "\n    "
+      LetStmt@208..224
+        LetKw@208..211 "let"
+        Whitespace@211..212 " "
+        Name@212..213
+          Ident@212..213 "a"
+        Whitespace@213..214 " "
+        Eq@214..215 "="
+        Whitespace@215..216 " "
+        ParenExpr@216..222
+          LParen@216..217 "("
+          BinExpr@217..222
+            Literal@217..218
+              Int@217..218 "1"
+            Whitespace@218..219 " "
+            Plus@219..220 "+"
+            Whitespace@220..221 " "
+            Literal@221..222
+              Int@221..222 "2"
+        ErrorNode@222..224
+          RBracket@222..223 "]"
+          Semi@223..224 ";"
+      Whitespace@224..225 "\n"
+      RBrace@225..226 "}"
+  Whitespace@226..227 "\n"

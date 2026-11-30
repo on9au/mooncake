@@ -1,0 +1,46 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/eof_in_block.mc
+---
+SourceFile@0..55
+  FnDecl@0..55
+    FnKw@0..2 "fn"
+    Whitespace@2..3 " "
+    Name@3..13
+      Ident@3..13 "unfinished"
+    ParamList@13..15
+      LParen@13..14 "("
+      RParen@14..15 ")"
+    Whitespace@15..16 " "
+    Block@16..55
+      LBrace@16..17 "{"
+      Whitespace@17..22 "\n    "
+      LetStmt@22..55
+        LetKw@22..25 "let"
+        Whitespace@25..26 " "
+        Name@26..27
+          Ident@26..27 "a"
+        Whitespace@27..28 " "
+        Eq@28..29 "="
+        Whitespace@29..30 " "
+        WhenExpr@30..55
+          WhenKw@30..34 "when"
+          Whitespace@34..35 " "
+          NameRef@35..36
+            Ident@35..36 "a"
+          Whitespace@36..37 " "
+          LBrace@37..38 "{"
+          Whitespace@38..47 "\n        "
+          WhenArm@47..55
+            WhenCond@47..48
+              Literal@47..48
+                Int@47..48 "1"
+            Whitespace@48..49 " "
+            FatArrow@49..51 "=>"
+            Whitespace@51..52 " "
+            ParenExpr@52..54
+              LParen@52..53 "("
+              Literal@53..54
+                Int@53..54 "2"
+            Whitespace@54..55 "\n"

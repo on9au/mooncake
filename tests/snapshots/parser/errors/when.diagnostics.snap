@@ -1,0 +1,42 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/when.mc
+---
+error[E0101]: expected `,` or `}`, found `2`
+   ╭─[ parser/errors/when.mc:3:16 ]
+   │
+ 3 │         1 => 10
+   │                │ 
+   │                ╰─ expected `,` or `}` here
+───╯
+error[E0101]: expected `=>`, found `20`
+   ╭─[ parser/errors/when.mc:5:10 ]
+   │
+ 5 │         3 20,
+   │          │ 
+   │          ╰─ expected `=>` here
+───╯
+error[E0119]: `specialize` needs an `else` arm
+   ╭─[ parser/errors/when.mc:8:13 ]
+   │
+ 8 │     let b = specialize x {
+   │             ─────┬────  
+   │                  ╰────── this has no generic `else => …` path
+   │ 
+   │ Help: the `else` arm is the generic path; it must be correct on its own
+───╯
+error[E0119]: arm after the `else` arm
+    ╭─[ parser/errors/when.mc:13:9 ]
+    │
+ 13 │         is Circle => 2,
+    │         ─┬  
+    │          ╰── the generic `else` arm must come last
+────╯
+error[E0101]: expected `is` or `else`, found `1`
+    ╭─[ parser/errors/when.mc:15:27 ]
+    │
+ 15 │     let d = specialize x {
+    │                           │ 
+    │                           ╰─ expected `is` or `else` here
+────╯

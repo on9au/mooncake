@@ -19,6 +19,7 @@ mooncake_driver = { path = "crates/mooncake_driver" }
 ariadne = "0.6"
 clap = { version = "4.6", features = ["derive"] }
 insta = "1.49"
+rowan = "0.16"
 thiserror = "2.0"
 
 [workspace.lints.rust]

@@ -1,0 +1,35 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/eof_in_block.mc
+---
+error[E0102]: unclosed `{`
+   ╭─[ parser/errors/eof_in_block.mc:1:17 ]
+   │
+ 1 │ fn unfinished() {
+   │                 ┬  
+   │                 ╰── this `{` is never closed
+   │ 
+ 3 │         1 => (2
+   │                │ 
+   │                ╰─ expected `}` here
+───╯
+error[E0102]: unclosed `{`
+   ╭─[ parser/errors/eof_in_block.mc:2:20 ]
+   │
+ 2 │     let a = when a {
+   │                    ┬  
+   │                    ╰── this `{` is never closed
+ 3 │         1 => (2
+   │                │ 
+   │                ╰─ expected `}` here
+───╯
+error[E0102]: unclosed `(`
+   ╭─[ parser/errors/eof_in_block.mc:3:14 ]
+   │
+ 3 │         1 => (2
+   │              ┬ │ 
+   │              ╰─── this `(` is never closed
+   │                │ 
+   │                ╰─ expected `)` here
+───╯

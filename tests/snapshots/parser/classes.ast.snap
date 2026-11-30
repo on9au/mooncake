@@ -1,0 +1,706 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/classes.mc
+---
+SourceFile@0..1128
+  InterfaceDecl@0..99
+    PubKw@0..3 "pub"
+    Whitespace@3..4 " "
+    InterfaceKw@4..13 "interface"
+    Whitespace@13..14 " "
+    Name@14..24
+      Ident@14..24 "Damageable"
+    Whitespace@24..25 " "
+    LBrace@25..26 "{"
+    Whitespace@26..31 "\n    "
+    FnDecl@31..67
+      FnKw@31..33 "fn"
+      Whitespace@33..34 " "
+      Name@34..44
+        Ident@34..44 "takeDamage"
+      ParamList@44..66
+        LParen@44..45 "("
+        SelfParam@45..49
+          SelfKw@45..49 "self"
+        Comma@49..50 ","
+        Whitespace@50..51 " "
+        Param@51..65
+          Name@51..57
+            Ident@51..57 "amount"
+          Colon@57..58 ":"
+          Whitespace@58..59 " "
+          PathType@59..65
+            Path@59..65
+              Ident@59..65 "Number"
+        RParen@65..66 ")"
+      Semi@66..67 ";"
+    Whitespace@67..72 "\n    "
+    FnDecl@72..97
+      FnKw@72..74 "fn"
+      Whitespace@74..75 " "
+      Name@75..82
+        Ident@75..82 "isAlive"
+      ParamList@82..88
+        LParen@82..83 "("
+        SelfParam@83..87
+          SelfKw@83..87 "self"
+        RParen@87..88 ")"
+      Whitespace@88..89 " "
+      RetType@89..96
+        Arrow@89..91 "->"
+        Whitespace@91..92 " "
+        PathType@92..96
+          Path@92..96
+            Ident@92..96 "Bool"
+      Semi@96..97 ";"
+    Whitespace@97..98 "\n"
+    RBrace@98..99 "}"
+  Whitespace@99..101 "\n\n"
+  InterfaceDecl@101..170
+    PubKw@101..104 "pub"
+    Whitespace@104..105 " "
+    InterfaceKw@105..114 "interface"
+    Whitespace@114..115 " "
+    Name@115..119
+      Ident@115..119 "Boss"
+    Whitespace@119..120 " "
+    InterfaceSupers@120..139
+      Colon@120..121 ":"
+      Whitespace@121..122 " "
+      Path@122..132
+        Ident@122..132 "Damageable"
+      Comma@132..133 ","
+      Whitespace@133..134 " "
+      Path@134..139
+        Ident@134..139 "Named"
+    Whitespace@139..140 " "
+    LBrace@140..141 "{"
+    Whitespace@141..146 "\n    "
+    FnDecl@146..168
+      FnKw@146..148 "fn"
+      Whitespace@148..149 " "
+      Name@149..154
+        Ident@149..154 "phase"
+      ParamList@154..160
+        LParen@154..155 "("
+        SelfParam@155..159
+          SelfKw@155..159 "self"
+        RParen@159..160 ")"
+      Whitespace@160..161 " "
+      RetType@161..167
+        Arrow@161..163 "->"
+        Whitespace@163..164 " "
+        PathType@164..167
+          Path@164..167
+            Ident@164..167 "Int"
+      Semi@167..168 ";"
+    Whitespace@168..169 "\n"
+    RBrace@169..170 "}"
+  Whitespace@170..172 "\n\n"
+  ClassDecl@172..273
+    PubKw@172..175 "pub"
+    Whitespace@175..176 " "
+    AbstractKw@176..184 "abstract"
+    Whitespace@184..185 " "
+    ClassKw@185..190 "class"
+    Whitespace@190..191 " "
+    Name@191..196
+      Ident@191..196 "Enemy"
+    CtorParamList@196..233
+      LParen@196..197 "("
+      CtorParam@197..217
+        PubKw@197..200 "pub"
+        Whitespace@200..201 " "
+        LetKw@201..204 "let"
+        Whitespace@204..205 " "
+        Name@205..209
+          Ident@205..209 "name"
+        Colon@209..210 ":"
+        Whitespace@210..211 " "
+        PathType@211..217
+          Path@211..217
+            Ident@211..217 "String"
+      Comma@217..218 ","
+      Whitespace@218..219 " "
+      CtorParam@219..232
+        Name@219..224
+          Ident@219..224 "maxHp"
+        Colon@224..225 ":"
+        Whitespace@225..226 " "
+        PathType@226..232
+          Path@226..232
+            Ident@226..232 "Number"
+      RParen@232..233 ")"
+    Whitespace@233..234 " "
+    ClassBody@234..273
+      LBrace@234..235 "{"
+      Whitespace@235..240 "\n    "
+      FieldDecl@240..271
+        PubKw@240..243 "pub"
+        Whitespace@243..244 " "
+        LetKw@244..247 "let"
+        Whitespace@247..248 " "
+        MutKw@248..251 "mut"
+        Whitespace@251..252 " "
+        Name@252..254
+          Ident@252..254 "hp"
+        Colon@254..255 ":"
+        Whitespace@255..256 " "
+        PathType@256..262
+          Path@256..262
+            Ident@256..262 "Number"
+        Whitespace@262..263 " "
+        Eq@263..264 "="
+        Whitespace@264..265 " "
+        NameRef@265..270
+          Ident@265..270 "maxHp"
+        Semi@270..271 ";"
+      Whitespace@271..272 "\n"
+      RBrace@272..273 "}"
+  Whitespace@273..275 "\n\n"
+  ImplBlock@275..444
+    ImplKw@275..279 "impl"
+    Whitespace@279..280 " "
+    Path@280..285
+      Ident@280..285 "Enemy"
+    Whitespace@285..286 " "
+    LBrace@286..287 "{"
+    Whitespace@287..292 "\n    "
+    FnDecl@292..363
+      PubKw@292..295 "pub"
+      Whitespace@295..296 " "
+      OpenKw@296..300 "open"
+      Whitespace@300..301 " "
+      FnKw@301..303 "fn"
+      Whitespace@303..304 " "
+      Name@304..312
+        Ident@304..312 "describe"
+      ParamList@312..318
+        LParen@312..313 "("
+        SelfParam@313..317
+          SelfKw@313..317 "self"
+        RParen@317..318 ")"
+      Whitespace@318..319 " "
+      RetType@319..328
+        Arrow@319..321 "->"
+        Whitespace@321..322 " "
+        PathType@322..328
+          Path@322..328
+            Ident@322..328 "String"
+      Whitespace@328..329 " "
+      Block@329..363
+        LBrace@329..330 "{"
+        Whitespace@330..331 " "
+        StringLit@331..361
+          StrStart@331..332 "\""
+          Interp@332..344
+            InterpStart@332..334 "${"
+            FieldExpr@334..343
+              SelfExpr@334..338
+                SelfKw@334..338 "self"
+              Dot@338..339 "."
+              NameRef@339..343
+                Ident@339..343 "name"
+            InterpEnd@343..344 "}"
+          StrText@344..346 " ("
+          Interp@346..356
+            InterpStart@346..348 "${"
+            FieldExpr@348..355
+              SelfExpr@348..352
+                SelfKw@348..352 "self"
+              Dot@352..353 "."
+              NameRef@353..355
+                Ident@353..355 "hp"
+            InterpEnd@355..356 "}"
+          StrText@356..360 " hp)"
+          StrEnd@360..361 "\""
+        Whitespace@361..362 " "
+        RBrace@362..363 "}"
+    Whitespace@363..368 "\n    "
+    FnDecl@368..394
+      AbstractKw@368..376 "abstract"
+      Whitespace@376..377 " "
+      FnKw@377..379 "fn"
+      Whitespace@379..380 " "
+      Name@380..387
+        Ident@380..387 "onDeath"
+      ParamList@387..393
+        LParen@387..388 "("
+        SelfParam@388..392
+          SelfKw@388..392 "self"
+        RParen@392..393 ")"
+      Semi@393..394 ";"
+    Whitespace@394..399 "\n    "
+    FnDecl@399..442
+      FnKw@399..401 "fn"
+      Whitespace@401..402 " "
+      Name@402..406
+        Ident@402..406 "make"
+      ParamList@406..420
+        LParen@406..407 "("
+        Param@407..419
+          Name@407..411
+            Ident@407..411 "name"
+          Colon@411..412 ":"
+          Whitespace@412..413 " "
+          PathType@413..419
+            Path@413..419
+              Ident@413..419 "String"
+        RParen@419..420 ")"
+      Whitespace@420..421 " "
+      RetType@421..429
+        Arrow@421..423 "->"
+        Whitespace@423..424 " "
+        PathType@424..429
+          Path@424..429
+            Ident@424..429 "Enemy"
+      Whitespace@429..430 " "
+      Block@430..442
+        LBrace@430..431 "{"
+        Whitespace@431..432 " "
+        CallExpr@432..440
+          NameRef@432..437
+            Ident@432..437 "Slime"
+          ArgList@437..440
+            LParen@437..438 "("
+            Literal@438..439
+              Int@438..439 "1"
+            RParen@439..440 ")"
+        Whitespace@440..441 " "
+        RBrace@441..442 "}"
+    Whitespace@442..443 "\n"
+    RBrace@443..444 "}"
+  Whitespace@444..446 "\n\n"
+  ImplBlock@446..669
+    ImplKw@446..450 "impl"
+    Whitespace@450..451 " "
+    Path@451..461
+      Ident@451..461 "Damageable"
+    Whitespace@461..462 " "
+    ForKw@462..465 "for"
+    Whitespace@465..466 " "
+    Path@466..471
+      Ident@466..471 "Enemy"
+    Whitespace@471..472 " "
+    LBrace@472..473 "{"
+    Whitespace@473..478 "\n    "
+    FnDecl@478..622
+      OpenKw@478..482 "open"
+      Whitespace@482..483 " "
+      FnKw@483..485 "fn"
+      Whitespace@485..486 " "
+      Name@486..496
+        Ident@486..496 "takeDamage"
+      ParamList@496..518
+        LParen@496..497 "("
+        SelfParam@497..501
+          SelfKw@497..501 "self"
+        Comma@501..502 ","
+        Whitespace@502..503 " "
+        Param@503..517
+          Name@503..509
+            Ident@503..509 "amount"
+          Colon@509..510 ":"
+          Whitespace@510..511 " "
+          PathType@511..517
+            Path@511..517
+              Ident@511..517 "Number"
+        RParen@517..518 ")"
+      Whitespace@518..519 " "
+      Block@519..622
+        LBrace@519..520 "{"
+        Whitespace@520..529 "\n        "
+        AssignStmt@529..569
+          FieldExpr@529..536
+            SelfExpr@529..533
+              SelfKw@529..533 "self"
+            Dot@533..534 "."
+            NameRef@534..536
+              Ident@534..536 "hp"
+          Whitespace@536..537 " "
+          Eq@537..538 "="
+          Whitespace@538..539 " "
+          CallExpr@539..568
+            FieldExpr@539..547
+              NameRef@539..543
+                Ident@539..543 "math"
+              Dot@543..544 "."
+              NameRef@544..547
+                Ident@544..547 "max"
+            ArgList@547..568
+              LParen@547..548 "("
+              Literal@548..549
+                Int@548..549 "0"
+              Comma@549..550 ","
+              Whitespace@550..551 " "
+              BinExpr@551..567
+                FieldExpr@551..558
+                  SelfExpr@551..555
+                    SelfKw@551..555 "self"
+                  Dot@555..556 "."
+                  NameRef@556..558
+                    Ident@556..558 "hp"
+                Whitespace@558..559 " "
+                Minus@559..560 "-"
+                Whitespace@560..561 " "
+                NameRef@561..567
+                  Ident@561..567 "amount"
+              RParen@567..568 ")"
+          Semi@568..569 ";"
+        Whitespace@569..578 "\n        "
+        IfExpr@578..616
+          IfKw@578..580 "if"
+          Whitespace@580..581 " "
+          PrefixExpr@581..596
+            Bang@581..582 "!"
+            CallExpr@582..596
+              FieldExpr@582..594
+                SelfExpr@582..586
+                  SelfKw@582..586 "self"
+                Dot@586..587 "."
+                NameRef@587..594
+                  Ident@587..594 "isAlive"
+              ArgList@594..596
+                LParen@594..595 "("
+                RParen@595..596 ")"
+          Whitespace@596..597 " "
+          Block@597..616
+            LBrace@597..598 "{"
+            Whitespace@598..599 " "
+            ExprStmt@599..614
+              CallExpr@599..613
+                FieldExpr@599..611
+                  SelfExpr@599..603
+                    SelfKw@599..603 "self"
+                  Dot@603..604 "."
+                  NameRef@604..611
+                    Ident@604..611 "onDeath"
+                ArgList@611..613
+                  LParen@611..612 "("
+                  RParen@612..613 ")"
+              Semi@613..614 ";"
+            Whitespace@614..615 " "
+            RBrace@615..616 "}"
+        Whitespace@616..621 "\n    "
+        RBrace@621..622 "}"
+    Whitespace@622..627 "\n    "
+    FnDecl@627..667
+      FnKw@627..629 "fn"
+      Whitespace@629..630 " "
+      Name@630..637
+        Ident@630..637 "isAlive"
+      ParamList@637..643
+        LParen@637..638 "("
+        SelfParam@638..642
+          SelfKw@638..642 "self"
+        RParen@642..643 ")"
+      Whitespace@643..644 " "
+      RetType@644..651
+        Arrow@644..646 "->"
+        Whitespace@646..647 " "
+        PathType@647..651
+          Path@647..651
+            Ident@647..651 "Bool"
+      Whitespace@651..652 " "
+      Block@652..667
+        LBrace@652..653 "{"
+        Whitespace@653..654 " "
+        BinExpr@654..665
+          FieldExpr@654..661
+            SelfExpr@654..658
+              SelfKw@654..658 "self"
+            Dot@658..659 "."
+            NameRef@659..661
+              Ident@659..661 "hp"
+          Whitespace@661..662 " "
+          Gt@662..663 ">"
+          Whitespace@663..664 " "
+          Literal@664..665
+            Int@664..665 "0"
+        Whitespace@665..666 " "
+        RBrace@666..667 "}"
+    Whitespace@667..668 "\n"
+    RBrace@668..669 "}"
+  Whitespace@669..671 "\n\n"
+  ClassDecl@671..734
+    PubKw@671..674 "pub"
+    Whitespace@674..675 " "
+    ClassKw@675..680 "class"
+    Whitespace@680..681 " "
+    Name@681..686
+      Ident@681..686 "Slime"
+    CtorParamList@686..705
+      LParen@686..687 "("
+      CtorParam@687..704
+        PubKw@687..690 "pub"
+        Whitespace@690..691 " "
+        LetKw@691..694 "let"
+        Whitespace@694..695 " "
+        Name@695..699
+          Ident@695..699 "size"
+        Colon@699..700 ":"
+        Whitespace@700..701 " "
+        PathType@701..704
+          Path@701..704
+            Ident@701..704 "Int"
+      RParen@704..705 ")"
+    Whitespace@705..706 " "
+    SuperCall@706..733
+      Colon@706..707 ":"
+      Whitespace@707..708 " "
+      Path@708..713
+        Ident@708..713 "Enemy"
+      ArgList@713..733
+        LParen@713..714 "("
+        StringLit@714..721
+          StrStart@714..715 "\""
+          StrText@715..720 "Slime"
+          StrEnd@720..721 "\""
+        Comma@721..722 ","
+        Whitespace@722..723 " "
+        BinExpr@723..732
+          NameRef@723..727
+            Ident@723..727 "size"
+          Whitespace@727..728 " "
+          Star@728..729 "*"
+          Whitespace@729..730 " "
+          Literal@730..732
+            Int@730..732 "10"
+        RParen@732..733 ")"
+    Semi@733..734 ";"
+  Whitespace@734..736 "\n\n"
+  ImplBlock@736..845
+    ImplKw@736..740 "impl"
+    Whitespace@740..741 " "
+    Path@741..751
+      Ident@741..751 "Damageable"
+    Whitespace@751..752 " "
+    ForKw@752..755 "for"
+    Whitespace@755..756 " "
+    Path@756..761
+      Ident@756..761 "Slime"
+    Whitespace@761..762 " "
+    LBrace@762..763 "{"
+    Whitespace@763..768 "\n    "
+    FnDecl@768..843
+      FinalKw@768..773 "final"
+      Whitespace@773..774 " "
+      FnKw@774..776 "fn"
+      Whitespace@776..777 " "
+      Name@777..787
+        Ident@777..787 "takeDamage"
+      ParamList@787..809
+        LParen@787..788 "("
+        SelfParam@788..792
+          SelfKw@788..792 "self"
+        Comma@792..793 ","
+        Whitespace@793..794 " "
+        Param@794..808
+          Name@794..800
+            Ident@794..800 "amount"
+          Colon@800..801 ":"
+          Whitespace@801..802 " "
+          PathType@802..808
+            Path@802..808
+              Ident@802..808 "Number"
+        RParen@808..809 ")"
+      Whitespace@809..810 " "
+      Block@810..843
+        LBrace@810..811 "{"
+        Whitespace@811..812 " "
+        ExprStmt@812..841
+          CallExpr@812..840
+            FieldExpr@812..828
+              SuperExpr@812..817
+                SuperKw@812..817 "super"
+              Dot@817..818 "."
+              NameRef@818..828
+                Ident@818..828 "takeDamage"
+            ArgList@828..840
+              LParen@828..829 "("
+              BinExpr@829..839
+                NameRef@829..835
+                  Ident@829..835 "amount"
+                Whitespace@835..836 " "
+                Slash@836..837 "/"
+                Whitespace@837..838 " "
+                Literal@838..839
+                  Int@838..839 "2"
+              RParen@839..840 ")"
+          Semi@840..841 ";"
+        Whitespace@841..842 " "
+        RBrace@842..843 "}"
+    Whitespace@843..844 "\n"
+    RBrace@844..845 "}"
+  Whitespace@845..847 "\n\n"
+  ClassDecl@847..999
+    PubKw@847..850 "pub"
+    Whitespace@850..851 " "
+    OpenKw@851..855 "open"
+    Whitespace@855..856 " "
+    ClassKw@856..861 "class"
+    Whitespace@861..862 " "
+    Name@862..867
+      Ident@862..867 "Tower"
+    CtorParamList@867..890
+      LParen@867..868 "("
+      CtorParam@868..889
+        PubKw@868..871 "pub"
+        Whitespace@871..872 " "
+        LetKw@872..875 "let"
+        Whitespace@875..876 " "
+        Name@876..881
+          Ident@876..881 "range"
+        Colon@881..882 ":"
+        Whitespace@882..883 " "
+        PathType@883..889
+          Path@883..889
+            Ident@883..889 "Number"
+      RParen@889..890 ")"
+    Whitespace@890..891 " "
+    ClassBody@891..999
+      LBrace@891..892 "{"
+      Whitespace@892..897 "\n    "
+      FieldDecl@897..933
+        LetKw@897..900 "let"
+        Whitespace@900..901 " "
+        Name@901..908
+          Ident@901..908 "rangeSq"
+        Colon@908..909 ":"
+        Whitespace@909..910 " "
+        PathType@910..916
+          Path@910..916
+            Ident@910..916 "Number"
+        Whitespace@916..917 " "
+        Eq@917..918 "="
+        Whitespace@918..919 " "
+        BinExpr@919..932
+          NameRef@919..924
+            Ident@919..924 "range"
+          Whitespace@924..925 " "
+          Star@925..926 "*"
+          Whitespace@926..927 " "
+          NameRef@927..932
+            Ident@927..932 "range"
+        Semi@932..933 ";"
+      Whitespace@933..938 "\n    "
+      FieldDecl@938..967
+        LetKw@938..941 "let"
+        Whitespace@941..942 " "
+        MutKw@942..945 "mut"
+        Whitespace@945..946 " "
+        Name@946..952
+          Ident@946..952 "target"
+        Colon@952..953 ":"
+        Whitespace@953..954 " "
+        NullableType@954..960
+          PathType@954..959
+            Path@954..959
+              Ident@954..959 "Enemy"
+          Question@959..960 "?"
+        Whitespace@960..961 " "
+        Eq@961..962 "="
+        Whitespace@962..963 " "
+        Literal@963..966
+          NilKw@963..966 "nil"
+        Semi@966..967 ";"
+      Whitespace@967..972 "\n    "
+      InitBlock@972..997
+        InitKw@972..976 "init"
+        Whitespace@976..977 " "
+        Block@977..997
+          LBrace@977..978 "{"
+          Whitespace@978..979 " "
+          ExprStmt@979..995
+            CallExpr@979..994
+              FieldExpr@979..992
+                SelfExpr@979..983
+                  SelfKw@979..983 "self"
+                Dot@983..984 "."
+                NameRef@984..992
+                  Ident@984..992 "announce"
+              ArgList@992..994
+                LParen@992..993 "("
+                RParen@993..994 ")"
+            Semi@994..995 ";"
+          Whitespace@995..996 " "
+          RBrace@996..997 "}"
+      Whitespace@997..998 "\n"
+      RBrace@998..999 "}"
+  Whitespace@999..1001 "\n\n"
+  ClassDecl@1001..1074
+    PubKw@1001..1004 "pub"
+    Whitespace@1004..1005 " "
+    ClassKw@1005..1010 "class"
+    Whitespace@1010..1011 " "
+    Name@1011..1021
+      Ident@1011..1021 "FrostTower"
+    CtorParamList@1021..1058
+      LParen@1021..1022 "("
+      CtorParam@1022..1035
+        Name@1022..1027
+          Ident@1022..1027 "range"
+        Colon@1027..1028 ":"
+        Whitespace@1028..1029 " "
+        PathType@1029..1035
+          Path@1029..1035
+            Ident@1029..1035 "Number"
+      Comma@1035..1036 ","
+      Whitespace@1036..1037 " "
+      CtorParam@1037..1057
+        PubKw@1037..1040 "pub"
+        Whitespace@1040..1041 " "
+        LetKw@1041..1044 "let"
+        Whitespace@1044..1045 " "
+        Name@1045..1049
+          Ident@1045..1049 "slow"
+        Colon@1049..1050 ":"
+        Whitespace@1050..1051 " "
+        PathType@1051..1057
+          Path@1051..1057
+            Ident@1051..1057 "Number"
+      RParen@1057..1058 ")"
+    Whitespace@1058..1059 " "
+    SuperCall@1059..1073
+      Colon@1059..1060 ":"
+      Whitespace@1060..1061 " "
+      Path@1061..1066
+        Ident@1061..1066 "Tower"
+      ArgList@1066..1073
+        LParen@1066..1067 "("
+        NameRef@1067..1072
+          Ident@1067..1072 "range"
+        RParen@1072..1073 ")"
+    Semi@1073..1074 ";"
+  Whitespace@1074..1076 "\n\n"
+  ClassDecl@1076..1088
+    ClassKw@1076..1081 "class"
+    Whitespace@1081..1082 " "
+    Name@1082..1087
+      Ident@1082..1087 "Empty"
+    Semi@1087..1088 ";"
+  Whitespace@1088..1089 "\n"
+  ClassDecl@1089..1127
+    ClassKw@1089..1094 "class"
+    Whitespace@1094..1095 " "
+    Name@1095..1105
+      Ident@1095..1105 "WithParams"
+    CtorParamList@1105..1126
+      LParen@1105..1106 "("
+      CtorParam@1106..1124
+        LetKw@1106..1109 "let"
+        Whitespace@1109..1110 " "
+        MutKw@1110..1113 "mut"
+        Whitespace@1113..1114 " "
+        Name@1114..1119
+          Ident@1114..1119 "count"
+        Colon@1119..1120 ":"
+        Whitespace@1120..1121 " "
+        PathType@1121..1124
+          Path@1121..1124
+            Ident@1121..1124 "Int"
+      Comma@1124..1125 ","
+      RParen@1125..1126 ")"
+    Semi@1126..1127 ";"
+  Whitespace@1127..1128 "\n"

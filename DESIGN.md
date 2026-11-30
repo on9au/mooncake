@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every question (Q1–Q35) is decided; see
+Status: **design complete, approved for implementation.** Every question (Q1–Q40) is decided; see
 [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -370,26 +370,32 @@ Args         = Expr { "," Expr } [ "," ] ;
 ArrayLit     = "[" [ Expr { "," Expr } [ "," ] ] "]" ;
 IfExpr       = "if" Expr Block [ "else" ( IfExpr | Block ) ] ;
 WhenExpr     = "when" [ Expr ] "{" { WhenArm } "}" ;
-WhenArm      = WhenCond { "," WhenCond } "=>" ( Expr "," | Block [ "," ] ) ;
+WhenArm      = WhenCond { "," WhenCond } "=>" ArmBody ;
 WhenCond     = "else" | "nil" | ( "is" | "!is" ) Type | Expr ;
 SpecializeExpr = "specialize" Expr "{" { "is" Type "=>" ArmBody } "else" "=>" ArmBody "}" ;  (* §3.8.1 *)
-ArmBody      = Expr [ "," ] | Block [ "," ] ;
+ArmBody      = Expr "," | Block [ "," ] ;                         (* the last arm's "," is optional (Q39) *)
 
 (* ---------- types ---------- *)
-Type         = BaseType [ "?" ] ;
+Type         = BaseType { "?" } ;                                 (* T?? means T? (§3.1) *)
 BaseType     = Path [ "<" Type { "," Type } ">" ] | "(" Type ")" ;
 Path         = Ident { "." Ident } ;                              (* Enum.Material *)
 
-(* ---------- declaration files only ---------- *)
+(* ---------- declaration files only (Q36-Q38, Q40) ---------- *)
 ExternItem   = { Attr } "extern" ( ExternClass | ExternFn | ExternLet | ExternNs ) ;
-Attr         = "@" Ident [ "(" AttrArg { "," AttrArg } ")" ] ;
-ExternClass  = "class" Ident [ ":" Path ] "{" { { Attr } ExternMember } "}" ;
-ExternMember = [ "static" ] "let" [ "mut" ] Ident ":" Type ";"
-             | [ "static" ] "fn" Ident "(" [ ExtParams ] ")" [ "->" Type ] ";"
+Attr         = "@" ( Ident | Keyword ) [ "(" AttrArg { "," AttrArg } ")" ] ;   (* @yields *)
+AttrArg      = Path | Literal ;
+TypeParams   = "<" Ident { "," Ident } [ "," ] ">" ;
+ExternClass  = "class" Ident [ TypeParams ] [ ":" Type ] "{" { { Attr } ExternMember } "}" ;
+ExternMember = [ "static" ] ExternLet | [ "static" ] ExternFn
              | "constructor" "(" [ ExtParams ] ")" ";"
-             | "operator" OpName "(" ExtParams ")" "->" Type ";" ;
-ExtParams    = ExtParam { "," ExtParam } ;
-ExtParam     = Ident ":" Type [ "=" Literal ] | Ident ":" ".." Type ;   (* optional / variadic *)
+             | "operator" OpName "(" [ ExtParams ] ")" "->" Type ";" ;
+OpName       = "+" | "-" | "*" | "/" | "%" | "==" | "<" | "<=" ;  (* "-" with no params negates *)
+ExternFn     = "fn" Ident [ TypeParams ] "(" [ ExtParams ] ")" [ "->" Type ] ";" ;
+ExternLet    = "let" [ "mut" ] Ident ":" Type ";" ;
+ExternNs     = "namespace" Ident "{" { { Attr } NsMember } "}" ;  (* "namespace" is contextual *)
+NsMember     = ExternFn | ExternLet | ExternClass | ExternNs ;
+ExtParams    = ExtParam { "," ExtParam } [ "," ] ;
+ExtParam     = [ ".." ] Ident ":" Type [ "=" [ "-" ] Literal ] ; (* "..": variadic (Q40) *)
 ```
 
 ### Operator precedence (high → low), following Kotlin's order
@@ -422,6 +428,10 @@ Assignment is a statement, not an expression.
   * `override fn` gets "move this into `impl Base for C`".
   * `if (x)` parses, with a redundant-parentheses warning.
 * **Delimiters.** A delimiter stack reports unclosed `(`/`[`/`{` at the opening location.
+* **One error per spot.** Only the first "expected …" error at a position is kept, so a file that
+  ends inside nested constructs reports the unclosed delimiters and nothing else.
+* **Checked later.** The parser accepts top-level statements in every `.mc` file; Q6 (scripts only)
+  is checked once the file's role is known. `self` parameters are also checked later.
 
 ---
 
@@ -1386,8 +1396,9 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   representation and index shifts are decided in sema and stored on the HIR. Lowering stays
   deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
-  rendering. Lexer errors use `E0001`–`E0099`.
-* **Dependencies:** `ariadne`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
+  rendering. Lexer errors use `E0001`–`E0099` and parser errors `E0101`–`E0199`; warnings use a
+  `W` prefix in the same ranges (`W0101`: redundant parentheses).
+* **Dependencies:** `ariadne`, `rowan`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
   `clap`, and `thiserror` for every type that implements `std::error::Error`.
 
 ### 6.3 Project manifest: `mooncake.toml`
@@ -1416,8 +1427,10 @@ defaults.
 * **Snapshot tests (insta).** `tests/harness` runs every `tests/cases/**/*.mc`. Each case produces
   whichever of `tokens`, `ast`, `diagnostics` and `luau` snapshots apply, stored as
   `tests/snapshots/<dir>/<stem>.<kind>.snap`. Error cases must produce diagnostics and no output.
-  The harness doesn't use `insta::glob!`, whose snapshot names change as cases are added.
 * **Pure and engine cases.** Cases under `tests/cases/engine/` are engine cases; all others are
+  pure-language.
+* **Phases per case.** Cases under `tests/cases/lexer/` stop after lexing and snapshot `tokens`;
+  every other case snapshots its `ast`. Files ending in `.d.mc` parse as declaration files.
   pure-language.
 * **Indexing.** Runtime tests cover the 0-based shift: indexing, `enumerate()`, `indexOf`, string
   positions and bounds-checked writes.
@@ -1692,4 +1705,9 @@ let path = await pool.solve(req);
 | Q33 | String literals can't contain line breaks; `${ … }` code inside them can (§1) |
 | Q34 | Kotlin's `"$name"` interpolation shorthand; any other `$` is literal (§1) |
 | Q35 | Strict number literals: `_` only between digits, `e`/`E` with optional sign, lowercase `0x`/`0b` (§1) |
+| Q36 | Declaration files declare namespaces with `extern namespace`, a contextual keyword; namespaces hold `fn`, `let`, `class` and nested namespaces, and engine enums are classes in `namespace Enum` (§2) |
+| Q37 | `operator` may declare `+ - * / % == < <=`; `-` with no parameters is negation (§2) |
+| Q38 | Type parameters `<T, …>` on extern classes and functions, in declaration files only (§2) |
+| Q39 | In `when` and `specialize`, the last expression arm's comma is optional (§2) |
+| Q40 | Variadic parameters are written `..args: T` (§2) |
 | — | Classes use Rust-style impl blocks (§3.5) |

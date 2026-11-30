@@ -1,0 +1,53 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/hints.mc
+---
+error[E0106]: unknown keyword `fun`
+   ╭─[ parser/errors/hints.mc:1:1 ]
+   │
+ 1 │ fun greet(name: String) {
+   │ ─┬─  
+   │  ╰─── did you mean `fn`?
+───╯
+error[E0106]: unknown keyword `val`
+   ╭─[ parser/errors/hints.mc:2:5 ]
+   │
+ 2 │     val greeting = "hi";
+   │     ─┬─  
+   │      ╰─── did you mean `let`?
+───╯
+error[E0106]: unknown keyword `var`
+   ╭─[ parser/errors/hints.mc:3:5 ]
+   │
+ 3 │     var count = 0;
+   │     ─┬─  
+   │      ╰─── did you mean `let mut`?
+───╯
+warning[W0101]: redundant parentheses
+   ╭─[ parser/errors/hints.mc:4:8 ]
+   │
+ 4 │     if (count > 0) { print(greeting); }
+   │        ─────┬─────  
+   │             ╰─────── `if` conditions don't need parentheses
+   │ 
+   │ Help: remove them
+───╯
+warning[W0101]: redundant parentheses
+   ╭─[ parser/errors/hints.mc:5:11 ]
+   │
+ 5 │     while (count < 3) { count += 1; }
+   │           ─────┬─────  
+   │                ╰─────── `while` conditions don't need parentheses
+   │ 
+   │ Help: remove them
+───╯
+error[E0107]: mooncake has no `override` keyword
+    ╭─[ parser/errors/hints.mc:10:5 ]
+    │
+ 10 │     override fn describe(self) -> String { "child" }
+    │     ────┬───  
+    │         ╰───── remove `override`
+    │ 
+    │ Help: overrides go in `impl Base for Class { … }`; the block header says what they override
+────╯

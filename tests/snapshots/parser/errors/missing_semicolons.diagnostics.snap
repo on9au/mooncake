@@ -1,0 +1,40 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/missing_semicolons.mc
+---
+error[E0101]: expected `;`, found `let`
+   ╭─[ parser/errors/missing_semicolons.mc:2:14 ]
+   │
+ 2 │     let a = 1
+   │              │ 
+   │              ╰─ expected `;` here
+───╯
+error[E0101]: expected `;`, found `print`
+   ╭─[ parser/errors/missing_semicolons.mc:4:13 ]
+   │
+ 4 │     print(a)
+   │             │ 
+   │             ╰─ expected `;` here
+───╯
+error[E0101]: expected `;`, found `}`
+   ╭─[ parser/errors/missing_semicolons.mc:6:10 ]
+   │
+ 6 │     a = b
+   │          │ 
+   │          ╰─ expected `;` here
+───╯
+error[E0101]: expected `;`, found `2`
+    ╭─[ parser/errors/missing_semicolons.mc:10:14 ]
+    │
+ 10 │     let x = 1 2;
+    │              │ 
+    │              ╰─ expected `;` here
+────╯
+error[E0101]: expected `;`, found `fn`
+    ╭─[ parser/errors/missing_semicolons.mc:14:12 ]
+    │
+ 14 │ let top = 1
+    │            │ 
+    │            ╰─ expected `;` here
+────╯

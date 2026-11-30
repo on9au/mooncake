@@ -1,0 +1,98 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/declarations.d.mc
+---
+error[E0116]: declaration files hold only `extern` declarations, found `fn`
+   ╭─[ parser/errors/declarations.d.mc:1:1 ]
+   │
+ 1 │ fn notExtern();
+   │ ─┬  
+   │  ╰── add `extern`, or move code into a `.mc` file
+───╯
+error[E0116]: declaration files hold only `extern` declarations, found `class`
+   ╭─[ parser/errors/declarations.d.mc:2:1 ]
+   │
+ 2 │ class AlsoNot {}
+   │ ──┬──  
+   │   ╰──── add `extern`, or move code into a `.mc` file
+───╯
+error[E0113]: extern declarations have no values
+   ╭─[ parser/errors/declarations.d.mc:3:27 ]
+   │
+ 3 │ extern let withValue: Int = 3;
+   │                           ┬  
+   │                           ╰── the value comes from the engine or the runtime
+───╯
+error[E0113]: extern functions have no body
+   ╭─[ parser/errors/declarations.d.mc:4:22 ]
+   │
+ 4 │ extern fn withBody() { }
+   │                      ┬  
+   │                      ╰── the implementation comes from the engine or the runtime
+───╯
+error[E0112]: `extern` is only needed at the top
+   ╭─[ parser/errors/declarations.d.mc:6:5 ]
+   │
+ 6 │     extern fn doubled();
+   │     ───┬──  
+   │        ╰──── members of an extern declaration are already extern
+───╯
+error[E0118]: `&&` can't be declared
+   ╭─[ parser/errors/declarations.d.mc:7:14 ]
+   │
+ 7 │     operator &&(other: Thing) -> Bool;
+   │              ─┬  
+   │               ╰── not a declarable operator
+   │ 
+   │ Help: the operators are `+ - * / % == < <=`; `-` with no parameters negates
+───╯
+error[E0101]: expected `->` and the result type, found `;`
+   ╭─[ parser/errors/declarations.d.mc:8:29 ]
+   │
+ 8 │     operator +(other: Thing);
+   │                             │ 
+   │                             ╰─ expected `->` and the result type here
+───╯
+error[E0105]: expected `let`, `fn`, `constructor` or `operator`, found `class`
+   ╭─[ parser/errors/declarations.d.mc:9:5 ]
+   │
+ 9 │     class Nested {}
+   │     ──┬──  
+   │       ╰──── not allowed here
+───╯
+error[E0112]: `static` only applies to class members
+    ╭─[ parser/errors/declarations.d.mc:13:5 ]
+    │
+ 13 │     static fn s();
+    │     ───┬──  
+    │        ╰──── remove `static`
+────╯
+error[E0105]: expected `class`, `fn`, `let` or `namespace`, found `constructor`
+    ╭─[ parser/errors/declarations.d.mc:14:5 ]
+    │
+ 14 │     constructor();
+    │     ─────┬─────  
+    │          ╰─────── not allowed here
+────╯
+error[E0112]: `static` only applies to class members
+    ╭─[ parser/errors/declarations.d.mc:16:8 ]
+    │
+ 16 │ extern static let s: Int;
+    │        ───┬──  
+    │           ╰──── remove `static`
+────╯
+error[E0101]: expected a literal default value, found `x`
+    ╭─[ parser/errors/declarations.d.mc:17:28 ]
+    │
+ 17 │ extern fn defaults(a: Int = x, b: Int = -1, ..rest: Int);
+    │                            │ 
+    │                            ╰─ expected a literal default value here
+────╯
+error[E0101]: expected `;`, found the end of the file
+    ╭─[ parser/errors/declarations.d.mc:18:24 ]
+    │
+ 18 │ extern fn last() -> Int
+    │                        │ 
+    │                        ╰─ expected `;` here
+────╯

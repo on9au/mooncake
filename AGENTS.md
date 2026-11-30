@@ -5,13 +5,15 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every question in DESIGN.md §12 (Q1 to Q35) is decided.
-- M0 and M1 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
-  `tests/harness` snapshot and Luau-check harness, and the lexer in `mooncake_syntax`. M2 (parser)
-  is next (DESIGN.md §8).
+- The design is complete: every question in DESIGN.md §12 (Q1 to Q40) is decided.
+- M0 to M2 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
+  `tests/harness` snapshot and Luau-check harness, and the lexer and parser in `mooncake_syntax`
+  (a rowan CST). M3 (name resolution) is next (DESIGN.md §8).
+- The typed AST layer over the CST (Q22) doesn't exist yet; M3 adds it as resolution needs it.
 - `mooncake_sema`, `mooncake_luau` and `mooncake_driver` are empty placeholders, the CLI only has
   `--version`, and `xtask/` and `bindings/` don't exist yet (M8).
-- Lexer cases live in `tests/cases/lexer/`; every case gets `tokens` and `diagnostics` snapshots.
+- Cases under `tests/cases/lexer/` snapshot `tokens`; all others snapshot `ast`. Every case also gets
+  a `diagnostics` snapshot. Parser cases live in `tests/cases/parser/`, error cases in its `errors/`.
 
 ## How to work
 

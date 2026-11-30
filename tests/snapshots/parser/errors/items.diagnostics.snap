@@ -1,0 +1,199 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/items.mc
+---
+error[E0112]: `open` isn't allowed on a top-level function
+   ╭─[ parser/errors/items.mc:1:1 ]
+   │
+ 1 │ open fn topLevel() {}
+   │ ──┬─  
+   │   ╰─── remove this modifier
+───╯
+error[E0113]: a function needs a body
+   ╭─[ parser/errors/items.mc:2:12 ]
+   │
+ 2 │ fn noBody();
+   │            ┬  
+   │            ╰── expected `{ … }` instead of `;`
+───╯
+error[E0112]: `pub` isn't allowed on an impl block; mark its methods `pub` instead
+   ╭─[ parser/errors/items.mc:3:1 ]
+   │
+ 3 │ pub impl Foo {}
+   │ ─┬─  
+   │  ╰─── remove this modifier
+───╯
+error[E0112]: classes are final by default
+   ╭─[ parser/errors/items.mc:4:1 ]
+   │
+ 4 │ final class Done;
+   │ ──┬──  
+   │   ╰──── remove `final`
+───╯
+error[E0112]: a class takes at most one of `open`, `abstract` and `sealed`
+   ╭─[ parser/errors/items.mc:5:6 ]
+   │
+ 5 │ open sealed class Both;
+   │      ───┬──  
+   │         ╰──── remove `sealed`
+───╯
+error[E0101]: expected `(`, found `;`
+   ╭─[ parser/errors/items.mc:6:21 ]
+   │
+ 6 │ class Missing : Base;
+   │                     │ 
+   │                     ╰─ a superclass is called like a constructor
+   │ 
+   │ Help: write `: Base()`, with the superclass's constructor arguments
+───╯
+error[E0120]: generic declarations aren't supported
+   ╭─[ parser/errors/items.mc:7:14 ]
+   │
+ 7 │ class Generic<T>(x: T);
+   │              ─┬─  
+   │               ╰─── only `.d.mc` declaration files may declare type parameters
+───╯
+error[E0120]: generic declarations aren't supported
+   ╭─[ parser/errors/items.mc:8:11 ]
+   │
+ 8 │ fn generic<T>(x: T) -> T { x }
+   │           ─┬─  
+   │            ╰─── only `.d.mc` declaration files may declare type parameters
+───╯
+error[E0112]: `pub` needs `let` here
+    ╭─[ parser/errors/items.mc:10:12 ]
+    │
+ 10 │ class Body(pub x: Int) {
+    │            ─┬─  
+    │             ╰─── write `pub let` to make this parameter a public field
+────╯
+error[E0101]: expected `=`, found `;`
+    ╭─[ parser/errors/items.mc:11:20 ]
+    │
+ 11 │     let noInit: Int;
+    │                    │ 
+    │                    ╰─ a field needs an initializer
+    │ 
+    │ Help: give it a value, or make it a constructor parameter with `let`
+────╯
+error[E0101]: expected `:` and the field's type, found `=`
+    ╭─[ parser/errors/items.mc:12:15 ]
+    │
+ 12 │     let noType = 1;
+    │               │ 
+    │               ╰─ expected `:` and the field's type here
+────╯
+error[E0111]: methods go in an impl block
+    ╭─[ parser/errors/items.mc:13:5 ]
+    │
+ 13 │     fn method(self) {}
+    │     ─┬  
+    │      ╰── a class body holds only fields and `init` blocks
+    │ 
+    │ Help: move this method into `impl ClassName { … }`
+────╯
+error[E0111]: methods go in an impl block
+    ╭─[ parser/errors/items.mc:15:5 ]
+    │
+ 15 │     pub open fn another(self) {}
+    │     ─────┬─────  
+    │          ╰─────── a class body holds only fields and `init` blocks
+    │ 
+    │ Help: move this method into `impl ClassName { … }`
+────╯
+error[E0113]: interface methods have no body
+    ╭─[ parser/errors/items.mc:19:29 ]
+    │
+ 19 │     fn area(self) -> Number { 0 }
+    │                             ┬  
+    │                             ╰── remove this body
+    │ 
+    │ Help: implement the method in `impl Interface for Class`
+────╯
+error[E0105]: interfaces hold only method signatures
+    ╭─[ parser/errors/items.mc:20:5 ]
+    │
+ 20 │     let side: Int;
+    │     ─┬─  
+    │      ╰─── fields go in the class declaration
+────╯
+error[E0112]: `pub` isn't allowed on an interface method
+    ╭─[ parser/errors/items.mc:21:5 ]
+    │
+ 21 │     pub fn named(self);
+    │     ─┬─  
+    │      ╰─── remove this modifier
+────╯
+error[E0113]: a method needs a body
+    ╭─[ parser/errors/items.mc:25:28 ]
+    │
+ 25 │     fn area(self) -> Number;
+    │                            ┬  
+    │                            ╰── expected `{ … }` instead of `;`
+    │ 
+    │ Help: only `abstract` methods end with `;`
+────╯
+error[E0113]: an `abstract` method has no body
+    ╭─[ parser/errors/items.mc:26:43 ]
+    │
+ 26 │     abstract fn perimeter(self) -> Number { 4 }
+    │                                           ┬  
+    │                                           ╰── remove this body
+────╯
+error[E0112]: `static` isn't allowed on a method
+    ╭─[ parser/errors/items.mc:27:5 ]
+    │
+ 27 │     static fn make() {}
+    │     ───┬──  
+    │        ╰──── remove this modifier
+────╯
+error[E0105]: impl blocks hold only methods
+    ╭─[ parser/errors/items.mc:28:5 ]
+    │
+ 28 │     let x = 1;
+    │     ─┬─  
+    │      ╰─── fields go in the class declaration
+────╯
+error[E0115]: attributes aren't allowed here
+    ╭─[ parser/errors/items.mc:34:1 ]
+    │
+ 34 │ @from class Attributed;
+    │ ┬  
+    │ ╰── only constructor parameters take attributes in `.mc` files
+────╯
+error[E0116]: `extern` declarations belong in `.d.mc` files
+    ╭─[ parser/errors/items.mc:35:1 ]
+    │
+ 35 │ extern fn notHere();
+    │ ───┬──  
+    │    ╰──── not allowed in a `.mc` file
+────╯
+error[E0105]: unexpected `}`
+    ╭─[ parser/errors/items.mc:36:1 ]
+    │
+ 36 │ }
+    │ ┬  
+    │ ╰── this `}` has no matching `{`
+────╯
+error[E0121]: `open` is a keyword and can't be used as a name
+    ╭─[ parser/errors/items.mc:38:4 ]
+    │
+ 38 │ fn open() {}
+    │    ──┬─  
+    │      ╰─── choose another name
+────╯
+error[E0121]: `sealed` is a keyword and can't be used as a name
+    ╭─[ parser/errors/items.mc:39:7 ]
+    │
+ 39 │ class sealed;
+    │       ───┬──  
+    │          ╰──── choose another name
+────╯
+error[E0121]: `when` is a keyword and can't be used as a name
+    ╭─[ parser/errors/items.mc:40:5 ]
+    │
+ 40 │ let when = 1;
+    │     ──┬─  
+    │       ╰─── choose another name
+────╯

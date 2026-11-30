@@ -1,0 +1,138 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/expressions.mc
+---
+error[E0103]: expected an expression, found `;`
+   ╭─[ parser/errors/expressions.mc:2:16 ]
+   │
+ 2 │     let a = 1 + ;
+   │                │ 
+   │                ╰─ expected an expression here
+───╯
+error[E0108]: `<` can't be chained
+   ╭─[ parser/errors/expressions.mc:3:19 ]
+   │
+ 3 │     let b = a < b < c;
+   │                   ┬  
+   │                   ╰── this operator doesn't group with the one before it
+   │ 
+   │ Help: add parentheses, or combine the comparisons with `&&`
+───╯
+error[E0108]: `!=` can't be chained
+   ╭─[ parser/errors/expressions.mc:4:20 ]
+   │
+ 4 │     let c = a == b != c;
+   │                    ─┬  
+   │                     ╰── this operator doesn't group with the one before it
+   │ 
+   │ Help: add parentheses, or combine the comparisons with `&&`
+───╯
+error[E0109]: a range can only be iterated
+   ╭─[ parser/errors/expressions.mc:5:14 ]
+   │
+ 5 │     let d = 0..10;
+   │              ─┬  
+   │               ╰── ranges are only allowed in `for … in`
+───╯
+error[E0101]: expected a field or method name, found `0`
+   ╭─[ parser/errors/expressions.mc:6:15 ]
+   │
+ 6 │     let e = x.0;
+   │               │ 
+   │               ╰─ expected a field or method name here
+───╯
+error[E0101]: expected a name, found `=`
+   ╭─[ parser/errors/expressions.mc:7:8 ]
+   │
+ 7 │     let = 5;
+   │        │ 
+   │        ╰─ expected a name here
+───╯
+error[E0114]: invalid assignment target
+   ╭─[ parser/errors/expressions.mc:8:5 ]
+   │
+ 8 │     f() = 1;
+   │     ─┬─  
+   │      ╰─── can't assign to this
+   │ 
+   │ Help: only a variable, a field or an indexed element can be assigned
+───╯
+error[E0114]: invalid assignment target
+   ╭─[ parser/errors/expressions.mc:9:5 ]
+   │
+ 9 │     a?.b = 2;
+   │     ──┬─  
+   │       ╰─── can't assign to this
+   │ 
+   │ Help: `?.` may skip the access, so it can't be assigned through; check for nil first
+───╯
+error[E0114]: invalid assignment target
+    ╭─[ parser/errors/expressions.mc:10:5 ]
+    │
+ 10 │     a + b = 3;
+    │     ──┬──  
+    │       ╰──── can't assign to this
+    │ 
+    │ Help: only a variable, a field or an indexed element can be assigned
+────╯
+error[E0102]: unclosed `(`
+    ╭─[ parser/errors/expressions.mc:11:13 ]
+    │
+ 11 │     let g = (;
+    │             ┬│ 
+    │             ╰── this `(` is never closed
+    │              │ 
+    │              ╰─ expected `)` here
+────╯
+error[E0103]: expected an expression, found `;`
+    ╭─[ parser/errors/expressions.mc:11:14 ]
+    │
+ 11 │     let g = (;
+    │              │ 
+    │              ╰─ expected an expression here
+────╯
+error[E0104]: expected a type, found `;`
+    ╭─[ parser/errors/expressions.mc:12:17 ]
+    │
+ 12 │     let h = x is;
+    │                 │ 
+    │                 ╰─ expected a type here
+────╯
+error[E0101]: expected `<`, found `Int`
+    ╭─[ parser/errors/expressions.mc:13:23 ]
+    │
+ 13 │     let i = map.find::Int(1);
+    │                       │ 
+    │                       ╰─ expected `<` here
+────╯
+error[E0103]: expected an expression, found `?`
+    ╭─[ parser/errors/expressions.mc:14:12 ]
+    │
+ 14 │     let j = ?x;
+    │            │ 
+    │            ╰─ expected an expression here
+────╯
+error[E0117]: `$if` interpolates the keyword `if`
+    ╭─[ parser/errors/expressions.mc:15:15 ]
+    │
+ 15 │     let k = "$if and $self";
+    │               ─┬  
+    │                ╰── `$` must be followed by a variable name
+    │ 
+    │ Help: write `\$if` for the literal text
+────╯
+error[E0101]: expected `}`, found `b`
+    ╭─[ parser/errors/expressions.mc:16:17 ]
+    │
+ 16 │     let l = "${a b} after";
+    │                 │ 
+    │                 ╰─ expected `}` here
+────╯
+error[E0105]: unexpected `)`
+    ╭─[ parser/errors/expressions.mc:17:5 ]
+    │
+ 17 │     ) ;
+    │     ┬  
+    │     ╰── this closing delimiter has no matching opening one
+────╯

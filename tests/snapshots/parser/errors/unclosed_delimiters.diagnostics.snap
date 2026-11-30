@@ -1,0 +1,62 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/unclosed_delimiters.mc
+---
+error[E0102]: unclosed `(`
+   ╭─[ parser/errors/unclosed_delimiters.mc:2:10 ]
+   │
+ 2 │     print(a, b;
+   │          ┬    │ 
+   │          ╰────── this `(` is never closed
+   │               │ 
+   │               ╰─ expected `)` here
+───╯
+error[E0102]: unclosed `[`
+   ╭─[ parser/errors/unclosed_delimiters.mc:3:14 ]
+   │
+ 3 │     let xs = [1, 2;
+   │              ┬    │ 
+   │              ╰────── this `[` is never closed
+   │                   │ 
+   │                   ╰─ expected `]` here
+───╯
+error[E0102]: unclosed `{`
+   ╭─[ parser/errors/unclosed_delimiters.mc:7:19 ]
+   │
+ 7 │ fn missingBrace() {
+   │                   ┬  
+   │                   ╰── this `{` is never closed
+   │ 
+ 9 │         go();
+   │              │ 
+   │              ╰─ expected `}` here
+───╯
+error[E0102]: unclosed `{`
+   ╭─[ parser/errors/unclosed_delimiters.mc:8:14 ]
+   │
+ 8 │     if ready {
+   │              ┬  
+   │              ╰── this `{` is never closed
+ 9 │         go();
+   │              │ 
+   │              ╰─ expected `}` here
+───╯
+error[E0102]: unclosed `(`
+    ╭─[ parser/errors/unclosed_delimiters.mc:13:13 ]
+    │
+ 13 │ class Holder(x: Int {
+    │             ┬      │ 
+    │             ╰──────── this `(` is never closed
+    │                    │ 
+    │                    ╰─ expected `)` here
+────╯
+error[E0102]: unclosed `(`
+    ╭─[ parser/errors/unclosed_delimiters.mc:18:13 ]
+    │
+ 18 │     let a = (1 + 2];
+    │             ┬     │ 
+    │             ╰─────── this `(` is never closed
+    │                   │ 
+    │                   ╰─ expected `)` here
+────╯

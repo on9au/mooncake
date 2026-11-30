@@ -1,10 +1,24 @@
-/// The kind of a token (and, from milestone M2, of a syntax tree node).
-///
-/// Trivia (whitespace and comments) are tokens too, so the token stream covers the whole file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[repr(u16)]
-pub enum SyntaxKind {
-    // Trivia.
+/// Declares [`SyntaxKind`] and the table [`SyntaxKind::ALL`] that maps raw values back to kinds.
+macro_rules! syntax_kinds {
+    ($($(#[$meta:meta])* $name:ident,)*) => {
+        /// The kind of a token or syntax tree node.
+        ///
+        /// Trivia (whitespace and comments) are tokens too, so a tree covers its whole file.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[repr(u16)]
+        pub enum SyntaxKind {
+            $($(#[$meta])* $name,)*
+        }
+
+        impl SyntaxKind {
+            /// Every kind, indexed by its `u16` value.
+            const ALL: &'static [SyntaxKind] = &[$(SyntaxKind::$name,)*];
+        }
+    };
+}
+
+syntax_kinds! {
+    // ---- Trivia ----
     /// Spaces, tabs and line breaks.
     Whitespace,
     /// `// …` up to the end of the line.
@@ -14,7 +28,7 @@ pub enum SyntaxKind {
     /// `/* … */`, which nests.
     BlockComment,
 
-    // Literals and names.
+    // ---- Literals and names ----
     /// `42`, `1_000`, `0xFF`, `0b1010`.
     Int,
     /// `1.5`, `1e3`, `2.5e-3`.
@@ -22,8 +36,8 @@ pub enum SyntaxKind {
     /// An identifier; also a reserved word used as one, which is reported as an error.
     Ident,
 
-    // Strings. `"a ${x} b $y"` is `StrStart StrText InterpStart Ident InterpEnd StrText Dollar
-    // Ident StrEnd`.
+    // ---- Strings ----
+    // `"a ${x} b $y"` is `StrStart StrText InterpStart Ident InterpEnd StrText Dollar Ident StrEnd`.
     /// The opening `"`.
     StrStart,
     /// A run of literal string text.
@@ -39,7 +53,7 @@ pub enum SyntaxKind {
     /// The closing `"`.
     StrEnd,
 
-    // Keywords.
+    // ---- Keywords ----
     FnKw,
     LetKw,
     MutKw,
@@ -74,8 +88,11 @@ pub enum SyntaxKind {
     StaticKw,
     ConstructorKw,
     OperatorKw,
+    /// `namespace`, a keyword only after `extern` and inside namespaces. The lexer produces
+    /// `Ident`; the parser relabels it.
+    NamespaceKw,
 
-    // Punctuation.
+    // ---- Punctuation ----
     /// `{`
     LBrace,
     /// `}`
@@ -157,6 +174,162 @@ pub enum SyntaxKind {
 
     /// Characters that start no token.
     Error,
+    /// The end of the token stream. The parser reports it but never puts it in a tree.
+    Eof,
+
+    // ---- Nodes: files and shared pieces ----
+    /// A whole `.mc` or `.d.mc` file.
+    SourceFile,
+    /// Source the parser couldn't make sense of.
+    ErrorNode,
+    /// The name being declared, in a declaration.
+    Name,
+    /// A name used in an expression.
+    NameRef,
+    /// `a.b.c` in a type, superclass or impl header.
+    Path,
+    /// `@name` or `@name(args)`.
+    Attr,
+    /// `(args)` of an attribute.
+    AttrArgList,
+    /// `<T, U>` declaring type parameters (declaration files only).
+    TypeParamList,
+    /// One declared type parameter.
+    TypeParam,
+
+    // ---- Nodes: items ----
+    /// A function, method or interface method.
+    FnDecl,
+    /// `(params)` of a function.
+    ParamList,
+    /// `self` as the first parameter.
+    SelfParam,
+    /// `name: Type`, or `..name: Type = default` in declaration files.
+    Param,
+    /// `= literal` default value of a declaration-file parameter.
+    DefaultValue,
+    /// `-> Type`.
+    RetType,
+    /// A class declaration.
+    ClassDecl,
+    /// `(params)` of a class constructor.
+    CtorParamList,
+    /// One constructor parameter, possibly also declaring a field.
+    CtorParam,
+    /// `: Base(args)` in a class header.
+    SuperCall,
+    /// `{ … }` of a class: fields and `init` blocks.
+    ClassBody,
+    /// A field with its initializer.
+    FieldDecl,
+    /// `init { … }`.
+    InitBlock,
+    /// An interface declaration.
+    InterfaceDecl,
+    /// `: A, B` listing the interfaces an interface extends.
+    InterfaceSupers,
+    /// `impl C { … }` or `impl I for C { … }`.
+    ImplBlock,
+
+    // ---- Nodes: declaration files ----
+    /// `extern class` or a class inside a namespace.
+    ExternClass,
+    /// `extern fn` or a function member.
+    ExternFn,
+    /// `extern let` or a property member.
+    ExternLet,
+    /// `extern namespace` or a nested namespace.
+    ExternNamespace,
+    /// `constructor(params);`.
+    ExternConstructor,
+    /// `operator +(params) -> Type;`.
+    ExternOperator,
+
+    // ---- Nodes: statements ----
+    /// `{ statements tail }`.
+    Block,
+    /// `let [mut] name [: Type] = value;`.
+    LetStmt,
+    /// `place op= value;`.
+    AssignStmt,
+    /// `while cond { … }`.
+    WhileStmt,
+    /// `for pat in iterable { … }`.
+    ForStmt,
+    /// `(i, x)` in a `for` loop.
+    TuplePat,
+    /// An expression used as a statement.
+    ExprStmt,
+
+    // ---- Nodes: expressions ----
+    /// A number, `true`, `false` or `nil`.
+    Literal,
+    /// A string literal, with any interpolations.
+    StringLit,
+    /// `${ expr }` inside a string.
+    Interp,
+    /// `$name` inside a string.
+    ShortInterp,
+    /// `self`.
+    SelfExpr,
+    /// `super`, the receiver of `super.m(args)`.
+    SuperExpr,
+    /// `( expr )`.
+    ParenExpr,
+    /// `[a, b, c]`.
+    ArrayLit,
+    /// `if cond { … } else …`.
+    IfExpr,
+    /// `when [subject] { arms }`.
+    WhenExpr,
+    /// `conds => body`.
+    WhenArm,
+    /// One condition of a `when` arm.
+    WhenCond,
+    /// `specialize subject { arms }`.
+    SpecializeExpr,
+    /// `is Type => body` or `else => body`.
+    SpecializeArm,
+    /// `return [value]`.
+    ReturnExpr,
+    /// `break`.
+    BreakExpr,
+    /// `continue`.
+    ContinueExpr,
+    /// `receiver.name`.
+    FieldExpr,
+    /// `receiver?.name`.
+    SafeFieldExpr,
+    /// `callee(args)`.
+    CallExpr,
+    /// `(args)` of a call.
+    ArgList,
+    /// `receiver[index]`.
+    IndexExpr,
+    /// `expr?`, which propagates an error `Result`.
+    TryExpr,
+    /// `::<T, U>` turbofish type arguments.
+    TypeArgList,
+    /// `-x` or `!x`.
+    PrefixExpr,
+    /// `await call`.
+    AwaitExpr,
+    /// `a op b`.
+    BinExpr,
+    /// `a..b` or `a..=b`.
+    RangeExpr,
+    /// `x is T` or `x !is T`.
+    IsExpr,
+
+    // ---- Nodes: types ----
+    /// A named type with optional type arguments: `Array<Int>`.
+    PathType,
+    /// `<T, U>` type arguments of a type.
+    GenericArgList,
+    /// `T?`.
+    NullableType,
+    /// `( T )`.
+    ParenType,
 }
 
 impl SyntaxKind {
@@ -166,6 +339,11 @@ impl SyntaxKind {
             self,
             Self::Whitespace | Self::LineComment | Self::DocComment | Self::BlockComment
         )
+    }
+
+    /// Whether the kind is a keyword, contextual ones included.
+    pub fn is_keyword(self) -> bool {
+        (Self::FnKw as u16..=Self::NamespaceKw as u16).contains(&(self as u16))
     }
 
     /// Returns the keyword spelled `word`, if it is one.
@@ -209,6 +387,110 @@ impl SyntaxKind {
         };
         Some(kind)
     }
+
+    /// Converts a raw rowan kind back.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `raw` isn't the value of a `SyntaxKind`; trees only ever contain real kinds.
+    pub fn from_raw(raw: u16) -> Self {
+        *Self::ALL
+            .get(usize::from(raw))
+            .unwrap_or_else(|| panic!("{raw} is not a SyntaxKind"))
+    }
+
+    /// How the kind reads in an error message, such as "`;`" or "an identifier".
+    pub fn describe(self) -> &'static str {
+        use SyntaxKind::*;
+        match self {
+            Whitespace => "whitespace",
+            LineComment | DocComment | BlockComment => "a comment",
+            Int | Number => "a number",
+            Ident => "an identifier",
+            StrStart => "a string",
+            StrText | Escape | StrEnd => "string text",
+            InterpStart => "`${`",
+            InterpEnd => "`}`",
+            Dollar => "`$`",
+            FnKw => "`fn`",
+            LetKw => "`let`",
+            MutKw => "`mut`",
+            PubKw => "`pub`",
+            ClassKw => "`class`",
+            InterfaceKw => "`interface`",
+            ImplKw => "`impl`",
+            OpenKw => "`open`",
+            AbstractKw => "`abstract`",
+            SealedKw => "`sealed`",
+            FinalKw => "`final`",
+            InitKw => "`init`",
+            SelfKw => "`self`",
+            SuperKw => "`super`",
+            IfKw => "`if`",
+            ElseKw => "`else`",
+            WhenKw => "`when`",
+            IsKw => "`is`",
+            SpecializeKw => "`specialize`",
+            AwaitKw => "`await`",
+            YieldsKw => "`yields`",
+            WhileKw => "`while`",
+            ForKw => "`for`",
+            InKw => "`in`",
+            ReturnKw => "`return`",
+            BreakKw => "`break`",
+            ContinueKw => "`continue`",
+            NilKw => "`nil`",
+            TrueKw => "`true`",
+            FalseKw => "`false`",
+            ExternKw => "`extern`",
+            StaticKw => "`static`",
+            ConstructorKw => "`constructor`",
+            OperatorKw => "`operator`",
+            NamespaceKw => "`namespace`",
+            LBrace => "`{`",
+            RBrace => "`}`",
+            LParen => "`(`",
+            RParen => "`)`",
+            LBracket => "`[`",
+            RBracket => "`]`",
+            Lt => "`<`",
+            Gt => "`>`",
+            Comma => "`,`",
+            Semi => "`;`",
+            Colon => "`:`",
+            ColonColon => "`::`",
+            Dot => "`.`",
+            QuestionDot => "`?.`",
+            QuestionColon => "`?:`",
+            Question => "`?`",
+            Arrow => "`->`",
+            FatArrow => "`=>`",
+            DotDot => "`..`",
+            DotDotEq => "`..=`",
+            At => "`@`",
+            Bang => "`!`",
+            Eq => "`=`",
+            EqEq => "`==`",
+            BangEq => "`!=`",
+            LtEq => "`<=`",
+            GtEq => "`>=`",
+            Plus => "`+`",
+            Minus => "`-`",
+            Star => "`*`",
+            Slash => "`/`",
+            Percent => "`%`",
+            PlusEq => "`+=`",
+            MinusEq => "`-=`",
+            StarEq => "`*=`",
+            SlashEq => "`/=`",
+            PercentEq => "`%=`",
+            AmpAmp => "`&&`",
+            PipePipe => "`||`",
+            Error => "an unexpected character",
+            Eof => "the end of the file",
+            _ => "a syntax node",
+        }
+    }
 }
 
 /// Words reserved for future features (DESIGN.md §1). Using one as a name is an error.
@@ -232,4 +514,18 @@ pub(crate) fn is_reserved(word: &str) -> bool {
             | "match"
             | "async"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_values_round_trip() {
+        for (raw, &kind) in SyntaxKind::ALL.iter().enumerate() {
+            let raw = u16::try_from(raw).unwrap();
+            assert_eq!(kind as u16, raw);
+            assert_eq!(SyntaxKind::from_raw(raw), kind);
+        }
+    }
 }

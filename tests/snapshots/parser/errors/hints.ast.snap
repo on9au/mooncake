@@ -1,0 +1,185 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/hints.mc
+---
+SourceFile@0..250
+  FnDecl@0..171
+    Ident@0..3 "fun"
+    Whitespace@3..4 " "
+    Name@4..9
+      Ident@4..9 "greet"
+    ParamList@9..23
+      LParen@9..10 "("
+      Param@10..22
+        Name@10..14
+          Ident@10..14 "name"
+        Colon@14..15 ":"
+        Whitespace@15..16 " "
+        PathType@16..22
+          Path@16..22
+            Ident@16..22 "String"
+      RParen@22..23 ")"
+    Whitespace@23..24 " "
+    Block@24..171
+      LBrace@24..25 "{"
+      Whitespace@25..30 "\n    "
+      LetStmt@30..50
+        Ident@30..33 "val"
+        Whitespace@33..34 " "
+        Name@34..42
+          Ident@34..42 "greeting"
+        Whitespace@42..43 " "
+        Eq@43..44 "="
+        Whitespace@44..45 " "
+        StringLit@45..49
+          StrStart@45..46 "\""
+          StrText@46..48 "hi"
+          StrEnd@48..49 "\""
+        Semi@49..50 ";"
+      Whitespace@50..55 "\n    "
+      LetStmt@55..69
+        Ident@55..58 "var"
+        Whitespace@58..59 " "
+        Name@59..64
+          Ident@59..64 "count"
+        Whitespace@64..65 " "
+        Eq@65..66 "="
+        Whitespace@66..67 " "
+        Literal@67..68
+          Int@67..68 "0"
+        Semi@68..69 ";"
+      Whitespace@69..74 "\n    "
+      ExprStmt@74..109
+        IfExpr@74..109
+          IfKw@74..76 "if"
+          Whitespace@76..77 " "
+          ParenExpr@77..88
+            LParen@77..78 "("
+            BinExpr@78..87
+              NameRef@78..83
+                Ident@78..83 "count"
+              Whitespace@83..84 " "
+              Gt@84..85 ">"
+              Whitespace@85..86 " "
+              Literal@86..87
+                Int@86..87 "0"
+            RParen@87..88 ")"
+          Whitespace@88..89 " "
+          Block@89..109
+            LBrace@89..90 "{"
+            Whitespace@90..91 " "
+            ExprStmt@91..107
+              CallExpr@91..106
+                NameRef@91..96
+                  Ident@91..96 "print"
+                ArgList@96..106
+                  LParen@96..97 "("
+                  NameRef@97..105
+                    Ident@97..105 "greeting"
+                  RParen@105..106 ")"
+              Semi@106..107 ";"
+            Whitespace@107..108 " "
+            RBrace@108..109 "}"
+      Whitespace@109..114 "\n    "
+      WhileStmt@114..147
+        WhileKw@114..119 "while"
+        Whitespace@119..120 " "
+        ParenExpr@120..131
+          LParen@120..121 "("
+          BinExpr@121..130
+            NameRef@121..126
+              Ident@121..126 "count"
+            Whitespace@126..127 " "
+            Lt@127..128 "<"
+            Whitespace@128..129 " "
+            Literal@129..130
+              Int@129..130 "3"
+          RParen@130..131 ")"
+        Whitespace@131..132 " "
+        Block@132..147
+          LBrace@132..133 "{"
+          Whitespace@133..134 " "
+          AssignStmt@134..145
+            NameRef@134..139
+              Ident@134..139 "count"
+            Whitespace@139..140 " "
+            PlusEq@140..142 "+="
+            Whitespace@142..143 " "
+            Literal@143..144
+              Int@143..144 "1"
+            Semi@144..145 ";"
+          Whitespace@145..146 " "
+          RBrace@146..147 "}"
+      Whitespace@147..152 "\n    "
+      IfExpr@152..169
+        IfKw@152..154 "if"
+        Whitespace@154..155 " "
+        BinExpr@155..165
+          ParenExpr@155..158
+            LParen@155..156 "("
+            NameRef@156..157
+              Ident@156..157 "a"
+            RParen@157..158 ")"
+          Whitespace@158..159 " "
+          PipePipe@159..161 "||"
+          Whitespace@161..162 " "
+          ParenExpr@162..165
+            LParen@162..163 "("
+            NameRef@163..164
+              Ident@163..164 "b"
+            RParen@164..165 ")"
+        Whitespace@165..166 " "
+        Block@166..169
+          LBrace@166..167 "{"
+          Whitespace@167..168 " "
+          RBrace@168..169 "}"
+      Whitespace@169..170 "\n"
+      RBrace@170..171 "}"
+  Whitespace@171..173 "\n\n"
+  ImplBlock@173..249
+    ImplKw@173..177 "impl"
+    Whitespace@177..178 " "
+    Path@178..182
+      Ident@178..182 "Base"
+    Whitespace@182..183 " "
+    ForKw@183..186 "for"
+    Whitespace@186..187 " "
+    Path@187..192
+      Ident@187..192 "Child"
+    Whitespace@192..193 " "
+    LBrace@193..194 "{"
+    Whitespace@194..199 "\n    "
+    ErrorNode@199..207
+      Ident@199..207 "override"
+    Whitespace@207..208 " "
+    FnDecl@208..247
+      FnKw@208..210 "fn"
+      Whitespace@210..211 " "
+      Name@211..219
+        Ident@211..219 "describe"
+      ParamList@219..225
+        LParen@219..220 "("
+        SelfParam@220..224
+          SelfKw@220..224 "self"
+        RParen@224..225 ")"
+      Whitespace@225..226 " "
+      RetType@226..235
+        Arrow@226..228 "->"
+        Whitespace@228..229 " "
+        PathType@229..235
+          Path@229..235
+            Ident@229..235 "String"
+      Whitespace@235..236 " "
+      Block@236..247
+        LBrace@236..237 "{"
+        Whitespace@237..238 " "
+        StringLit@238..245
+          StrStart@238..239 "\""
+          StrText@239..244 "child"
+          StrEnd@244..245 "\""
+        Whitespace@245..246 " "
+        RBrace@246..247 "}"
+    Whitespace@247..248 "\n"
+    RBrace@248..249 "}"
+  Whitespace@249..250 "\n"

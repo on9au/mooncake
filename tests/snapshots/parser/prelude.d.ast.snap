@@ -1,0 +1,892 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/prelude.d.mc
+---
+SourceFile@0..1630
+  LineComment@0..55 "// Generated from API ..."
+  Whitespace@55..56 "\n"
+  ExternFn@56..89
+    ExternKw@56..62 "extern"
+    Whitespace@62..63 " "
+    FnKw@63..65 "fn"
+    Whitespace@65..66 " "
+    Name@66..71
+      Ident@66..71 "print"
+    ParamList@71..88
+      LParen@71..72 "("
+      Param@72..87
+        DotDot@72..74 ".."
+        Name@74..78
+          Ident@74..78 "args"
+        Colon@78..79 ":"
+        Whitespace@79..80 " "
+        PathType@80..87
+          Path@80..87
+            Ident@80..87 "Unknown"
+      RParen@87..88 ")"
+    Semi@88..89 ";"
+  Whitespace@89..90 "\n"
+  ExternFn@90..128
+    ExternKw@90..96 "extern"
+    Whitespace@96..97 " "
+    FnKw@97..99 "fn"
+    Whitespace@99..100 " "
+    Name@100..105
+      Ident@100..105 "panic"
+    ParamList@105..118
+      LParen@105..106 "("
+      Param@106..117
+        Name@106..109
+          Ident@106..109 "msg"
+        Colon@109..110 ":"
+        Whitespace@110..111 " "
+        PathType@111..117
+          Path@111..117
+            Ident@111..117 "String"
+      RParen@117..118 ")"
+    Whitespace@118..119 " "
+    RetType@119..127
+      Arrow@119..121 "->"
+      Whitespace@121..122 " "
+      PathType@122..127
+        Path@122..127
+          Ident@122..127 "Never"
+    Semi@127..128 ";"
+  Whitespace@128..129 "\n"
+  ExternLet@129..161
+    ExternKw@129..135 "extern"
+    Whitespace@135..136 " "
+    LetKw@136..139 "let"
+    Whitespace@139..140 " "
+    Name@140..149
+      Ident@140..149 "workspace"
+    Colon@149..150 ":"
+    Whitespace@150..151 " "
+    PathType@151..160
+      Path@151..160
+        Ident@151..160 "Workspace"
+    Semi@160..161 ";"
+  Whitespace@161..163 "\n\n"
+  ExternClass@163..578
+    ExternKw@163..169 "extern"
+    Whitespace@169..170 " "
+    ClassKw@170..175 "class"
+    Whitespace@175..176 " "
+    Name@176..184
+      Ident@176..184 "Instance"
+    Whitespace@184..185 " "
+    LBrace@185..186 "{"
+    Whitespace@186..191 "\n    "
+    ExternLet@191..237
+      Attr@191..215
+        At@191..192 "@"
+        Ident@192..205 "thread_safety"
+        AttrArgList@205..215
+          LParen@205..206 "("
+          Path@206..214
+            Ident@206..214 "ReadSafe"
+          RParen@214..215 ")"
+      Whitespace@215..216 " "
+      LetKw@216..219 "let"
+      Whitespace@219..220 " "
+      MutKw@220..223 "mut"
+      Whitespace@223..224 " "
+      Name@224..228
+        Ident@224..228 "Name"
+      Colon@228..229 ":"
+      Whitespace@229..230 " "
+      PathType@230..236
+        Path@230..236
+          Ident@230..236 "String"
+      Semi@236..237 ";"
+    Whitespace@237..242 "\n    "
+    ExternLet@242..293
+      Attr@242..266
+        At@242..243 "@"
+        Ident@243..256 "thread_safety"
+        AttrArgList@256..266
+          LParen@256..257 "("
+          Path@257..265
+            Ident@257..265 "ReadSafe"
+          RParen@265..266 ")"
+      Whitespace@266..267 " "
+      LetKw@267..270 "let"
+      Whitespace@270..271 " "
+      MutKw@271..274 "mut"
+      Whitespace@274..275 " "
+      Name@275..281
+        Ident@275..281 "Parent"
+      Colon@281..282 ":"
+      Whitespace@282..283 " "
+      NullableType@283..292
+        PathType@283..291
+          Path@283..291
+            Ident@283..291 "Instance"
+        Question@291..292 "?"
+      Semi@292..293 ";"
+    Whitespace@293..298 "\n    "
+    ExternFn@298..389
+      Attr@298..318
+        At@298..299 "@"
+        Ident@299..312 "thread_safety"
+        AttrArgList@312..318
+          LParen@312..313 "("
+          Path@313..317
+            Ident@313..317 "Safe"
+          RParen@317..318 ")"
+      Whitespace@318..319 " "
+      FnKw@319..321 "fn"
+      Whitespace@321..322 " "
+      Name@322..336
+        Ident@322..336 "FindFirstChild"
+      ParamList@336..375
+        LParen@336..337 "("
+        Param@337..349
+          Name@337..341
+            Ident@337..341 "name"
+          Colon@341..342 ":"
+          Whitespace@342..343 " "
+          PathType@343..349
+            Path@343..349
+              Ident@343..349 "String"
+        Comma@349..350 ","
+        Whitespace@350..351 " "
+        Param@351..374
+          Name@351..360
+            Ident@351..360 "recursive"
+          Colon@360..361 ":"
+          Whitespace@361..362 " "
+          PathType@362..366
+            Path@362..366
+              Ident@362..366 "Bool"
+          Whitespace@366..367 " "
+          DefaultValue@367..374
+            Eq@367..368 "="
+            Whitespace@368..369 " "
+            Literal@369..374
+              FalseKw@369..374 "false"
+        RParen@374..375 ")"
+      Whitespace@375..376 " "
+      RetType@376..388
+        Arrow@376..378 "->"
+        Whitespace@378..379 " "
+        NullableType@379..388
+          PathType@379..387
+            Path@379..387
+              Ident@379..387 "Instance"
+          Question@387..388 "?"
+      Semi@388..389 ";"
+    Whitespace@389..394 "\n    "
+    ExternFn@394..457
+      Attr@394..401
+        At@394..395 "@"
+        Ident@395..401 "hidden"
+      Whitespace@401..402 " "
+      Attr@402..422
+        At@402..403 "@"
+        Ident@403..416 "thread_safety"
+        AttrArgList@416..422
+          LParen@416..417 "("
+          Path@417..421
+            Ident@417..421 "Safe"
+          RParen@421..422 ")"
+      Whitespace@422..423 " "
+      FnKw@423..425 "fn"
+      Whitespace@425..426 " "
+      Name@426..429
+        Ident@426..429 "IsA"
+      ParamList@429..448
+        LParen@429..430 "("
+        Param@430..447
+          Name@430..439
+            Ident@430..439 "className"
+          Colon@439..440 ":"
+          Whitespace@440..441 " "
+          PathType@441..447
+            Path@441..447
+              Ident@441..447 "String"
+        RParen@447..448 ")"
+      Whitespace@448..449 " "
+      RetType@449..456
+        Arrow@449..451 "->"
+        Whitespace@451..452 " "
+        PathType@452..456
+          Path@452..456
+            Ident@452..456 "Bool"
+      Semi@456..457 ";"
+    Whitespace@457..462 "\n    "
+    ExternFn@462..535
+      Attr@462..469
+        At@462..463 "@"
+        YieldsKw@463..469 "yields"
+      Whitespace@469..470 " "
+      Attr@470..492
+        At@470..471 "@"
+        Ident@471..484 "thread_safety"
+        AttrArgList@484..492
+          LParen@484..485 "("
+          Path@485..491
+            Ident@485..491 "Unsafe"
+          RParen@491..492 ")"
+      Whitespace@492..493 " "
+      FnKw@493..495 "fn"
+      Whitespace@495..496 " "
+      Name@496..508
+        Ident@496..508 "WaitForChild"
+      ParamList@508..522
+        LParen@508..509 "("
+        Param@509..521
+          Name@509..513
+            Ident@509..513 "name"
+          Colon@513..514 ":"
+          Whitespace@514..515 " "
+          PathType@515..521
+            Path@515..521
+              Ident@515..521 "String"
+        RParen@521..522 ")"
+      Whitespace@522..523 " "
+      RetType@523..534
+        Arrow@523..525 "->"
+        Whitespace@525..526 " "
+        PathType@526..534
+          Path@526..534
+            Ident@526..534 "Instance"
+      Semi@534..535 ";"
+    Whitespace@535..540 "\n    "
+    ExternFn@540..576
+      FnKw@540..542 "fn"
+      Whitespace@542..543 " "
+      Name@543..552
+        Ident@543..552 "findChild"
+      TypeParamList@552..555
+        Lt@552..553 "<"
+        TypeParam@553..554
+          Name@553..554
+            Ident@553..554 "T"
+        Gt@554..555 ">"
+      ParamList@555..569
+        LParen@555..556 "("
+        Param@556..568
+          Name@556..560
+            Ident@556..560 "name"
+          Colon@560..561 ":"
+          Whitespace@561..562 " "
+          PathType@562..568
+            Path@562..568
+              Ident@562..568 "String"
+        RParen@568..569 ")"
+      Whitespace@569..570 " "
+      RetType@570..575
+        Arrow@570..572 "->"
+        Whitespace@572..573 " "
+        NullableType@573..575
+          PathType@573..574
+            Path@573..574
+              Ident@573..574 "T"
+          Question@574..575 "?"
+      Semi@575..576 ";"
+    Whitespace@576..577 "\n"
+    RBrace@577..578 "}"
+  Whitespace@578..580 "\n\n"
+  ExternClass@580..628
+    Attr@580..590
+      At@580..581 "@"
+      Ident@581..590 "creatable"
+    Whitespace@590..591 " "
+    ExternKw@591..597 "extern"
+    Whitespace@597..598 " "
+    ClassKw@598..603 "class"
+    Whitespace@603..604 " "
+    Name@604..608
+      Ident@604..608 "Part"
+    Whitespace@608..609 " "
+    Colon@609..610 ":"
+    Whitespace@610..611 " "
+    PathType@611..625
+      Path@611..625
+        Ident@611..625 "FormFactorPart"
+    Whitespace@625..626 " "
+    LBrace@626..627 "{"
+    RBrace@627..628 "}"
+  Whitespace@628..629 "\n"
+  ExternClass@629..689
+    Attr@629..637
+      At@629..630 "@"
+      Ident@630..637 "service"
+    Whitespace@637..638 " "
+    Attr@638..654
+      At@638..639 "@"
+      Ident@639..646 "context"
+      AttrArgList@646..654
+        LParen@646..647 "("
+        Path@647..653
+          Ident@647..653 "server"
+        RParen@653..654 ")"
+    Whitespace@654..655 " "
+    ExternKw@655..661 "extern"
+    Whitespace@661..662 " "
+    ClassKw@662..667 "class"
+    Whitespace@667..668 " "
+    Name@668..675
+      Ident@668..675 "Players"
+    Whitespace@675..676 " "
+    Colon@676..677 ":"
+    Whitespace@677..678 " "
+    PathType@678..686
+      Path@678..686
+        Ident@678..686 "Instance"
+    Whitespace@686..687 " "
+    LBrace@687..688 "{"
+    RBrace@688..689 "}"
+  Whitespace@689..691 "\n\n"
+  ExternClass@691..759
+    ExternKw@691..697 "extern"
+    Whitespace@697..698 " "
+    ClassKw@698..703 "class"
+    Whitespace@703..704 " "
+    Name@704..709
+      Ident@704..709 "Array"
+    TypeParamList@709..712
+      Lt@709..710 "<"
+      TypeParam@710..711
+        Name@710..711
+          Ident@710..711 "T"
+      Gt@711..712 ">"
+    Whitespace@712..713 " "
+    LBrace@713..714 "{"
+    Whitespace@714..719 "\n    "
+    ExternFn@719..735
+      FnKw@719..721 "fn"
+      Whitespace@721..722 " "
+      Name@722..725
+        Ident@722..725 "len"
+      ParamList@725..727
+        LParen@725..726 "("
+        RParen@726..727 ")"
+      Whitespace@727..728 " "
+      RetType@728..734
+        Arrow@728..730 "->"
+        Whitespace@730..731 " "
+        PathType@731..734
+          Path@731..734
+            Ident@731..734 "Int"
+      Semi@734..735 ";"
+    Whitespace@735..740 "\n    "
+    ExternFn@740..757
+      FnKw@740..742 "fn"
+      Whitespace@742..743 " "
+      Name@743..748
+        Ident@743..748 "first"
+      ParamList@748..750
+        LParen@748..749 "("
+        RParen@749..750 ")"
+      Whitespace@750..751 " "
+      RetType@751..756
+        Arrow@751..753 "->"
+        Whitespace@753..754 " "
+        NullableType@754..756
+          PathType@754..755
+            Path@754..755
+              Ident@754..755 "T"
+          Question@755..756 "?"
+      Semi@756..757 ";"
+    Whitespace@757..758 "\n"
+    RBrace@758..759 "}"
+  Whitespace@759..760 "\n"
+  ExternClass@760..822
+    ExternKw@760..766 "extern"
+    Whitespace@766..767 " "
+    ClassKw@767..772 "class"
+    Whitespace@772..773 " "
+    Name@773..781
+      Ident@773..781 "MutArray"
+    TypeParamList@781..784
+      Lt@781..782 "<"
+      TypeParam@782..783
+        Name@782..783
+          Ident@782..783 "T"
+      Gt@783..784 ">"
+    Whitespace@784..785 " "
+    Colon@785..786 ":"
+    Whitespace@786..787 " "
+    PathType@787..795
+      Path@787..792
+        Ident@787..792 "Array"
+      GenericArgList@792..795
+        Lt@792..793 "<"
+        PathType@793..794
+          Path@793..794
+            Ident@793..794 "T"
+        Gt@794..795 ">"
+    Whitespace@795..796 " "
+    LBrace@796..797 "{"
+    Whitespace@797..802 "\n    "
+    ExternFn@802..820
+      FnKw@802..804 "fn"
+      Whitespace@804..805 " "
+      Name@805..809
+        Ident@805..809 "push"
+      ParamList@809..819
+        LParen@809..810 "("
+        Param@810..818
+          Name@810..815
+            Ident@810..815 "value"
+          Colon@815..816 ":"
+          Whitespace@816..817 " "
+          PathType@817..818
+            Path@817..818
+              Ident@817..818 "T"
+        RParen@818..819 ")"
+      Semi@819..820 ";"
+    Whitespace@820..821 "\n"
+    RBrace@821..822 "}"
+  Whitespace@822..824 "\n\n"
+  ExternClass@824..1250
+    ExternKw@824..830 "extern"
+    Whitespace@830..831 " "
+    ClassKw@831..836 "class"
+    Whitespace@836..837 " "
+    Name@837..844
+      Ident@837..844 "Vector3"
+    Whitespace@844..845 " "
+    LBrace@845..846 "{"
+    Whitespace@846..851 "\n    "
+    ExternLet@851..876
+      StaticKw@851..857 "static"
+      Whitespace@857..858 " "
+      LetKw@858..861 "let"
+      Whitespace@861..862 " "
+      Name@862..866
+        Ident@862..866 "zero"
+      Colon@866..867 ":"
+      Whitespace@867..868 " "
+      PathType@868..875
+        Path@868..875
+          Ident@868..875 "Vector3"
+      Semi@875..876 ";"
+    Whitespace@876..881 "\n    "
+    ExternFn@881..928
+      StaticKw@881..887 "static"
+      Whitespace@887..888 " "
+      FnKw@888..890 "fn"
+      Whitespace@890..891 " "
+      Name@891..899
+        Ident@891..899 "fromAxis"
+      ParamList@899..916
+        LParen@899..900 "("
+        Param@900..915
+          Name@900..904
+            Ident@900..904 "axis"
+          Colon@904..905 ":"
+          Whitespace@905..906 " "
+          PathType@906..915
+            Path@906..915
+              Ident@906..910 "Enum"
+              Dot@910..911 "."
+              Ident@911..915 "Axis"
+        RParen@915..916 ")"
+      Whitespace@916..917 " "
+      RetType@917..927
+        Arrow@917..919 "->"
+        Whitespace@919..920 " "
+        PathType@920..927
+          Path@920..927
+            Ident@920..927 "Vector3"
+      Semi@927..928 ";"
+    Whitespace@928..933 "\n    "
+    ExternConstructor@933..993
+      ConstructorKw@933..944 "constructor"
+      ParamList@944..992
+        LParen@944..945 "("
+        Param@945..958
+          Name@945..946
+            Ident@945..946 "x"
+          Colon@946..947 ":"
+          Whitespace@947..948 " "
+          PathType@948..954
+            Path@948..954
+              Ident@948..954 "Number"
+          Whitespace@954..955 " "
+          DefaultValue@955..958
+            Eq@955..956 "="
+            Whitespace@956..957 " "
+            Literal@957..958
+              Int@957..958 "0"
+        Comma@958..959 ","
+        Whitespace@959..960 " "
+        Param@960..973
+          Name@960..961
+            Ident@960..961 "y"
+          Colon@961..962 ":"
+          Whitespace@962..963 " "
+          PathType@963..969
+            Path@963..969
+              Ident@963..969 "Number"
+          Whitespace@969..970 " "
+          DefaultValue@970..973
+            Eq@970..971 "="
+            Whitespace@971..972 " "
+            Literal@972..973
+              Int@972..973 "0"
+        Comma@973..974 ","
+        Whitespace@974..975 " "
+        Param@975..991
+          Name@975..976
+            Ident@975..976 "z"
+          Colon@976..977 ":"
+          Whitespace@977..978 " "
+          PathType@978..984
+            Path@978..984
+              Ident@978..984 "Number"
+          Whitespace@984..985 " "
+          DefaultValue@985..991
+            Eq@985..986 "="
+            Whitespace@986..987 " "
+            Minus@987..988 "-"
+            Literal@988..991
+              Number@988..991 "1.5"
+        RParen@991..992 ")"
+      Semi@992..993 ";"
+    Whitespace@993..998 "\n    "
+    ExternLet@998..1012
+      LetKw@998..1001 "let"
+      Whitespace@1001..1002 " "
+      Name@1002..1003
+        Ident@1002..1003 "X"
+      Colon@1003..1004 ":"
+      Whitespace@1004..1005 " "
+      PathType@1005..1011
+        Path@1005..1011
+          Ident@1005..1011 "Number"
+      Semi@1011..1012 ";"
+    Whitespace@1012..1017 "\n    "
+    ExternOperator@1017..1055
+      OperatorKw@1017..1025 "operator"
+      Whitespace@1025..1026 " "
+      Plus@1026..1027 "+"
+      ParamList@1027..1043
+        LParen@1027..1028 "("
+        Param@1028..1042
+          Name@1028..1033
+            Ident@1028..1033 "other"
+          Colon@1033..1034 ":"
+          Whitespace@1034..1035 " "
+          PathType@1035..1042
+            Path@1035..1042
+              Ident@1035..1042 "Vector3"
+        RParen@1042..1043 ")"
+      Whitespace@1043..1044 " "
+      RetType@1044..1054
+        Arrow@1044..1046 "->"
+        Whitespace@1046..1047 " "
+        PathType@1047..1054
+          Path@1047..1054
+            Ident@1047..1054 "Vector3"
+      Semi@1054..1055 ";"
+    Whitespace@1055..1060 "\n    "
+    ExternOperator@1060..1097
+      OperatorKw@1060..1068 "operator"
+      Whitespace@1068..1069 " "
+      Star@1069..1070 "*"
+      ParamList@1070..1085
+        LParen@1070..1071 "("
+        Param@1071..1084
+          Name@1071..1076
+            Ident@1071..1076 "scale"
+          Colon@1076..1077 ":"
+          Whitespace@1077..1078 " "
+          PathType@1078..1084
+            Path@1078..1084
+              Ident@1078..1084 "Number"
+        RParen@1084..1085 ")"
+      Whitespace@1085..1086 " "
+      RetType@1086..1096
+        Arrow@1086..1088 "->"
+        Whitespace@1088..1089 " "
+        PathType@1089..1096
+          Path@1089..1096
+            Ident@1089..1096 "Vector3"
+      Semi@1096..1097 ";"
+    Whitespace@1097..1102 "\n    "
+    ExternOperator@1102..1126
+      OperatorKw@1102..1110 "operator"
+      Whitespace@1110..1111 " "
+      Minus@1111..1112 "-"
+      ParamList@1112..1114
+        LParen@1112..1113 "("
+        RParen@1113..1114 ")"
+      Whitespace@1114..1115 " "
+      RetType@1115..1125
+        Arrow@1115..1117 "->"
+        Whitespace@1117..1118 " "
+        PathType@1118..1125
+          Path@1118..1125
+            Ident@1118..1125 "Vector3"
+      Semi@1125..1126 ";"
+    Whitespace@1126..1131 "\n    "
+    ExternOperator@1131..1167
+      OperatorKw@1131..1139 "operator"
+      Whitespace@1139..1140 " "
+      EqEq@1140..1142 "=="
+      ParamList@1142..1158
+        LParen@1142..1143 "("
+        Param@1143..1157
+          Name@1143..1148
+            Ident@1143..1148 "other"
+          Colon@1148..1149 ":"
+          Whitespace@1149..1150 " "
+          PathType@1150..1157
+            Path@1150..1157
+              Ident@1150..1157 "Vector3"
+        RParen@1157..1158 ")"
+      Whitespace@1158..1159 " "
+      RetType@1159..1166
+        Arrow@1159..1161 "->"
+        Whitespace@1161..1162 " "
+        PathType@1162..1166
+          Path@1162..1166
+            Ident@1162..1166 "Bool"
+      Semi@1166..1167 ";"
+    Whitespace@1167..1172 "\n    "
+    ExternOperator@1172..1207
+      OperatorKw@1172..1180 "operator"
+      Whitespace@1180..1181 " "
+      Lt@1181..1182 "<"
+      ParamList@1182..1198
+        LParen@1182..1183 "("
+        Param@1183..1197
+          Name@1183..1188
+            Ident@1183..1188 "other"
+          Colon@1188..1189 ":"
+          Whitespace@1189..1190 " "
+          PathType@1190..1197
+            Path@1190..1197
+              Ident@1190..1197 "Vector3"
+        RParen@1197..1198 ")"
+      Whitespace@1198..1199 " "
+      RetType@1199..1206
+        Arrow@1199..1201 "->"
+        Whitespace@1201..1202 " "
+        PathType@1202..1206
+          Path@1202..1206
+            Ident@1202..1206 "Bool"
+      Semi@1206..1207 ";"
+    Whitespace@1207..1212 "\n    "
+    ExternOperator@1212..1248
+      OperatorKw@1212..1220 "operator"
+      Whitespace@1220..1221 " "
+      LtEq@1221..1223 "<="
+      ParamList@1223..1239
+        LParen@1223..1224 "("
+        Param@1224..1238
+          Name@1224..1229
+            Ident@1224..1229 "other"
+          Colon@1229..1230 ":"
+          Whitespace@1230..1231 " "
+          PathType@1231..1238
+            Path@1231..1238
+              Ident@1231..1238 "Vector3"
+        RParen@1238..1239 ")"
+      Whitespace@1239..1240 " "
+      RetType@1240..1247
+        Arrow@1240..1242 "->"
+        Whitespace@1242..1243 " "
+        PathType@1243..1247
+          Path@1243..1247
+            Ident@1243..1247 "Bool"
+      Semi@1247..1248 ";"
+    Whitespace@1248..1249 "\n"
+    RBrace@1249..1250 "}"
+  Whitespace@1250..1252 "\n\n"
+  ExternNamespace@1252..1369
+    ExternKw@1252..1258 "extern"
+    Whitespace@1258..1259 " "
+    NamespaceKw@1259..1268 "namespace"
+    Whitespace@1268..1269 " "
+    Name@1269..1273
+      Ident@1269..1273 "math"
+    Whitespace@1273..1274 " "
+    LBrace@1274..1275 "{"
+    Whitespace@1275..1280 "\n    "
+    ExternLet@1280..1295
+      LetKw@1280..1283 "let"
+      Whitespace@1283..1284 " "
+      Name@1284..1286
+        Ident@1284..1286 "pi"
+      Colon@1286..1287 ":"
+      Whitespace@1287..1288 " "
+      PathType@1288..1294
+        Path@1288..1294
+          Ident@1288..1294 "Number"
+      Semi@1294..1295 ";"
+    Whitespace@1295..1300 "\n    "
+    ExternFn@1300..1327
+      FnKw@1300..1302 "fn"
+      Whitespace@1302..1303 " "
+      Name@1303..1308
+        Ident@1303..1308 "floor"
+      ParamList@1308..1319
+        LParen@1308..1309 "("
+        Param@1309..1318
+          Name@1309..1310
+            Ident@1309..1310 "x"
+          Colon@1310..1311 ":"
+          Whitespace@1311..1312 " "
+          PathType@1312..1318
+            Path@1312..1318
+              Ident@1312..1318 "Number"
+        RParen@1318..1319 ")"
+      Whitespace@1319..1320 " "
+      RetType@1320..1326
+        Arrow@1320..1322 "->"
+        Whitespace@1322..1323 " "
+        PathType@1323..1326
+          Path@1323..1326
+            Ident@1323..1326 "Int"
+      Semi@1326..1327 ";"
+    Whitespace@1327..1332 "\n    "
+    ExternFn@1332..1367
+      FnKw@1332..1334 "fn"
+      Whitespace@1334..1335 " "
+      Name@1335..1338
+        Ident@1335..1338 "max"
+      ParamList@1338..1356
+        LParen@1338..1339 "("
+        Param@1339..1355
+          DotDot@1339..1341 ".."
+          Name@1341..1347
+            Ident@1341..1347 "values"
+          Colon@1347..1348 ":"
+          Whitespace@1348..1349 " "
+          PathType@1349..1355
+            Path@1349..1355
+              Ident@1349..1355 "Number"
+        RParen@1355..1356 ")"
+      Whitespace@1356..1357 " "
+      RetType@1357..1366
+        Arrow@1357..1359 "->"
+        Whitespace@1359..1360 " "
+        PathType@1360..1366
+          Path@1360..1366
+            Ident@1360..1366 "Number"
+      Semi@1366..1367 ";"
+    Whitespace@1367..1368 "\n"
+    RBrace@1368..1369 "}"
+  Whitespace@1369..1371 "\n\n"
+  ExternNamespace@1371..1448
+    ExternKw@1371..1377 "extern"
+    Whitespace@1377..1378 " "
+    NamespaceKw@1378..1387 "namespace"
+    Whitespace@1387..1388 " "
+    Name@1388..1392
+      Ident@1388..1392 "task"
+    Whitespace@1392..1393 " "
+    LBrace@1393..1394 "{"
+    Whitespace@1394..1399 "\n    "
+    ExternFn@1399..1446
+      Attr@1399..1406
+        At@1399..1400 "@"
+        YieldsKw@1400..1406 "yields"
+      Whitespace@1406..1407 " "
+      FnKw@1407..1409 "fn"
+      Whitespace@1409..1410 " "
+      Name@1410..1414
+        Ident@1410..1414 "wait"
+      ParamList@1414..1435
+        LParen@1414..1415 "("
+        Param@1415..1434
+          Name@1415..1422
+            Ident@1415..1422 "seconds"
+          Colon@1422..1423 ":"
+          Whitespace@1423..1424 " "
+          PathType@1424..1430
+            Path@1424..1430
+              Ident@1424..1430 "Number"
+          Whitespace@1430..1431 " "
+          DefaultValue@1431..1434
+            Eq@1431..1432 "="
+            Whitespace@1432..1433 " "
+            Literal@1433..1434
+              Int@1433..1434 "0"
+        RParen@1434..1435 ")"
+      Whitespace@1435..1436 " "
+      RetType@1436..1445
+        Arrow@1436..1438 "->"
+        Whitespace@1438..1439 " "
+        PathType@1439..1445
+          Path@1439..1445
+            Ident@1439..1445 "Number"
+      Semi@1445..1446 ";"
+    Whitespace@1446..1447 "\n"
+    RBrace@1447..1448 "}"
+  Whitespace@1448..1450 "\n\n"
+  ExternNamespace@1450..1629
+    Attr@1450..1482
+      At@1450..1451 "@"
+      Ident@1451..1461 "deprecated"
+      AttrArgList@1461..1482
+        LParen@1461..1462 "("
+        StringLit@1462..1481
+          StrStart@1462..1463 "\""
+          StrText@1463..1480 "use Enum.Material"
+          StrEnd@1480..1481 "\""
+        RParen@1481..1482 ")"
+    Whitespace@1482..1483 "\n"
+    ExternKw@1483..1489 "extern"
+    Whitespace@1489..1490 " "
+    NamespaceKw@1490..1499 "namespace"
+    Whitespace@1499..1500 " "
+    Name@1500..1504
+      Ident@1500..1504 "Enum"
+    Whitespace@1504..1505 " "
+    LBrace@1505..1506 "{"
+    Whitespace@1506..1511 "\n    "
+    ExternClass@1511..1574
+      ClassKw@1511..1516 "class"
+      Whitespace@1516..1517 " "
+      Name@1517..1525
+        Ident@1517..1525 "Material"
+      Whitespace@1525..1526 " "
+      LBrace@1526..1527 "{"
+      Whitespace@1527..1536 "\n        "
+      ExternLet@1536..1568
+        StaticKw@1536..1542 "static"
+        Whitespace@1542..1543 " "
+        LetKw@1543..1546 "let"
+        Whitespace@1546..1547 " "
+        Name@1547..1557
+          Ident@1547..1557 "WoodPlanks"
+        Colon@1557..1558 ":"
+        Whitespace@1558..1559 " "
+        PathType@1559..1567
+          Path@1559..1567
+            Ident@1559..1567 "Material"
+        Semi@1567..1568 ";"
+      Whitespace@1568..1573 "\n    "
+      RBrace@1573..1574 "}"
+    Whitespace@1574..1579 "\n    "
+    ExternNamespace@1579..1627
+      NamespaceKw@1579..1588 "namespace"
+      Whitespace@1588..1589 " "
+      Name@1589..1595
+        Ident@1589..1595 "Nested"
+      Whitespace@1595..1596 " "
+      LBrace@1596..1597 "{"
+      Whitespace@1597..1606 "\n        "
+      ExternLet@1606..1621
+        LetKw@1606..1609 "let"
+        Whitespace@1609..1610 " "
+        Name@1610..1615
+          Ident@1610..1615 "depth"
+        Colon@1615..1616 ":"
+        Whitespace@1616..1617 " "
+        PathType@1617..1620
+          Path@1617..1620
+            Ident@1617..1620 "Int"
+        Semi@1620..1621 ";"
+      Whitespace@1621..1626 "\n    "
+      RBrace@1626..1627 "}"
+    Whitespace@1627..1628 "\n"
+    RBrace@1628..1629 "}"
+  Whitespace@1629..1630 "\n"

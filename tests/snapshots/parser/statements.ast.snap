@@ -1,0 +1,564 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/statements.mc
+---
+SourceFile@0..667
+  FnDecl@0..569
+    FnKw@0..2 "fn"
+    Whitespace@2..3 " "
+    Name@3..13
+      Ident@3..13 "statements"
+    ParamList@13..61
+      LParen@13..14 "("
+      Param@14..31
+        Name@14..16
+          Ident@14..16 "xs"
+        Colon@16..17 ":"
+        Whitespace@17..18 " "
+        PathType@18..31
+          Path@18..26
+            Ident@18..26 "MutArray"
+          GenericArgList@26..31
+            Lt@26..27 "<"
+            PathType@27..30
+              Path@27..30
+                Ident@27..30 "Int"
+            Gt@30..31 ">"
+      Comma@31..32 ","
+      Whitespace@32..33 " "
+      Param@33..60
+        Name@33..39
+          Ident@33..39 "counts"
+        Colon@39..40 ":"
+        Whitespace@40..41 " "
+        PathType@41..60
+          Path@41..47
+            Ident@41..47 "MutMap"
+          GenericArgList@47..60
+            Lt@47..48 "<"
+            PathType@48..54
+              Path@48..54
+                Ident@48..54 "String"
+            Comma@54..55 ","
+            Whitespace@55..56 " "
+            PathType@56..59
+              Path@56..59
+                Ident@56..59 "Int"
+            Gt@59..60 ">"
+      RParen@60..61 ")"
+    Whitespace@61..62 " "
+    Block@62..569
+      LBrace@62..63 "{"
+      Whitespace@63..68 "\n    "
+      LetStmt@68..78
+        LetKw@68..71 "let"
+        Whitespace@71..72 " "
+        Name@72..73
+          Ident@72..73 "x"
+        Whitespace@73..74 " "
+        Eq@74..75 "="
+        Whitespace@75..76 " "
+        Literal@76..77
+          Int@76..77 "1"
+        Semi@77..78 ";"
+      Whitespace@78..83 "\n    "
+      LetStmt@83..102
+        LetKw@83..86 "let"
+        Whitespace@86..87 " "
+        MutKw@87..90 "mut"
+        Whitespace@90..91 " "
+        Name@91..92
+          Ident@91..92 "y"
+        Colon@92..93 ":"
+        Whitespace@93..94 " "
+        PathType@94..97
+          Path@94..97
+            Ident@94..97 "Int"
+        Whitespace@97..98 " "
+        Eq@98..99 "="
+        Whitespace@99..100 " "
+        Literal@100..101
+          Int@100..101 "2"
+        Semi@101..102 ";"
+      Whitespace@102..107 "\n    "
+      AssignStmt@107..113
+        NameRef@107..108
+          Ident@107..108 "y"
+        Whitespace@108..109 " "
+        Eq@109..110 "="
+        Whitespace@110..111 " "
+        Literal@111..112
+          Int@111..112 "3"
+        Semi@112..113 ";"
+      Whitespace@113..118 "\n    "
+      AssignStmt@118..125
+        NameRef@118..119
+          Ident@118..119 "y"
+        Whitespace@119..120 " "
+        PlusEq@120..122 "+="
+        Whitespace@122..123 " "
+        Literal@123..124
+          Int@123..124 "1"
+        Semi@124..125 ";"
+      Whitespace@125..126 " "
+      AssignStmt@126..133
+        NameRef@126..127
+          Ident@126..127 "y"
+        Whitespace@127..128 " "
+        MinusEq@128..130 "-="
+        Whitespace@130..131 " "
+        Literal@131..132
+          Int@131..132 "1"
+        Semi@132..133 ";"
+      Whitespace@133..134 " "
+      AssignStmt@134..141
+        NameRef@134..135
+          Ident@134..135 "y"
+        Whitespace@135..136 " "
+        StarEq@136..138 "*="
+        Whitespace@138..139 " "
+        Literal@139..140
+          Int@139..140 "2"
+        Semi@140..141 ";"
+      Whitespace@141..142 " "
+      AssignStmt@142..149
+        NameRef@142..143
+          Ident@142..143 "y"
+        Whitespace@143..144 " "
+        SlashEq@144..146 "/="
+        Whitespace@146..147 " "
+        Literal@147..148
+          Int@147..148 "2"
+        Semi@148..149 ";"
+      Whitespace@149..150 " "
+      AssignStmt@150..157
+        NameRef@150..151
+          Ident@150..151 "y"
+        Whitespace@151..152 " "
+        PercentEq@152..154 "%="
+        Whitespace@154..155 " "
+        Literal@155..156
+          Int@155..156 "2"
+        Semi@156..157 ";"
+      Whitespace@157..162 "\n    "
+      AssignStmt@162..172
+        IndexExpr@162..167
+          NameRef@162..164
+            Ident@162..164 "xs"
+          LBracket@164..165 "["
+          Literal@165..166
+            Int@165..166 "0"
+          RBracket@166..167 "]"
+        Whitespace@167..168 " "
+        Eq@168..169 "="
+        Whitespace@169..170 " "
+        NameRef@170..171
+          Ident@170..171 "y"
+        Semi@171..172 ";"
+      Whitespace@172..177 "\n    "
+      AssignStmt@177..192
+        FieldExpr@177..187
+          SelfExpr@177..181
+            SelfKw@177..181 "self"
+          Dot@181..182 "."
+          NameRef@182..187
+            Ident@182..187 "field"
+        Whitespace@187..188 " "
+        Eq@188..189 "="
+        Whitespace@189..190 " "
+        NameRef@190..191
+          Ident@190..191 "y"
+        Semi@191..192 ";"
+      Whitespace@192..197 "\n    "
+      Semi@197..198 ";"
+      Whitespace@198..203 "\n    "
+      WhileStmt@203..226
+        WhileKw@203..208 "while"
+        Whitespace@208..209 " "
+        BinExpr@209..214
+          NameRef@209..210
+            Ident@209..210 "y"
+          Whitespace@210..211 " "
+          Gt@211..212 ">"
+          Whitespace@212..213 " "
+          Literal@213..214
+            Int@213..214 "0"
+        Whitespace@214..215 " "
+        Block@215..226
+          LBrace@215..216 "{"
+          Whitespace@216..217 " "
+          AssignStmt@217..224
+            NameRef@217..218
+              Ident@217..218 "y"
+            Whitespace@218..219 " "
+            MinusEq@219..221 "-="
+            Whitespace@221..222 " "
+            Literal@222..223
+              Int@222..223 "1"
+            Semi@223..224 ";"
+          Whitespace@224..225 " "
+          RBrace@225..226 "}"
+      Whitespace@226..231 "\n    "
+      ForStmt@231..259
+        ForKw@231..234 "for"
+        Whitespace@234..235 " "
+        Name@235..236
+          Ident@235..236 "i"
+        Whitespace@236..237 " "
+        InKw@237..239 "in"
+        Whitespace@239..240 " "
+        RangeExpr@240..245
+          Literal@240..241
+            Int@240..241 "0"
+          DotDot@241..243 ".."
+          Literal@243..245
+            Int@243..245 "10"
+        Whitespace@245..246 " "
+        Block@246..259
+          LBrace@246..247 "{"
+          Whitespace@247..248 " "
+          ExprStmt@248..257
+            ContinueExpr@248..256
+              ContinueKw@248..256 "continue"
+            Semi@256..257 ";"
+          Whitespace@257..258 " "
+          RBrace@258..259 "}"
+      Whitespace@259..264 "\n    "
+      ForStmt@264..290
+        ForKw@264..267 "for"
+        Whitespace@267..268 " "
+        Name@268..269
+          Ident@268..269 "i"
+        Whitespace@269..270 " "
+        InKw@270..272 "in"
+        Whitespace@272..273 " "
+        RangeExpr@273..279
+          Literal@273..274
+            Int@273..274 "0"
+          DotDotEq@274..277 "..="
+          Literal@277..279
+            Int@277..279 "10"
+        Whitespace@279..280 " "
+        Block@280..290
+          LBrace@280..281 "{"
+          Whitespace@281..282 " "
+          ExprStmt@282..288
+            BreakExpr@282..287
+              BreakKw@282..287 "break"
+            Semi@287..288 ";"
+          Whitespace@288..289 " "
+          RBrace@289..290 "}"
+      Whitespace@290..295 "\n    "
+      ForStmt@295..329
+        ForKw@295..298 "for"
+        Whitespace@298..299 " "
+        TuplePat@299..305
+          LParen@299..300 "("
+          Name@300..301
+            Ident@300..301 "k"
+          Comma@301..302 ","
+          Whitespace@302..303 " "
+          Name@303..304
+            Ident@303..304 "v"
+          RParen@304..305 ")"
+        Whitespace@305..306 " "
+        InKw@306..308 "in"
+        Whitespace@308..309 " "
+        NameRef@309..315
+          Ident@309..315 "counts"
+        Whitespace@315..316 " "
+        Block@316..329
+          LBrace@316..317 "{"
+          Whitespace@317..318 " "
+          ExprStmt@318..327
+            CallExpr@318..326
+              NameRef@318..323
+                Ident@318..323 "print"
+              ArgList@323..326
+                LParen@323..324 "("
+                NameRef@324..325
+                  Ident@324..325 "k"
+                RParen@325..326 ")"
+            Semi@326..327 ";"
+          Whitespace@327..328 " "
+          RBrace@328..329 "}"
+      Whitespace@329..334 "\n    "
+      ForStmt@334..365
+        ForKw@334..337 "for"
+        Whitespace@337..338 " "
+        TuplePat@338..344
+          LParen@338..339 "("
+          Name@339..340
+            Ident@339..340 "i"
+          Comma@340..341 ","
+          Whitespace@341..342 " "
+          Name@342..343
+            Ident@342..343 "x"
+          RParen@343..344 ")"
+        Whitespace@344..345 " "
+        InKw@345..347 "in"
+        Whitespace@347..348 " "
+        CallExpr@348..362
+          FieldExpr@348..360
+            NameRef@348..350
+              Ident@348..350 "xs"
+            Dot@350..351 "."
+            NameRef@351..360
+              Ident@351..360 "enumerate"
+          ArgList@360..362
+            LParen@360..361 "("
+            RParen@361..362 ")"
+        Whitespace@362..363 " "
+        Block@363..365
+          LBrace@363..364 "{"
+          RBrace@364..365 "}"
+      Whitespace@365..370 "\n    "
+      ExprStmt@370..397
+        IfExpr@370..397
+          IfKw@370..372 "if"
+          Whitespace@372..373 " "
+          BinExpr@373..379
+            NameRef@373..374
+              Ident@373..374 "x"
+            Whitespace@374..375 " "
+            EqEq@375..377 "=="
+            Whitespace@377..378 " "
+            Literal@378..379
+              Int@378..379 "1"
+          Whitespace@379..380 " "
+          Block@380..397
+            LBrace@380..381 "{"
+            Whitespace@381..382 " "
+            ExprStmt@382..395
+              CallExpr@382..394
+                NameRef@382..387
+                  Ident@382..387 "print"
+                ArgList@387..394
+                  LParen@387..388 "("
+                  StringLit@388..393
+                    StrStart@388..389 "\""
+                    StrText@389..392 "one"
+                    StrEnd@392..393 "\""
+                  RParen@393..394 ")"
+              Semi@394..395 ";"
+            Whitespace@395..396 " "
+            RBrace@396..397 "}"
+      Whitespace@397..402 "\n    "
+      ExprStmt@402..486
+        IfExpr@402..486
+          IfKw@402..404 "if"
+          Whitespace@404..405 " "
+          BinExpr@405..411
+            NameRef@405..406
+              Ident@405..406 "x"
+            Whitespace@406..407 " "
+            EqEq@407..409 "=="
+            Whitespace@409..410 " "
+            Literal@410..411
+              Int@410..411 "1"
+          Whitespace@411..412 " "
+          Block@412..429
+            LBrace@412..413 "{"
+            Whitespace@413..414 " "
+            ExprStmt@414..427
+              CallExpr@414..426
+                NameRef@414..419
+                  Ident@414..419 "print"
+                ArgList@419..426
+                  LParen@419..420 "("
+                  StringLit@420..425
+                    StrStart@420..421 "\""
+                    StrText@421..424 "one"
+                    StrEnd@424..425 "\""
+                  RParen@425..426 ")"
+              Semi@426..427 ";"
+            Whitespace@427..428 " "
+            RBrace@428..429 "}"
+          Whitespace@429..430 " "
+          ElseKw@430..434 "else"
+          Whitespace@434..435 " "
+          IfExpr@435..486
+            IfKw@435..437 "if"
+            Whitespace@437..438 " "
+            BinExpr@438..444
+              NameRef@438..439
+                Ident@438..439 "x"
+              Whitespace@439..440 " "
+              EqEq@440..442 "=="
+              Whitespace@442..443 " "
+              Literal@443..444
+                Int@443..444 "2"
+            Whitespace@444..445 " "
+            Block@445..462
+              LBrace@445..446 "{"
+              Whitespace@446..447 " "
+              ExprStmt@447..460
+                CallExpr@447..459
+                  NameRef@447..452
+                    Ident@447..452 "print"
+                  ArgList@452..459
+                    LParen@452..453 "("
+                    StringLit@453..458
+                      StrStart@453..454 "\""
+                      StrText@454..457 "two"
+                      StrEnd@457..458 "\""
+                    RParen@458..459 ")"
+                Semi@459..460 ";"
+              Whitespace@460..461 " "
+              RBrace@461..462 "}"
+            Whitespace@462..463 " "
+            ElseKw@463..467 "else"
+            Whitespace@467..468 " "
+            Block@468..486
+              LBrace@468..469 "{"
+              Whitespace@469..470 " "
+              ExprStmt@470..484
+                CallExpr@470..483
+                  NameRef@470..475
+                    Ident@470..475 "print"
+                  ArgList@475..483
+                    LParen@475..476 "("
+                    StringLit@476..482
+                      StrStart@476..477 "\""
+                      StrText@477..481 "many"
+                      StrEnd@481..482 "\""
+                    RParen@482..483 ")"
+                Semi@483..484 ";"
+              Whitespace@484..485 " "
+              RBrace@485..486 "}"
+      Whitespace@486..491 "\n    "
+      ExprStmt@491..531
+        WhenExpr@491..531
+          WhenKw@491..495 "when"
+          Whitespace@495..496 " "
+          NameRef@496..497
+            Ident@496..497 "x"
+          Whitespace@497..498 " "
+          LBrace@498..499 "{"
+          Whitespace@499..500 " "
+          WhenArm@500..518
+            WhenCond@500..501
+              Literal@500..501
+                Int@500..501 "1"
+            Whitespace@501..502 " "
+            FatArrow@502..504 "=>"
+            Whitespace@504..505 " "
+            CallExpr@505..517
+              NameRef@505..510
+                Ident@505..510 "print"
+              ArgList@510..517
+                LParen@510..511 "("
+                StringLit@511..516
+                  StrStart@511..512 "\""
+                  StrText@512..515 "one"
+                  StrEnd@515..516 "\""
+                RParen@516..517 ")"
+            Comma@517..518 ","
+          Whitespace@518..519 " "
+          WhenArm@519..529
+            WhenCond@519..523
+              ElseKw@519..523 "else"
+            Whitespace@523..524 " "
+            FatArrow@524..526 "=>"
+            Whitespace@526..527 " "
+            Block@527..529
+              LBrace@527..528 "{"
+              RBrace@528..529 "}"
+          Whitespace@529..530 " "
+          RBrace@530..531 "}"
+      Whitespace@531..536 "\n    "
+      ExprStmt@536..555
+        Block@536..555
+          LBrace@536..537 "{"
+          Whitespace@537..538 " "
+          LetStmt@538..553
+            LetKw@538..541 "let"
+            Whitespace@541..542 " "
+            Name@542..548
+              Ident@542..548 "scoped"
+            Whitespace@548..549 " "
+            Eq@549..550 "="
+            Whitespace@550..551 " "
+            Literal@551..552
+              Int@551..552 "1"
+            Semi@552..553 ";"
+          Whitespace@553..554 " "
+          RBrace@554..555 "}"
+      Whitespace@555..560 "\n    "
+      ExprStmt@560..567
+        ReturnExpr@560..566
+          ReturnKw@560..566 "return"
+        Semi@566..567 ";"
+      Whitespace@567..568 "\n"
+      RBrace@568..569 "}"
+  Whitespace@569..571 "\n\n"
+  FnDecl@571..666
+    FnKw@571..573 "fn"
+    Whitespace@573..574 " "
+    Name@574..579
+      Ident@574..579 "tails"
+    ParamList@579..581
+      LParen@579..580 "("
+      RParen@580..581 ")"
+    Whitespace@581..582 " "
+    RetType@582..588
+      Arrow@582..584 "->"
+      Whitespace@584..585 " "
+      PathType@585..588
+        Path@585..588
+          Ident@585..588 "Int"
+    Whitespace@588..589 " "
+    Block@589..666
+      LBrace@589..590 "{"
+      Whitespace@590..595 "\n    "
+      ExprStmt@595..616
+        IfExpr@595..616
+          IfKw@595..597 "if"
+          Whitespace@597..598 " "
+          Literal@598..602
+            TrueKw@598..602 "true"
+          Whitespace@602..603 " "
+          Block@603..616
+            LBrace@603..604 "{"
+            Whitespace@604..605 " "
+            ExprStmt@605..614
+              ReturnExpr@605..613
+                ReturnKw@605..611 "return"
+                Whitespace@611..612 " "
+                Literal@612..613
+                  Int@612..613 "1"
+              Semi@613..614 ";"
+            Whitespace@614..615 " "
+            RBrace@615..616 "}"
+      Whitespace@616..621 "\n    "
+      LetStmt@621..653
+        LetKw@621..624 "let"
+        Whitespace@624..625 " "
+        Name@625..631
+          Ident@625..631 "result"
+        Whitespace@631..632 " "
+        Eq@632..633 "="
+        Whitespace@633..634 " "
+        WhenExpr@634..652
+          WhenKw@634..638 "when"
+          Whitespace@638..639 " "
+          LBrace@639..640 "{"
+          Whitespace@640..641 " "
+          WhenArm@641..650
+            WhenCond@641..645
+              ElseKw@641..645 "else"
+            Whitespace@645..646 " "
+            FatArrow@646..648 "=>"
+            Whitespace@648..649 " "
+            Literal@649..650
+              Int@649..650 "2"
+          Whitespace@650..651 " "
+          RBrace@651..652 "}"
+        Semi@652..653 ";"
+      Whitespace@653..658 "\n    "
+      NameRef@658..664
+        Ident@658..664 "result"
+      Whitespace@664..665 "\n"
+      RBrace@665..666 "}"
+  Whitespace@666..667 "\n"

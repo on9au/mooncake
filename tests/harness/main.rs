@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 
 use case::{Case, CaseKind};
 use luau::{Outcome, Solver};
-use mooncake_span::{ColorChoice, SourceDb};
+use mooncake_span::{ColorChoice, Diagnostic, SourceDb};
+use mooncake_syntax::FileKind;
 
 /// Everything the compiler produced for one case.
 #[derive(Debug, Default)]
@@ -28,23 +29,37 @@ struct Outputs {
 
 /// Runs the compiler phases that exist so far over a case.
 ///
-/// Every case gets a `diagnostics` snapshot, empty when the case is clean, so a new error in a
-/// case that used to compile shows up as a diff.
+/// Cases under `lexer/` stop after lexing and snapshot their tokens; the rest are parsed and
+/// snapshot their tree. Every case gets a `diagnostics` snapshot, empty when the case is clean, so a
+/// new error in a case that used to compile shows up as a diff.
 fn compile(case: &Case) -> Outputs {
     let mut db = SourceDb::new();
     let file = db
         .add(case.name(), case.source.as_str())
         .unwrap_or_else(|err| panic!("{err}"));
-    let lexed = mooncake_syntax::lex(&db, file);
-    let diagnostics: String = lexed
-        .diagnostics
-        .iter()
-        .map(|d| d.render(&db, ColorChoice::Never))
-        .collect();
+    let render = |diagnostics: &[Diagnostic]| -> String {
+        diagnostics
+            .iter()
+            .map(|d| d.render(&db, ColorChoice::Never))
+            .collect()
+    };
+
+    if case.rel_path.starts_with("lexer") {
+        let lexed = mooncake_syntax::lex(&db, file);
+        return Outputs {
+            snapshots: vec![
+                ("tokens", mooncake_syntax::dump_tokens(&db, &lexed.tokens)),
+                ("diagnostics", render(&lexed.diagnostics)),
+            ],
+            luau: None,
+        };
+    }
+
+    let parse = mooncake_syntax::parse(&db, file, FileKind::from_file_name(&case.name()));
     Outputs {
         snapshots: vec![
-            ("tokens", mooncake_syntax::dump_tokens(&db, &lexed.tokens)),
-            ("diagnostics", diagnostics),
+            ("ast", mooncake_syntax::dump_tree(&parse.syntax())),
+            ("diagnostics", render(parse.diagnostics())),
         ],
         luau: None,
     }

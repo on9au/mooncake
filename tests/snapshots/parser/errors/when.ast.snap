@@ -1,0 +1,205 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/when.mc
+---
+SourceFile@0..328
+  FnDecl@0..327
+    FnKw@0..2 "fn"
+    Whitespace@2..3 " "
+    Name@3..4
+      Ident@3..4 "f"
+    ParamList@4..12
+      LParen@4..5 "("
+      Param@5..11
+        Name@5..6
+          Ident@5..6 "x"
+        Colon@6..7 ":"
+        Whitespace@7..8 " "
+        PathType@8..11
+          Path@8..11
+            Ident@8..11 "Int"
+      RParen@11..12 ")"
+    Whitespace@12..13 " "
+    RetType@13..19
+      Arrow@13..15 "->"
+      Whitespace@15..16 " "
+      PathType@16..19
+        Path@16..19
+          Ident@16..19 "Int"
+    Whitespace@19..20 " "
+    Block@20..327
+      LBrace@20..21 "{"
+      Whitespace@21..26 "\n    "
+      LetStmt@26..115
+        LetKw@26..29 "let"
+        Whitespace@29..30 " "
+        Name@30..31
+          Ident@30..31 "a"
+        Whitespace@31..32 " "
+        Eq@32..33 "="
+        Whitespace@33..34 " "
+        WhenExpr@34..114
+          WhenKw@34..38 "when"
+          Whitespace@38..39 " "
+          NameRef@39..40
+            Ident@39..40 "x"
+          Whitespace@40..41 " "
+          LBrace@41..42 "{"
+          Whitespace@42..51 "\n        "
+          WhenArm@51..75
+            WhenCond@51..52
+              Literal@51..52
+                Int@51..52 "1"
+            Whitespace@52..53 " "
+            FatArrow@53..55 "=>"
+            Whitespace@55..56 " "
+            Literal@56..58
+              Int@56..58 "10"
+            Whitespace@58..67 "\n        "
+            ErrorNode@67..74
+              Int@67..68 "2"
+              Whitespace@68..69 " "
+              FatArrow@69..71 "=>"
+              Whitespace@71..72 " "
+              Int@72..74 "20"
+            Comma@74..75 ","
+          Whitespace@75..84 "\n        "
+          WhenArm@84..89
+            WhenCond@84..85
+              Literal@84..85
+                Int@84..85 "3"
+            Whitespace@85..86 " "
+            ErrorNode@86..88
+              Int@86..88 "20"
+            Comma@88..89 ","
+          Whitespace@89..98 "\n        "
+          WhenArm@98..108
+            WhenCond@98..102
+              ElseKw@98..102 "else"
+            Whitespace@102..103 " "
+            FatArrow@103..105 "=>"
+            Whitespace@105..106 " "
+            Literal@106..107
+              Int@106..107 "0"
+            Comma@107..108 ","
+          Whitespace@108..113 "\n    "
+          RBrace@113..114 "}"
+        Semi@114..115 ";"
+      Whitespace@115..120 "\n    "
+      LetStmt@120..173
+        LetKw@120..123 "let"
+        Whitespace@123..124 " "
+        Name@124..125
+          Ident@124..125 "b"
+        Whitespace@125..126 " "
+        Eq@126..127 "="
+        Whitespace@127..128 " "
+        SpecializeExpr@128..172
+          SpecializeKw@128..138 "specialize"
+          Whitespace@138..139 " "
+          NameRef@139..140
+            Ident@139..140 "x"
+          Whitespace@140..141 " "
+          LBrace@141..142 "{"
+          Whitespace@142..151 "\n        "
+          SpecializeArm@151..166
+            IsKw@151..153 "is"
+            Whitespace@153..154 " "
+            PathType@154..160
+              Path@154..160
+                Ident@154..160 "Circle"
+            Whitespace@160..161 " "
+            FatArrow@161..163 "=>"
+            Whitespace@163..164 " "
+            Literal@164..165
+              Int@164..165 "1"
+            Comma@165..166 ","
+          Whitespace@166..171 "\n    "
+          RBrace@171..172 "}"
+        Semi@172..173 ";"
+      Whitespace@173..178 "\n    "
+      LetStmt@178..250
+        LetKw@178..181 "let"
+        Whitespace@181..182 " "
+        Name@182..183
+          Ident@182..183 "c"
+        Whitespace@183..184 " "
+        Eq@184..185 "="
+        Whitespace@185..186 " "
+        SpecializeExpr@186..249
+          SpecializeKw@186..196 "specialize"
+          Whitespace@196..197 " "
+          NameRef@197..198
+            Ident@197..198 "x"
+          Whitespace@198..199 " "
+          LBrace@199..200 "{"
+          Whitespace@200..209 "\n        "
+          SpecializeArm@209..219
+            ElseKw@209..213 "else"
+            Whitespace@213..214 " "
+            FatArrow@214..216 "=>"
+            Whitespace@216..217 " "
+            Literal@217..218
+              Int@217..218 "1"
+            Comma@218..219 ","
+          Whitespace@219..228 "\n        "
+          SpecializeArm@228..243
+            IsKw@228..230 "is"
+            Whitespace@230..231 " "
+            PathType@231..237
+              Path@231..237
+                Ident@231..237 "Circle"
+            Whitespace@237..238 " "
+            FatArrow@238..240 "=>"
+            Whitespace@240..241 " "
+            Literal@241..242
+              Int@241..242 "2"
+            Comma@242..243 ","
+          Whitespace@243..248 "\n    "
+          RBrace@248..249 "}"
+        Semi@249..250 ";"
+      Whitespace@250..255 "\n    "
+      LetStmt@255..319
+        LetKw@255..258 "let"
+        Whitespace@258..259 " "
+        Name@259..260
+          Ident@259..260 "d"
+        Whitespace@260..261 " "
+        Eq@261..262 "="
+        Whitespace@262..263 " "
+        SpecializeExpr@263..318
+          SpecializeKw@263..273 "specialize"
+          Whitespace@273..274 " "
+          NameRef@274..275
+            Ident@274..275 "x"
+          Whitespace@275..276 " "
+          LBrace@276..277 "{"
+          Whitespace@277..286 "\n        "
+          SpecializeArm@286..293
+            ErrorNode@286..287
+              Int@286..287 "1"
+            Whitespace@287..288 " "
+            FatArrow@288..290 "=>"
+            Whitespace@290..291 " "
+            Literal@291..292
+              Int@291..292 "2"
+            Comma@292..293 ","
+          Whitespace@293..302 "\n        "
+          SpecializeArm@302..312
+            ElseKw@302..306 "else"
+            Whitespace@306..307 " "
+            FatArrow@307..309 "=>"
+            Whitespace@309..310 " "
+            Literal@310..311
+              Int@310..311 "3"
+            Comma@311..312 ","
+          Whitespace@312..317 "\n    "
+          RBrace@317..318 "}"
+        Semi@318..319 ";"
+      Whitespace@319..324 "\n    "
+      NameRef@324..325
+        Ident@324..325 "a"
+      Whitespace@325..326 "\n"
+      RBrace@326..327 "}"
+  Whitespace@327..328 "\n"

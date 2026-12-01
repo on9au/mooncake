@@ -6,9 +6,12 @@ use mooncake_sema::hir::{
 };
 use mooncake_span::Span;
 
+use super::nullable::SafeMethod;
 use super::{Block, BodyLowerer, Dest, Result};
 use crate::Unsupported;
-use crate::ast::{BinOp, Expr, ExprKind as Luau, InterpPart, Stmt, StmtKind as LuauStmt, UnOp};
+use crate::ast::{
+    BinOp, Expr, ExprKind as Luau, InterpPart, Stmt, StmtKind as LuauStmt, Type, UnOp,
+};
 
 /// One arm of a lowered `if`/`when` chain.
 pub(super) struct Arm {
@@ -132,7 +135,7 @@ impl BodyLowerer<'_, '_> {
     /// dropped.
     pub(super) fn discard(&mut self, value: Expr, out: &mut Block) {
         match value.kind {
-            Luau::Call(..) => {
+            Luau::Call(..) | Luau::MethodCall(..) => {
                 let span = value.span;
                 out.push(Stmt::new(LuauStmt::Call(value), span));
             }
@@ -150,6 +153,16 @@ impl BodyLowerer<'_, '_> {
 
     /// Lowers an expression whose value is used. Statements it needs go to `out` first.
     pub(crate) fn lower_expr(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
+        let value = self.lower_expr_value(expr, out)?;
+        // A collection passed as a collection of a supertype: Luau's tables are invariant.
+        Ok(if self.types.is_upcast(expr) {
+            Expr::new(Luau::Cast(Box::new(value), Type::Named("any")), None)
+        } else {
+            value
+        })
+    }
+
+    fn lower_expr_value(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
         if self.is_never(expr) {
             self.lower_to(expr, &Dest::Discard, out)?;
             out.done = true;
@@ -246,7 +259,10 @@ impl BodyLowerer<'_, '_> {
             }
             ExprKind::Path { res, .. } => match res {
                 Res::Local(local) => {
-                    let name = Expr::name(self.local_name(*local));
+                    let name = match self.param_exprs.get(local) {
+                        Some(value) => value.clone(),
+                        None => Expr::name(self.local_name(*local)),
+                    };
                     match self.types.cast(expr) {
                         Some(ty) => {
                             Expr::new(Luau::Cast(Box::new(name), self.luau_type(ty, span)?), None)
@@ -286,9 +302,10 @@ impl BodyLowerer<'_, '_> {
                 self.lower_to(expr, &Dest::Discard, out)?;
                 Expr::nil()
             }
-            ExprKind::Field { .. } | ExprKind::SelfRef | ExprKind::Super => {
-                return unsupported("classes");
+            ExprKind::SelfRef | ExprKind::Super => {
+                self.cast_if_needed(expr, Expr::name("self"), span)?
             }
+            ExprKind::Field { base, safe, .. } => self.field_read(expr, *base, *safe, out)?,
             ExprKind::Is { .. } => return unsupported("`is`"),
             ExprKind::Specialize { .. } => return unsupported("`specialize`"),
             ExprKind::Await(_) => return unsupported("`await`"),
@@ -472,8 +489,16 @@ impl BodyLowerer<'_, '_> {
                     Expr::name("error")
                 } else {
                     match &hir.def(def).kind {
+                        // An associated function lives in its class's table: `Point.origin`.
                         DefKind::Fn(f) if f.origin == mooncake_sema::hir::Origin::User => {
-                            Expr::name(self.file.names.luau(&hir.def(def).name))
+                            let name = Expr::name(self.file.names.luau(&hir.def(def).name));
+                            match self.assoc_class(def) {
+                                Some(class) => Expr::field(
+                                    Expr::name(self.file.names.luau(&hir.def(class).name)),
+                                    self.file.names.luau(&hir.def(def).name),
+                                ),
+                                None => name,
+                            }
                         }
                         _ => {
                             let path = hir.path(def);
@@ -492,7 +517,7 @@ impl BodyLowerer<'_, '_> {
                     return Err(Unsupported::new(span, "this call"));
                 };
                 if safe {
-                    return self.safe_call(builtin, expr, base, args, out);
+                    return self.safe_call(expr, base, args, SafeMethod::Builtin(builtin), out);
                 }
                 let operands: Vec<ExprId> =
                     std::iter::once(base).chain(args.iter().copied()).collect();
@@ -501,7 +526,20 @@ impl BodyLowerer<'_, '_> {
                 self.builtin(builtin, expr, receiver, values, out)
             }
             Some(CallRes::NewMap) => Ok(Expr::new(Luau::Table(Vec::new()), None)),
-            None => Err(Unsupported::new(span, "classes")),
+            Some(CallRes::Method(dispatch)) => self.method_call(expr, callee, args, dispatch, out),
+            Some(CallRes::New(class)) => {
+                let class_name = self
+                    .file
+                    .names
+                    .luau(&self.file.hir.def(class).name)
+                    .to_owned();
+                let args = self.lower_operands(args, out)?;
+                Ok(Expr::call(
+                    Expr::field(Expr::name(class_name), "new").with_span(self.span(callee)),
+                    args,
+                ))
+            }
+            None => Err(Unsupported::new(span, "this call")),
         }
     }
 
@@ -788,7 +826,7 @@ impl BodyLowerer<'_, '_> {
 /// Whether evaluating the expression may run a call.
 fn contains_call(expr: &Expr) -> bool {
     match &expr.kind {
-        Luau::Call(..) => true,
+        Luau::Call(..) | Luau::MethodCall(..) => true,
         Luau::Nil | Luau::Bool(_) | Luau::Number(_) | Luau::String(_) | Luau::Name(_) => false,
         Luau::Interp(parts) => parts
             .iter()
@@ -807,6 +845,7 @@ fn contains_call(expr: &Expr) -> bool {
                     .any(|(c, v)| contains_call(c) || contains_call(v))
         }
         Luau::Table(items) => items.iter().any(contains_call),
+        Luau::Constructor(entries) => entries.iter().any(|(_, v)| contains_call(v)),
         Luau::Record(entries) => entries.iter().any(|(_, v)| contains_call(v)),
     }
 }

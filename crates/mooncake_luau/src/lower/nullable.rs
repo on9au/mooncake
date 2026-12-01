@@ -1,7 +1,7 @@
 //! The null-safe operators `?:` and `?.` (§4.3).
 
-use mooncake_sema::Builtin;
 use mooncake_sema::hir::{ExprId, ExprKind, Node, Res, WhenArm, WhenCond};
+use mooncake_sema::{Builtin, Dispatch};
 
 use super::{Block, BodyLowerer, Dest, Result};
 use crate::ast::{BinOp, Expr, ExprKind as Luau, Stmt, StmtKind};
@@ -109,18 +109,24 @@ impl BodyLowerer<'_, '_> {
     /// `a?.m(args)`: the call, with its arguments, only runs when `a` isn't nil.
     pub(super) fn safe_call(
         &mut self,
-        builtin: Builtin,
         call: ExprId,
         base: ExprId,
         args: &[ExprId],
+        method: SafeMethod<'_>,
         out: &mut Block,
     ) -> Result<Expr> {
         let span = self.body.expr(call).span;
-        let receiver = self.lower_expr(base, out)?;
-        let receiver = self.stabilize(receiver, out);
+        let receiver = self.safe_receiver(base, out)?;
         let mut branch = Block::default();
         let args = self.lower_operands(args, &mut branch)?;
-        let value = self.builtin(builtin, call, receiver.clone(), args, &mut branch)?;
+        let value = match method {
+            SafeMethod::Builtin(builtin) => {
+                self.builtin(builtin, call, receiver.clone(), args, &mut branch)?
+            }
+            SafeMethod::Object(name, dispatch) => {
+                self.object_call(receiver.clone(), name, args, dispatch)
+            }
+        };
         let test = Expr::binary(BinOp::Ne, receiver, Expr::nil());
         let ty = self.types.expr(call);
         if ty == self.tcx().unit {
@@ -190,4 +196,29 @@ fn assign(name: &str, value: Expr) -> Stmt {
         },
         None,
     )
+}
+
+/// What a safe call `a?.m(…)` calls.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SafeMethod<'n> {
+    Builtin(Builtin),
+    /// A method of a user class or interface, by Luau name.
+    Object(&'n str, Dispatch),
+}
+
+impl BodyLowerer<'_, '_> {
+    /// The receiver of `a?.m()` or `a?.f`, tested for nil. A local is tested by name, so Luau
+    /// refines it inside the call as the checker does.
+    pub(super) fn safe_receiver(&mut self, base: ExprId, out: &mut Block) -> Result<Expr> {
+        if let ExprKind::Path {
+            res: Res::Local(local),
+            ..
+        } = self.body.expr(base).kind
+            && !self.param_exprs.contains_key(&local)
+        {
+            return Ok(Expr::name(self.local_name(local)));
+        }
+        let receiver = self.lower_expr(base, out)?;
+        Ok(self.stabilize(receiver, out))
+    }
 }

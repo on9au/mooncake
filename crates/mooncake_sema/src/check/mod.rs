@@ -10,8 +10,10 @@
 
 mod body;
 mod call;
+mod classes;
 mod control;
 mod flow;
+mod members;
 mod nullable;
 
 use mooncake_span::{Diagnostic, Span};
@@ -40,6 +42,9 @@ pub struct Typeck {
     pub tcx: TyCtx,
     sigs: FxHashMap<DefId, FnSig>,
     bodies: FxHashMap<BodyId, BodyTypes>,
+    class_methods: FxHashMap<DefId, Vec<ClassMethod>>,
+    field_tys: FxHashMap<DefId, TyId>,
+    ctor_params: FxHashMap<DefId, Vec<TyId>>,
 }
 
 impl Typeck {
@@ -51,6 +56,21 @@ impl Typeck {
     /// The types of a body's expressions and locals.
     pub fn body(&self, body: BodyId) -> Option<&BodyTypes> {
         self.bodies.get(&body)
+    }
+
+    /// The declared type of a field.
+    pub fn field_ty(&self, field: DefId) -> Option<TyId> {
+        self.field_tys.get(&field).copied()
+    }
+
+    /// The types of a user class's constructor parameters.
+    pub fn ctor_params(&self, class: DefId) -> &[TyId] {
+        self.ctor_params.get(&class).map_or(&[], Vec::as_slice)
+    }
+
+    /// The methods of a user class, inherited ones included, sorted by name.
+    pub fn methods(&self, class: DefId) -> &[ClassMethod] {
+        self.class_methods.get(&class).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -75,6 +95,8 @@ pub struct BodyTypes {
     exhaustive: FxHashSet<ExprId>,
     unreachable: FxHashSet<ExprId>,
     casts: FxHashMap<ExprId, TyId>,
+    fields: FxHashMap<ExprId, DefId>,
+    upcasts: FxHashSet<ExprId>,
 }
 
 impl BodyTypes {
@@ -112,6 +134,17 @@ impl BodyTypes {
         self.exhaustive.contains(&when)
     }
 
+    /// The field a member access reads, when it's a field of a user class.
+    pub fn field(&self, expr: ExprId) -> Option<DefId> {
+        self.fields.get(&expr).copied()
+    }
+
+    /// Whether a collection must be cast to `any` where it's passed as a collection of a
+    /// supertype, because Luau's tables are invariant (§3.2).
+    pub fn is_upcast(&self, expr: ExprId) -> bool {
+        self.upcasts.contains(&expr)
+    }
+
     /// The type a read of a local must be cast to in Luau, because Luau's refinement doesn't see
     /// the smart cast that narrowed it there (§4.3).
     pub fn cast(&self, expr: ExprId) -> Option<TyId> {
@@ -133,6 +166,30 @@ pub enum CallRes {
     Builtin(Builtin),
     /// `MutMap()`.
     NewMap,
+    /// A method of a user class or interface; the receiver is the callee's base, or `self` for
+    /// `super.m()`.
+    Method(Dispatch),
+    /// Constructing a user class: `Point(1, 2)`.
+    New(DefId),
+}
+
+/// How a method call reaches its implementation (§4.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Dispatch {
+    /// The implementation is known: `Owner.m(x, …)`, where the owner is the class whose
+    /// implementation runs.
+    Static(DefId),
+    /// Through the object's metatable: `x:m(…)`.
+    Dynamic,
+}
+
+/// A method as a class sees it, for lowering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassMethod {
+    /// The name.
+    pub name: String,
+    /// The class whose implementation the class uses, `None` while it's abstract.
+    pub owner: Option<DefId>,
 }
 
 /// How a `for` loop iterates.
@@ -156,9 +213,12 @@ pub fn check(hir: &Hir) -> Checked {
         diagnostics: Vec::new(),
         sigs: FxHashMap::default(),
         bodies: FxHashMap::default(),
+        classes: FxHashMap::default(),
+        interfaces: FxHashMap::default(),
     };
     checker.validate_annotations();
     checker.collect_sigs();
+    checker.collect_members();
     for (_, entry) in hir.defs() {
         match &entry.kind {
             DefKind::Fn(f) => {
@@ -181,6 +241,9 @@ pub fn check(hir: &Hir) -> Checked {
     }
     Checked {
         typeck: Typeck {
+            class_methods: checker.class_method_lists(),
+            field_tys: checker.field_types(),
+            ctor_params: checker.ctor_param_types(),
             tcx: checker.tcx,
             sigs: checker.sigs,
             bodies: checker.bodies,
@@ -204,6 +267,10 @@ struct Checker<'h> {
     diagnostics: Vec<Diagnostic>,
     sigs: FxHashMap<DefId, FnSig>,
     bodies: FxHashMap<BodyId, BodyTypes>,
+    /// The members of each user class.
+    classes: FxHashMap<DefId, classes::Members>,
+    /// The methods of each interface by name, its super-interfaces' included.
+    interfaces: FxHashMap<DefId, FxHashMap<String, DefId>>,
 }
 
 impl Checker<'_> {
@@ -441,7 +508,27 @@ impl Checker<'_> {
             BodyOwner::Fn(def) => self.sigs.get(&def).cloned(),
             _ => None,
         };
+        // `self` is the class of the method's impl block, or the constructed class.
+        let self_class = match body.owner {
+            BodyOwner::Fn(def) => {
+                hir.def(def)
+                    .parent
+                    .and_then(|parent| match &hir.def(parent).kind {
+                        DefKind::Impl(imp) => imp.target,
+                        _ => None,
+                    })
+            }
+            BodyOwner::Ctor(class) => Some(class),
+            BodyOwner::Script(_) => None,
+        };
+        let self_ty = self_class.map(|def| {
+            self.tcx.intern(TyKind::Adt {
+                def,
+                args: Vec::new(),
+            })
+        });
         let mut cx = body::BodyChecker::new(self, body);
+        cx.self_ty = self_ty;
         match body.owner {
             BodyOwner::Fn(def) => {
                 if let Some(sig) = sig {
@@ -495,5 +582,60 @@ impl std::fmt::Display for A<'_> {
             .starts_with(|c: char| "AEIOU".contains(c.to_ascii_uppercase()))
             && !self.0.starts_with("Unit");
         write!(f, "{} `{}`", if vowel { "an" } else { "a" }, self.0)
+    }
+}
+
+impl Checker<'_> {
+    /// Each class's methods for lowering, sorted by name.
+    fn class_method_lists(&self) -> FxHashMap<DefId, Vec<ClassMethod>> {
+        self.classes
+            .iter()
+            .map(|(&class, members)| {
+                let mut methods: Vec<ClassMethod> = members
+                    .methods
+                    .iter()
+                    .map(|(name, m)| ClassMethod {
+                        name: name.clone(),
+                        owner: m.owner,
+                    })
+                    .collect();
+                methods.sort_by(|a, b| a.name.cmp(&b.name));
+                (class, methods)
+            })
+            .collect()
+    }
+}
+
+impl Checker<'_> {
+    fn field_types(&mut self) -> FxHashMap<DefId, TyId> {
+        let fields: Vec<(DefId, TypeRef)> = self
+            .hir
+            .defs()
+            .filter_map(|(id, def)| match &def.kind {
+                DefKind::Field(f) => Some((id, f.ty.clone())),
+                _ => None,
+            })
+            .collect();
+        fields
+            .into_iter()
+            .map(|(id, ty)| (id, self.lower_ty(&ty)))
+            .collect()
+    }
+
+    fn ctor_param_types(&mut self) -> FxHashMap<DefId, Vec<TyId>> {
+        let classes: Vec<(DefId, Vec<TypeRef>)> = self
+            .hir
+            .defs()
+            .filter_map(|(id, def)| match &def.kind {
+                DefKind::Class(c) => {
+                    Some((id, c.ctor_params.iter().map(|p| p.ty.clone()).collect()))
+                }
+                _ => None,
+            })
+            .collect();
+        classes
+            .into_iter()
+            .map(|(id, params)| (id, params.iter().map(|ty| self.lower_ty(ty)).collect()))
+            .collect()
     }
 }

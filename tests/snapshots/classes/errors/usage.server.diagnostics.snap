@@ -1,0 +1,61 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/classes/errors/usage.server.mc
+---
+error[E0511]: `Shape.area` is abstract, so there's no implementation to call
+    ╭─[ classes/errors/usage.server.mc:17:31 ]
+    │
+ 17 │     fn area(self) -> Number { super.area() }
+    │                               ──────┬─────  
+    │                                     ╰─────── calls an abstract method
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ classes/errors/usage.server.mc:22:32 ]
+    │
+ 22 │         if self.label != nil { self.label.len() } else { 0 }
+    │                                ─────┬────  
+    │                                     ╰────── this may be nil
+    │ 
+    │ Help: `label` is a `let mut` field, so checks don't narrow it; copy it into a local first (`let label = x.label;`) and check that
+────╯
+error[E0510]: `Shape` is abstract and can't be constructed
+    ╭─[ classes/errors/usage.server.mc:26:9 ]
+    │
+ 26 │ let s = Shape("x");
+    │         ─────┬────  
+    │              ╰────── constructed here
+    │ 
+    │ Help: construct one of its subclasses instead
+────╯
+error[E0305]: `Circle` has no member `unit`
+    ╭─[ classes/errors/usage.server.mc:28:9 ]
+    │
+ 28 │ print(c.unit());
+    │       ┬ ──┬─  
+    │       ╰─────── this is a `Circle`
+    │           │   
+    │           ╰─── not found
+────╯
+error[E0512]: `describe` belongs to `Circle` objects, not the class
+    ╭─[ classes/errors/usage.server.mc:29:14 ]
+    │
+ 29 │ print(Circle.describe());
+    │              ────┬───  
+    │                  ╰───── used on the class `Circle`
+    │ 
+    │ Help: use it on a value: `x.describe…`
+────╯
+error[E0308]: cannot assign to `r`, which is a `let` field
+    ╭─[ classes/errors/usage.server.mc:30:1 ]
+    │
+ 12 │ class Circle(let r: Number) : Shape("circle") {
+    │                  ┬  
+    │                  ╰── declared here
+    │ 
+ 30 │ c.r = 3;
+    │ ─┬─  
+    │  ╰─── assigned here
+    │ 
+    │ Help: declare it with `let mut` to allow assignment
+────╯

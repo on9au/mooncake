@@ -4,7 +4,7 @@ use mooncake_span::{Diagnostic, Span};
 
 use super::A;
 use super::body::{BodyChecker, Expect};
-use super::flow::Visibility;
+use super::flow::{Place, Visibility};
 use crate::codes::{CANNOT_INFER, NEVER_NIL};
 use crate::hir::ExprId;
 use crate::ty::TyId;
@@ -39,9 +39,11 @@ impl BodyChecker<'_, '_> {
         }
         if self.is_never(b) {
             self.facts = entry;
-            if let Some(local) = self.local_of(lhs) {
-                let visible = self.divergence(rhs, b) == Some(Visibility::Visible);
-                self.narrow(local, inner, visible);
+            // Lowering tests a local by name, so Luau sees that; a field is copied first.
+            if let Some((place, declared)) = self.place_of(lhs) {
+                let visible = matches!(place, Place::Local(_))
+                    && self.divergence(rhs, b) == Some(Visibility::Visible);
+                self.narrow(place, declared, inner, visible);
             }
             return inner;
         }

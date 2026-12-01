@@ -122,14 +122,14 @@ fn build_skips_files_with_errors() {
 fn unsupported_features_are_reported_with_their_location() {
     let root = project(
         "unsupported",
-        &[("src/shapes.mc", "pub class Point(pub let x: Number);\n")],
+        &[("src/shapes.mc", "pub sealed class Shape;\n")],
     );
     let out = mooncake(&root, &["build"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.starts_with(
-            "error: src/shapes.mc:1:11: classes aren't supported by code generation yet\n"
+            "error: src/shapes.mc:1:18: sealed classes aren't supported by code generation yet\n"
         ),
         "{stderr}"
     );

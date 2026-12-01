@@ -11,34 +11,60 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::body::{BodyChecker, Expect};
-use crate::hir::{BinaryOp, ExprId, ExprKind, LocalId, Node, Res, StmtKind, UnaryOp};
+use crate::hir::{BinaryOp, DefKind, ExprId, ExprKind, LocalId, Node, Res, StmtKind, UnaryOp};
 use crate::ty::TyId;
 
-/// What's known about one local at a point.
+/// Something that can be smart-cast (§3.4): a local, `self`, or a `let` field of one of those.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum Place {
+    Local(LocalId),
+    SelfRef,
+    Field(Box<Place>, crate::hir::DefId),
+}
+
+impl Place {
+    /// The local the place is reached through, if any.
+    fn root(&self) -> Option<LocalId> {
+        match self {
+            Place::Local(local) => Some(*local),
+            Place::SelfRef => None,
+            Place::Field(base, _) => base.root(),
+        }
+    }
+}
+
+/// What's known about one place at a point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Fact {
     /// The narrowed type.
     pub(super) ty: TyId,
+    /// The declared type, which a fact narrows.
+    declared: TyId,
     /// Whether Luau's refinement sees it in the generated code.
     pub(super) visible: bool,
 }
 
 /// The facts at one point of a body.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Facts(FxHashMap<LocalId, Fact>);
+pub(super) struct Facts(FxHashMap<Place, Fact>);
 
 impl Facts {
-    pub(super) fn get(&self, local: LocalId) -> Option<Fact> {
-        self.0.get(&local).copied()
+    pub(super) fn get(&self, place: &Place) -> Option<Fact> {
+        self.0.get(place).copied()
     }
 
     /// Marks every fact that isn't already in `base` as one Luau can't see.
     pub(super) fn hide_new(&mut self, base: &Facts) {
-        for (local, fact) in &mut self.0 {
-            if base.0.get(local) != Some(fact) {
+        for (place, fact) in &mut self.0 {
+            if base.0.get(place) != Some(fact) {
                 fact.visible = false;
             }
         }
+    }
+
+    /// Forgets every fact about `local` and the fields reached through it.
+    fn forget(&mut self, local: LocalId) {
+        self.0.retain(|place, _| place.root() != Some(local));
     }
 }
 
@@ -65,25 +91,38 @@ pub(super) enum Visibility {
 }
 
 impl BodyChecker<'_, '_> {
-    /// The type of a local where it's read, recording a cast if Luau can't see its narrowing.
-    pub(super) fn read_local(&mut self, expr: ExprId, local: LocalId) -> TyId {
-        match self.facts.get(local) {
+    /// The type of a place where it's read, recording a cast if Luau can't see its narrowing.
+    pub(super) fn read_place(&mut self, expr: ExprId, place: &Place, declared: TyId) -> TyId {
+        match self.facts.get(place) {
             Some(fact) => {
                 if !fact.visible {
                     self.types.casts.insert(expr, fact.ty);
                 }
                 fact.ty
             }
-            None => self.types.local(local),
+            None => declared,
         }
     }
 
-    /// Records that `local` has type `ty` from here on.
-    pub(super) fn narrow(&mut self, local: LocalId, ty: TyId, visible: bool) {
-        if ty == self.types.local(local) || self.is_error(ty) {
-            self.facts.0.remove(&local);
+    /// The type of a local where it's read; see [`Self::read_place`].
+    pub(super) fn read_local(&mut self, expr: ExprId, local: LocalId) -> TyId {
+        let declared = self.types.local(local);
+        self.read_place(expr, &Place::Local(local), declared)
+    }
+
+    /// Records that `place`, declared `declared`, has type `ty` from here on.
+    pub(super) fn narrow(&mut self, place: Place, declared: TyId, ty: TyId, visible: bool) {
+        if ty == declared || self.is_error(ty) {
+            self.facts.0.remove(&place);
         } else {
-            self.facts.0.insert(local, Fact { ty, visible });
+            self.facts.0.insert(
+                place,
+                Fact {
+                    ty,
+                    declared,
+                    visible,
+                },
+            );
         }
     }
 
@@ -92,32 +131,33 @@ impl BodyChecker<'_, '_> {
     /// solver doesn't follow assignments, so the fact is hidden. Assigning `nil` only forgets:
     /// "may be nil" explains a later mistake better than "is nil".
     pub(super) fn assigned(&mut self, local: LocalId, value: TyId) {
-        self.facts.0.remove(&local);
+        self.facts.forget(local);
         let declared = self.types.local(local);
         let tcx = &self.cx.tcx;
         let non_nil = !tcx.is_nullable(value) && !self.is_error(value) && !self.is_never(value);
         if tcx.is_nullable(declared) && non_nil {
             let narrowed = tcx.non_null(declared);
-            self.narrow(local, narrowed, false);
+            self.narrow(Place::Local(local), declared, narrowed, false);
         }
     }
 
-    /// The facts both `a` and `b` hold: each local's types joined, and dropped when they join to
+    /// The facts both `a` and `b` hold: each place's types joined, and dropped when they join to
     /// its declared type.
     pub(super) fn intersect(&mut self, a: &Facts, b: &Facts) -> Facts {
         let mut joined = FxHashMap::default();
-        for (&local, fa) in &a.0 {
-            let Some(fb) = b.0.get(&local) else {
+        for (place, fa) in &a.0 {
+            let Some(fb) = b.0.get(place) else {
                 continue;
             };
             let Some(ty) = self.cx.tcx.join(self.cx.hir, fa.ty, fb.ty) else {
                 continue;
             };
-            if ty != self.types.local(local) {
+            if ty != fa.declared {
                 joined.insert(
-                    local,
+                    place.clone(),
                     Fact {
                         ty,
+                        declared: fa.declared,
                         visible: fa.visible && fb.visible,
                     },
                 );
@@ -217,6 +257,27 @@ impl BodyChecker<'_, '_> {
                     }
                 }
             }
+            ExprKind::Is {
+                expr: tested,
+                ref ty,
+                negated,
+            } => {
+                self.expr(expr, Expect::Infer);
+                let unchanged = self.facts.clone();
+                self.narrow_to_type(tested, ty);
+                let narrowed = std::mem::replace(&mut self.facts, unchanged.clone());
+                if negated {
+                    Branches {
+                        when_true: unchanged,
+                        when_false: narrowed,
+                    }
+                } else {
+                    Branches {
+                        when_true: narrowed,
+                        when_false: unchanged,
+                    }
+                }
+            }
             ExprKind::Binary {
                 op: op @ (BinaryOp::Eq | BinaryOp::Ne),
                 lhs,
@@ -226,7 +287,7 @@ impl BodyChecker<'_, '_> {
                 let mut when_true = self.facts.clone();
                 let mut when_false = self.facts.clone();
                 for (side, other) in [(lhs, rhs), (rhs, lhs)] {
-                    let Some(local) = self.local_of(side) else {
+                    let Some((place, declared)) = self.place_of(side) else {
                         continue;
                     };
                     let (eq, ne) = self.equality_facts(side, other);
@@ -236,10 +297,10 @@ impl BodyChecker<'_, '_> {
                         (ne, eq)
                     };
                     if let Some(ty) = on_true {
-                        self.apply(&mut when_true, local, ty, visible);
+                        self.apply(&mut when_true, place.clone(), declared, ty, visible);
                     }
                     if let Some(ty) = on_false {
-                        self.apply(&mut when_false, local, ty, visible);
+                        self.apply(&mut when_false, place.clone(), declared, ty, visible);
                     }
                 }
                 Branches {
@@ -262,9 +323,9 @@ impl BodyChecker<'_, '_> {
         }
     }
 
-    fn apply(&mut self, facts: &mut Facts, local: LocalId, ty: TyId, visible: bool) {
+    fn apply(&mut self, facts: &mut Facts, place: Place, declared: TyId, ty: TyId, visible: bool) {
         let saved = std::mem::replace(&mut self.facts, std::mem::take(facts));
-        self.narrow(local, ty, visible);
+        self.narrow(place, declared, ty, visible);
         *facts = std::mem::replace(&mut self.facts, saved);
     }
 
@@ -306,6 +367,35 @@ impl BodyChecker<'_, '_> {
         }
     }
 
+    /// The place an expression reads and its declared type, if it can be smart-cast: a local,
+    /// `self`, or a `let` field of one of those (§3.4).
+    pub(super) fn place_of(&mut self, expr: ExprId) -> Option<(Place, TyId)> {
+        let body = self.body;
+        match body.expr(expr).kind {
+            ExprKind::Path {
+                res: Res::Local(local),
+                ..
+            } => Some((Place::Local(local), self.types.local(local))),
+            ExprKind::SelfRef => Some((Place::SelfRef, self.self_ty?)),
+            ExprKind::Field {
+                base, safe: false, ..
+            } => {
+                let field = self.types.field(expr)?;
+                let DefKind::Field(f) = &self.cx.hir.def(field).kind else {
+                    return None;
+                };
+                if f.mutable {
+                    return None;
+                }
+                let ty = f.ty.clone();
+                let (base, _) = self.place_of(base)?;
+                let declared = self.cx.lower_ty(&ty);
+                Some((Place::Field(Box::new(base), field), declared))
+            }
+            _ => None,
+        }
+    }
+
     // ---- loops ----------------------------------------------------------------------------
 
     /// Drops the facts of every local assigned inside `exprs`, on entry to a loop.
@@ -327,7 +417,7 @@ impl BodyChecker<'_, '_> {
             });
         }
         for local in assigned {
-            self.facts.0.remove(&local);
+            self.facts.forget(local);
         }
     }
 
@@ -466,4 +556,16 @@ enum Leaf {
     Condition,
     /// An operand of `&&`, `||` or `!`.
     Operand,
+}
+
+impl BodyChecker<'_, '_> {
+    /// Narrows `expr`'s place to the type an `is` test names, from here on. Lowering of `is`
+    /// comes with sealed classes, so whether Luau sees it doesn't matter yet.
+    pub(super) fn narrow_to_type(&mut self, expr: ExprId, ty: &crate::hir::TypeRef) {
+        let Some((place, declared)) = self.place_of(expr) else {
+            return;
+        };
+        let narrowed = self.cx.lower_ty(ty);
+        self.narrow(place, declared, narrowed, false);
+    }
 }

@@ -224,17 +224,7 @@ impl TyCtx {
                 ka == kb && self.is_subtype(hir, *va, *vb)
             }
             (TyKind::Adt { def: a, .. }, TyKind::Adt { def: b, .. }) => {
-                let mut current = Some(*a);
-                while let Some(def) = current {
-                    if def == *b {
-                        return true;
-                    }
-                    current = match &hir.def(def).kind {
-                        DefKind::Class(class) => class.base,
-                        _ => None,
-                    };
-                }
-                false
+                is_nominal_subtype(hir, *a, *b)
             }
             _ => false,
         }
@@ -299,6 +289,59 @@ impl TyCtx {
                 format!("{}<{}>", hir.path(*def), args.join(", "))
             }
             TyKind::Param(def) => hir.def(*def).name.clone(),
+        }
+    }
+}
+
+/// Whether class or interface `sub` is `sup` or one of its subtypes (§3.2): a superclass, an
+/// interface it or an ancestor implements, or an interface one of those extends.
+pub fn is_nominal_subtype(hir: &Hir, sub: DefId, sup: DefId) -> bool {
+    if sub == sup {
+        return true;
+    }
+    match &hir.def(sub).kind {
+        DefKind::Class(class) => {
+            let via_impl = class.impls.iter().any(|&imp| match &hir.def(imp).kind {
+                DefKind::Impl(imp) => imp.contract.is_some_and(|(contract, _)| {
+                    matches!(hir.def(contract).kind, DefKind::Interface(_))
+                        && is_nominal_subtype(hir, contract, sup)
+                }),
+                _ => false,
+            });
+            via_impl
+                || class
+                    .base
+                    .is_some_and(|base| is_nominal_subtype(hir, base, sup))
+        }
+        DefKind::Interface(interface) => interface
+            .supers
+            .iter()
+            .any(|&(parent, _)| is_nominal_subtype(hir, parent, sup)),
+        _ => false,
+    }
+}
+
+impl TyCtx {
+    /// Whether the type is an array or map, or a nullable one.
+    pub fn is_collection(&self, ty: TyId) -> bool {
+        matches!(
+            self.kind(self.non_null(ty)),
+            TyKind::Array(_) | TyKind::MutArray(_) | TyKind::Map(..) | TyKind::MutMap(..)
+        )
+    }
+
+    /// Whether two types have the same Luau type: `Int` and `Number` are both `number`, and the
+    /// mutable collections are the same tables as the read-only ones.
+    pub fn same_luau_shape(&self, a: TyId, b: TyId) -> bool {
+        use TyKind::{Array, Int, Map, MutArray, MutMap, Nullable, Number};
+        match (self.kind(a), self.kind(b)) {
+            (Int | Number, Int | Number) => true,
+            (Nullable(x), Nullable(y)) => self.same_luau_shape(*x, *y),
+            (Array(x) | MutArray(x), Array(y) | MutArray(y)) => self.same_luau_shape(*x, *y),
+            (Map(ka, va) | MutMap(ka, va), Map(kb, vb) | MutMap(kb, vb)) => {
+                self.same_luau_shape(*ka, *kb) && self.same_luau_shape(*va, *vb)
+            }
+            _ => a == b,
         }
     }
 }

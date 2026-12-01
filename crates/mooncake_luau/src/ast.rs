@@ -78,6 +78,12 @@ pub(crate) enum StmtKind {
     },
     /// `do … end`.
     Do(Vec<Stmt>),
+    /// `[export] type Name = T`.
+    TypeAlias {
+        export: bool,
+        name: String,
+        ty: Type,
+    },
     /// `return [value]`.
     Return(Option<Expr>),
     Break,
@@ -225,6 +231,10 @@ pub(crate) enum ExprKind {
     Paren(Box<Expr>),
     /// `(expr :: T)`, where Luau's refinement doesn't see a smart cast.
     Cast(Box<Expr>, Type),
+    /// `recv:name(args)`, a call through the object's metatable.
+    MethodCall(Box<Expr>, String, Vec<Expr>),
+    /// A table with string keys on one line: `{ x = 1, y = 2 }`.
+    Constructor(Vec<(String, Expr)>),
 }
 
 /// A piece of an interpolated string.
@@ -312,6 +322,12 @@ pub(crate) enum Type {
         params: Vec<(String, Type)>,
         ret: Option<Box<Type>>,
     },
+    /// A user-defined type by name: a class or an interface.
+    Ref(String),
+    /// `A & B & …`.
+    Intersection(Vec<Type>),
+    /// `{ name: T, … }`, written one member per line.
+    Record(Vec<(String, Type)>),
 }
 
 #[cfg(test)]

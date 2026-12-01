@@ -307,7 +307,11 @@ mod tests {
                       let a = 1;\nlet mut b = 2;\nlet c = 3;\n\
                       let xs: MutArray<Int> = [1, 2];\nlet m: MutMap<String, Int> = MutMap();\n\
                       let w: Int? = nil;\nlet y = xs.indexOf(1);\nlet z = \"a\".find(\"a\");\n\
-                      let mut ns: String? = nil;\nlet mut nm: Int? = w;\n";
+                      let mut ns: String? = nil;\nlet mut nm: Int? = w;\n\
+                      open class Cell(pub let v: Int) { pub let mut n: Int = v; }\n\
+                      impl Cell { open fn get(self) -> Int { self.n } fn bump(self) { self.n += 1; } }\n\
+                      class Sub(v: Int) : Cell(v * 2) { init { self.bump(); } }\n\
+                      impl Cell for Sub { fn get(self) -> Int { super.get() + 1 } }\n";
         let fragments = [
             "let a = 1;",
             "b += a;",

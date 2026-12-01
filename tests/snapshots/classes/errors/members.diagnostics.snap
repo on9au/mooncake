@@ -1,0 +1,140 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/classes/errors/members.mc
+---
+error[E0504]: `final` isn't allowed here
+    ╭─[ classes/errors/members.mc:13:14 ]
+    │
+ 13 │     final fn rest(self) {}
+    │              ──┬─  
+    │                ╰─── declared `final`
+    │ 
+    │ Help: remove `final`
+    │ 
+    │ Note: methods are final unless they're `open`
+────╯
+error[E0503]: `Animal` isn't abstract, so it can't have abstract methods
+    ╭─[ classes/errors/members.mc:14:17 ]
+    │
+ 14 │     abstract fn eat(self);
+    │                 ─┬─  
+    │                  ╰─── abstract method
+    │ 
+    │ Help: give it a body, or declare `abstract class Animal`
+────╯
+error[E0112]: a method needs a body
+    ╭─[ classes/errors/members.mc:15:19 ]
+    │
+ 15 │     fn sleep(self);
+    │                   ┬  
+    │                   ╰── expected `{ … }` instead of `;`
+    │ 
+    │ Help: only `abstract` methods end with `;`
+────╯
+error[E0505]: `impl Named for Animal` is missing `tag`
+    ╭─[ classes/errors/members.mc:18:6 ]
+    │
+ 18 │ impl Named for Animal {
+    │      ──┬──  
+    │        ╰──── every method of the interface must be implemented
+────╯
+error[E0505]: `extra` isn't a method of `Named`
+    ╭─[ classes/errors/members.mc:20:8 ]
+    │
+ 20 │     fn extra(self) {}
+    │        ──┬──  
+    │          ╰──── not in the interface
+    │ 
+    │ Help: an `impl Named for …` block holds exactly the interface's methods; move other methods into an inherent `impl` block
+────╯
+error[E0501]: `Dog` already has a method `speak`, from `Animal`
+    ╭─[ classes/errors/members.mc:26:8 ]
+    │
+ 26 │     fn speak(self) -> String { "woof" }
+    │        ──┬──  
+    │          ╰──── this would override `Animal.speak`
+    │ 
+    │ Help: overrides go in an impl block for the type that introduced the method: move it into `impl Animal for Dog`
+────╯
+error[E0502]: `label` is already a field of `Animal`
+    ╭─[ classes/errors/members.mc:27:8 ]
+    │
+  8 │ open class Animal(pub let label: String);
+    │                           ──┬──  
+    │                             ╰──── first declared here
+    │ 
+ 27 │     fn label(self) -> String { "dog" }
+    │        ──┬──  
+    │          ╰──── declared again here
+    │ 
+    │ Note: a class's fields and methods, inherited ones included, need distinct names
+────╯
+error[E0506]: `Animal.heal` is final and can't be overridden
+    ╭─[ classes/errors/members.mc:31:8 ]
+    │
+ 12 │     fn heal(self) {}
+    │        ──┬─  
+    │          ╰─── final implementation here
+    │ 
+ 31 │     fn heal(self) {}
+    │        ──┬─  
+    │          ╰─── overrides a final method
+    │ 
+    │ Help: declare it `open fn heal` to allow overriding
+────╯
+error[E0507]: `speak` doesn't match the signature of `Animal.speak`
+    ╭─[ classes/errors/members.mc:32:8 ]
+    │
+ 11 │     open fn speak(self) -> String { "..." }
+    │             ──┬──  
+    │               ╰──── expected fn(self) -> String
+    │ 
+ 32 │     fn speak(self, loud: Bool) -> String { "WOOF" }
+    │        ──┬──  
+    │          ╰──── this is fn(self, Bool) -> String
+    │ 
+    │ Note: overrides and implementations must take and return exactly the same types
+────╯
+error[E0509]: an implementation can't declare its own visibility
+    ╭─[ classes/errors/members.mc:33:12 ]
+    │
+ 33 │     pub fn rest(self) {}
+    │            ──┬─  
+    │              ╰─── declared `pub`
+    │ 
+    │ Help: remove `pub`
+    │ 
+    │ Note: it has the visibility of the method it implements
+────╯
+error[E0506]: `Animal.rest` is final and can't be overridden
+    ╭─[ classes/errors/members.mc:33:12 ]
+    │
+ 13 │     final fn rest(self) {}
+    │              ──┬─  
+    │                ╰─── final implementation here
+    │ 
+ 33 │     pub fn rest(self) {}
+    │            ──┬─  
+    │              ╰─── overrides a final method
+    │ 
+    │ Help: declare it `open fn rest` to allow overriding
+────╯
+error[E0506]: `Animal` has no method `missing` to override
+    ╭─[ classes/errors/members.mc:34:13 ]
+    │
+ 34 │     open fn missing(self) {}
+    │             ───┬───  
+    │                ╰───── nothing to override
+    │ 
+    │ Help: new methods go in an inherent `impl` block
+────╯
+error[E0508]: `Square` doesn't implement `Shape.perimeter`
+    ╭─[ classes/errors/members.mc:44:7 ]
+    │
+ 44 │ class Square(let side: Number) : Shape();
+    │       ───┬──  
+    │          ╰──── this class isn't abstract
+    │ 
+    │ Help: override it in `impl Shape for Square`, or declare `abstract class Square`
+────╯

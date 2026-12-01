@@ -5,12 +5,15 @@
 //! [`Unsupported`].
 
 mod builtin;
+mod classes;
 mod expr;
 mod nullable;
+mod objects;
 mod stmt;
 
 use mooncake_sema::hir::{
-    Body, BodyId, BodyRoot, DefId, DefKind, ExprKind, FileRole, Hir, LocalId, Res, Visibility,
+    Body, BodyId, BodyRoot, ClassModifier, DefId, DefKind, ExprKind, FileRole, Hir, LocalId,
+    Origin, Res, Visibility,
 };
 use mooncake_sema::ty::{TyCtx, TyId, TyKind};
 use mooncake_sema::{BodyTypes, Typeck};
@@ -20,6 +23,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::Unsupported;
 use crate::ast::{Expr, ExprKind as LuauExpr, Function, Stmt, StmtKind, Type};
 use crate::names::{Fresh, Names};
+use classes::{base_first, class_bodies};
 
 type Result<T> = std::result::Result<T, Unsupported>;
 
@@ -29,6 +33,8 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
         return Ok(Vec::new());
     };
     let mut functions = Vec::new();
+    let mut classes = Vec::new();
+    let mut types = Vec::new();
     for &item in &entry.items {
         let def = hir.def(item);
         match &def.kind {
@@ -36,19 +42,38 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
                 Some(body) => functions.push((item, body)),
                 None => return Err(Unsupported::new(def.span, "functions without a body")),
             },
-            DefKind::Class(_) => return Err(Unsupported::new(def.span, "classes")),
-            DefKind::Interface(_) => return Err(Unsupported::new(def.span, "interfaces")),
-            DefKind::Impl(_) => return Err(Unsupported::new(def.span, "impl blocks")),
+            DefKind::Class(c) if c.modifier == ClassModifier::Sealed => {
+                return Err(Unsupported::new(def.span, "sealed classes"));
+            }
+            DefKind::Class(c) => {
+                if c.base.is_some_and(|base| {
+                    matches!(&hir.def(base).kind, DefKind::Class(b) if b.modifier == ClassModifier::Sealed)
+                }) {
+                    return Err(Unsupported::new(def.span, "sealed classes"));
+                }
+                classes.push(item);
+                types.push(item);
+            }
+            DefKind::Interface(_) => types.push(item),
+            // Impl blocks are lowered with the class they target.
+            DefKind::Impl(_) => {}
             _ => return Err(Unsupported::new(def.span, "this declaration")),
         }
     }
 
-    let mut user_names: Vec<&str> = entry
-        .items
-        .iter()
-        .map(|&item| hir.def(item).name.as_str())
+    // Every name declared in the file, members and locals included, so renames can't collide.
+    let mut user_names: Vec<&str> = hir
+        .defs()
+        .filter(|(_, def)| def.span.file() == file)
+        .map(|(_, def)| def.name.as_str())
         .collect();
-    for body in functions.iter().map(|&(_, body)| body).chain(entry.script) {
+    let class_bodies = classes.iter().flat_map(|&class| class_bodies(hir, class));
+    for body in functions
+        .iter()
+        .map(|&(_, body)| body)
+        .chain(entry.script)
+        .chain(class_bodies)
+    {
         let body = hir.body(body);
         user_names.extend(body.locals().map(|(_, local)| local.name.as_str()));
     }
@@ -79,7 +104,14 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
         }
     }
 
+    // Types first, then the class tables, so every function can refer to any class.
     let mut out = Vec::new();
+    for &def in &types {
+        out.push(lowerer.type_alias(def)?);
+    }
+    for &class in &classes {
+        out.extend(lowerer.class_table(class));
+    }
     for &(def, _) in &functions {
         if forward.contains(&def) {
             let Signature { params, ret } = lowerer.signature(def)?;
@@ -97,13 +129,18 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
         }
     }
     for &(def, body) in &functions {
-        let function = lowerer.function(def, body)?;
+        let name = lowerer.names.luau(&hir.def(def).name).to_owned();
+        let function = lowerer.function(def, body, name, None)?;
         let kind = if forward.contains(&def) {
             StmtKind::Function(function)
         } else {
             StmtKind::LocalFunction(function)
         };
         out.push(Stmt::new(kind, Some(hir.def(def).span)));
+    }
+    // Base classes first: a class copies its inherited methods from its ancestors' tables.
+    for class in base_first(hir, &classes) {
+        out.extend(lowerer.class_definitions(class)?);
     }
     // Items can't see a script's locals (Q41), so the script runs after every function is
     // defined.
@@ -120,8 +157,10 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
     if entry.role == FileRole::Module {
         let exports = functions
             .iter()
-            .filter(|&&(def, _)| hir.def(def).visibility == Visibility::Public)
-            .map(|&(def, _)| {
+            .map(|&(def, _)| def)
+            .chain(classes.iter().copied())
+            .filter(|&def| hir.def(def).visibility == Visibility::Public)
+            .map(|def| {
                 let name = &hir.def(def).name;
                 (name.clone(), Expr::name(lowerer.names.luau(name)))
             })
@@ -171,8 +210,18 @@ impl<'a> FileLowerer<'a> {
         Ok(Signature { params, ret })
     }
 
-    fn function(&self, def: DefId, body_id: BodyId) -> Result<Function> {
-        let Signature { params, ret } = self.signature(def)?;
+    /// A function or method. A method gets `self` as its first parameter, typed `self_ty`.
+    fn function(
+        &self,
+        def: DefId,
+        body_id: BodyId,
+        name: String,
+        self_ty: Option<Type>,
+    ) -> Result<Function> {
+        let Signature { mut params, ret } = self.signature(def)?;
+        if let Some(self_ty) = self_ty {
+            params.insert(0, ("self".to_owned(), self_ty));
+        }
         let body = self.hir.body(body_id);
         let types = self.types(body_id, self.hir.def(def).span)?;
         let mut cx = BodyLowerer::new(self, body, types);
@@ -186,7 +235,7 @@ impl<'a> FileLowerer<'a> {
             cx.block_into(root, &dest, &mut block)?;
         }
         Ok(Function {
-            name: self.names.luau(&self.hir.def(def).name).to_owned(),
+            name,
             params,
             ret,
             body: block.stmts,
@@ -211,9 +260,16 @@ impl<'a> FileLowerer<'a> {
                 Box::new(self.luau_type(*key, span)?),
                 Box::new(self.luau_type(*value, span)?),
             ),
-            TyKind::Adt { .. } | TyKind::Param(_) => {
-                return Err(Unsupported::new(span, "classes"));
-            }
+            TyKind::Adt { def, .. } => match &self.hir.def(*def).kind {
+                DefKind::Class(c) if c.origin == Origin::User => {
+                    Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
+                }
+                DefKind::Interface(_) => {
+                    Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
+                }
+                _ => return Err(Unsupported::new(span, "engine types")),
+            },
+            TyKind::Param(_) => return Err(Unsupported::new(span, "generic types")),
             TyKind::Unit | TyKind::Error => return Err(Unsupported::new(span, "this type")),
         })
     }
@@ -272,6 +328,18 @@ pub(crate) struct BodyLowerer<'l, 'a> {
     pub(crate) one_based: FxHashMap<LocalId, LocalId>,
     /// How many locals of the body have each Luau name.
     pub(crate) declared: FxHashMap<String, usize>,
+    /// Parameters that stand for other expressions: a base constructor's parameters while its
+    /// field initializers are lowered into a subclass's constructor.
+    pub(crate) param_exprs: FxHashMap<LocalId, Expr>,
+}
+
+/// The per-body state [`BodyLowerer::enter_body`] replaces.
+pub(crate) struct SavedBody<'a> {
+    body: &'a Body,
+    types: &'a BodyTypes,
+    mutable: FxHashSet<String>,
+    declared: FxHashMap<String, usize>,
+    param_exprs: FxHashMap<LocalId, Expr>,
 }
 
 impl<'l, 'a> BodyLowerer<'l, 'a> {
@@ -293,7 +361,43 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
             mutable,
             one_based: FxHashMap::default(),
             declared,
+            param_exprs: FxHashMap::default(),
         }
+    }
+
+    /// Continues in another body, such as a base class's constructor, sharing the temporaries
+    /// of this one. `params` gives the expressions its parameters stand for.
+    pub(crate) fn enter_body(
+        &mut self,
+        body: &'a Body,
+        types: &'a BodyTypes,
+        params: FxHashMap<LocalId, Expr>,
+    ) -> SavedBody<'a> {
+        let mut mutable = FxHashSet::default();
+        let mut declared: FxHashMap<String, usize> = FxHashMap::default();
+        for (_, local) in body.locals() {
+            let name = self.file.names.luau(&local.name).to_owned();
+            if local.mutable {
+                mutable.insert(name.clone());
+            }
+            *declared.entry(name).or_default() += 1;
+        }
+        SavedBody {
+            body: std::mem::replace(&mut self.body, body),
+            types: std::mem::replace(&mut self.types, types),
+            mutable: std::mem::replace(&mut self.mutable, mutable),
+            declared: std::mem::replace(&mut self.declared, declared),
+            param_exprs: std::mem::replace(&mut self.param_exprs, params),
+        }
+    }
+
+    /// Returns to the body [`Self::enter_body`] left.
+    pub(crate) fn leave_body(&mut self, saved: SavedBody<'a>) {
+        self.body = saved.body;
+        self.types = saved.types;
+        self.mutable = saved.mutable;
+        self.declared = saved.declared;
+        self.param_exprs = saved.param_exprs;
     }
 
     pub(crate) fn local_name(&self, local: LocalId) -> String {

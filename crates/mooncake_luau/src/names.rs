@@ -103,6 +103,16 @@ impl Names {
         self.renamed.get(name).map_or(name, String::as_str)
     }
 
+    /// The Luau name of a field or method. Members aren't variables, so only keywords, which
+    /// can't follow a `.`, are renamed.
+    pub(crate) fn member(&self, name: &str) -> String {
+        if KEYWORDS.contains(&name) {
+            format!("{name}_")
+        } else {
+            name.to_owned()
+        }
+    }
+
     /// A generator of temporaries that can't collide with this file's names.
     pub(crate) fn fresh(&self) -> Fresh<'_> {
         Fresh {
@@ -159,6 +169,14 @@ mod tests {
         assert_eq!(fresh.name("tmp"), "tmp2");
         assert_eq!(fresh.name("tmp"), "tmp3");
         assert_eq!(fresh.name("i"), "i");
+    }
+
+    #[test]
+    fn members_are_renamed_only_for_keywords() {
+        let names = Names::new(["next"]);
+        assert_eq!(names.member("end"), "end_");
+        assert_eq!(names.member("next"), "next");
+        assert_eq!(names.luau("next"), "next_");
     }
 
     #[test]

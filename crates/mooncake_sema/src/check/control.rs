@@ -5,7 +5,7 @@ use mooncake_span::{Diagnostic, Span};
 
 use super::A;
 use super::body::{BodyChecker, Expect};
-use super::flow::{BranchEnd, Facts};
+use super::flow::{BranchEnd, Facts, Place};
 use crate::codes::{CANNOT_INFER, NO_VALUE, NON_EXHAUSTIVE_WHEN, UNREACHABLE_ARM};
 use crate::hir::{ExprId, ExprKind, Literal, WhenArm, WhenCond};
 use crate::ty::TyId;
@@ -187,10 +187,14 @@ impl BodyChecker<'_, '_> {
                         adds_something |= !coverage.else_;
                         coverage.else_ = true;
                     }
-                    WhenCond::Is { .. } => {
+                    WhenCond::Is { ty, negated } => {
                         has_type_test = true;
                         adds_something = true;
-                        when_true.push(self.facts.clone());
+                        let saved = self.facts.clone();
+                        if let Some(subject) = subject.filter(|_| !*negated) {
+                            self.narrow_to_type(subject, ty);
+                        }
+                        when_true.push(std::mem::replace(&mut self.facts, saved));
                     }
                     WhenCond::Expr(cond) => {
                         let Some((subject, subject_ty)) = subject_ty else {
@@ -208,12 +212,14 @@ impl BodyChecker<'_, '_> {
                             let (eq, ne) = self.equality_facts(subject, *cond);
                             let saved = self.facts.clone();
                             if let Some(ty) = eq {
-                                self.narrow(local, ty, visible);
+                                let declared = self.types.local(local);
+                                self.narrow(Place::Local(local), declared, ty, visible);
                                 on_true = self.facts.clone();
                                 self.facts = saved;
                             }
                             if let Some(ty) = ne {
-                                self.narrow(local, ty, visible);
+                                let declared = self.types.local(local);
+                                self.narrow(Place::Local(local), declared, ty, visible);
                             }
                         }
                         when_true.push(on_true);

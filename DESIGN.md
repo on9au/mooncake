@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every v1 question (Q1–Q53) is decided;
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q55) is decided;
 one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -609,12 +609,21 @@ The **class declaration** holds state and construction. Methods live only in **i
   * Declaring the block is what makes `C <: I`. The class header doesn't list interfaces.
   * If `I` extends `J`, `C` must also implement `J` (supertrait rule). An impl that `C` inherits
     from an ancestor counts (Q44).
-  * The implementations are final unless marked `open`.
+  * The implementations are final unless marked `open`. An abstract class may leave one
+    `abstract`.
+  * **When `C` inherits an implementation of `I` (Q54)**, the block is an override block instead:
+    it overrides any subset of `I`'s methods, each of which must be overridable in the inherited
+    implementation, under the same rules as `impl B for C`.
 * **`impl B for C` (overrides).**
   * `B` must be an ancestor class of `C`.
   * Every method in the block must be an `open` or `abstract` method that `B` introduced. Each one
-    may be marked `final` to stop further overriding.
+    may be marked `final` to stop further overriding; otherwise an override stays overridable.
+    `open` and `abstract` aren't allowed there.
   * Non-abstract `C` must implement every abstract method it inherits.
+* **Modifiers.** `final` is only meaningful in override blocks. Associated functions take no
+  modifier and aren't inherited: `Base.make()` is called on the class that declares it.
+* **Visibility of implementations (Q55).** A method in `impl I for C` or `impl B for C` can't be
+  written `pub`; it has the visibility of the method it implements.
 * **Grouping by origin.** Overrides go under the type that *introduced* the method, not the nearest
   ancestor. A `Boss : Slime : Enemy` that overrides `describe` writes `impl Enemy for Boss`, and
   overriding an interface method implemented higher up is `impl Damageable for Boss`. So a block's
@@ -1237,11 +1246,29 @@ under both the new and the old solver, and runs correctly.
 **Construction.**
 
 * **One allocation.** The object is built with one table constructor in base→derived field order.
-* **Inlined vs `__fields`.** Base field initializers are inlined when they're trivial (ctor params
-  or literals). Otherwise the base emits `Base.__fields(ctorArgs…)`, which returns the field values
-  as multiple returns.
-* **`init` blocks** become `C.__init(self, ctorArgs…)`. That function calls the base's `__init`
-  first.
+* **Arguments, then fields.** `C.new` first evaluates every superclass call's arguments, from `C`'s
+  own up to the base-most class, keeping each in a local unless it's a parameter or literal.
+  Then it computes the fields base-first: each class's field initializers are written into
+  `C.new` with that class's constructor parameters standing for its arguments. A field
+  initializer that needs statements gets them in place, after the earlier fields' values are
+  saved, so source order is kept.
+* **`init` blocks** become `C.__init(self, ctorArgs…)` holding only `C`'s own blocks. `C.new` calls
+  every class's `__init` in the chain, base first, with the arguments that class was constructed
+  with, so no argument is evaluated twice.
+* An abstract class has no `new`, only its `__init` if it has `init` blocks.
+
+```lua
+function Slime.new(label: string, size: number): Slime
+	local tmp = size * 10
+	local self = (setmetatable({ name = label, hp = tmp, size = size }, Slime) :: any) :: Slime
+	Enemy.__init(self, label, tmp)
+	return self
+end
+```
+
+**Names.** Field and method names are renamed only when they're Luau keywords (`end` becomes
+`end_`), since they aren't variables; classes, functions and locals are also renamed when they'd
+shadow a Luau global that generated code uses.
 
 **No runtime type identity.** Because of §3.8, user classes never need `__is` tables or interface
 tokens. The only runtime type tests are engine `IsA` and sealed tags.
@@ -1456,8 +1483,8 @@ mooncake/
 ├── crates/
 │   ├── mooncake_span/         # FileId, Span, SourceDb, Diagnostic, ariadne rendering
 │   ├── mooncake_syntax/       # lexer, lossless CST (rowan) + typed AST layer, parser + recovery, tree dump (Q22)
-│   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control,flow,nullable}; later class, impl
-│   ├── mooncake_luau/         # lower/ (HIR → Luau AST, incl. nullable), ast, print, source_map, names
+│   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control,flow,nullable,classes,members}
+│   ├── mooncake_luau/         # lower/ (HIR → Luau AST: exprs, classes, objects, …), ast, print, source_map, names
 │   ├── mooncake_driver/       # pipeline (analyze, compile), manifest, build; later bindings loading
 │   └── mooncake_cli/          # `mooncake build|check|explain` (bin: mooncake)
 ├── xtask/                     # gen-bindings
@@ -1483,9 +1510,9 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   Lowering stays deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
   rendering. Lexer errors use `E0001`–`E0099`, parser errors `E0101`–`E0199`, name-resolution
-  errors `E0201`–`E0299`, type errors `E0301`–`E0399` and `when`/`is` errors `E0401`–`E0499`;
-  warnings use a `W` prefix in the same ranges (`W0101`: redundant parentheses). Every code has a
-  tested explanation (§13.5).
+  errors `E0201`–`E0299`, type errors `E0301`–`E0399`, `when`/`is` errors `E0401`–`E0499` and
+  class and impl-block errors `E0501`–`E0599`; warnings use a `W` prefix in the same ranges
+  (`W0101`: redundant parentheses). Every code has a tested explanation (§13.5).
 * **Features not lowered yet.** Until M8, code generation stops with an "isn't supported yet"
   error (not a diagnostic code) at the first construct from a later milestone. The checker gives
   such constructs type `{error}` without a diagnostic, so the rest of the file is still checked.
@@ -1821,6 +1848,8 @@ let path = await pool.solve(req);
 | Q51 | `x == v` with a non-nullable `v` narrows `x` to non-nil when true (§3.4) |
 | Q52 | After a `while` loop with no `break` out of it, its condition's false facts hold (§3.4) |
 | Q53 | Comparing a smart-cast, non-nil local with `nil` is a warning; on a never-nullable type it stays an error (§3.4) |
+| Q54 | When a class inherits an implementation of `I`, `impl I for C` is an override block over any subset of `I`'s methods (§3.5) |
+| Q55 | A method in `impl I for C` or `impl Base for C` can't be written `pub`; it takes the visibility of what it implements (§3.5) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

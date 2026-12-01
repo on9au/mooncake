@@ -104,8 +104,14 @@ impl<'db> Printer<'db> {
                         }
                     )
                 };
-                let function =
-                    |s: &Stmt| matches!(s.kind, StmtKind::LocalFunction(_) | StmtKind::Function(_));
+                let function = |s: &Stmt| {
+                    matches!(
+                        s.kind,
+                        StmtKind::LocalFunction(_)
+                            | StmtKind::Function(_)
+                            | StmtKind::TypeAlias { .. }
+                    )
+                };
                 if function(stmt)
                     || function(prev)
                     || (forward(prev) && !forward(stmt))
@@ -236,6 +242,15 @@ impl<'db> Printer<'db> {
                 self.start_line();
                 self.write("end");
             }
+            StmtKind::TypeAlias { export, name, ty } => {
+                if *export {
+                    self.write("export ");
+                }
+                self.write("type ");
+                self.write(name);
+                self.write(" = ");
+                self.ty(ty);
+            }
             StmtKind::Do(body) => {
                 self.write("do");
                 self.newline();
@@ -313,7 +328,14 @@ impl<'db> Printer<'db> {
             | ExprKind::Index(..)
             | ExprKind::Call(..)
             | ExprKind::Paren(_)
-            | ExprKind::Cast(..) => self.prefix_expr(expr),
+            | ExprKind::MethodCall(..) => self.prefix_expr(expr),
+            // A whole expression needs no parentheses around its cast: `local x = y :: T`.
+            ExprKind::Cast(inner, ty) if min_precedence == 0 => {
+                self.prefix_expr(inner);
+                self.write(" :: ");
+                self.ty(ty);
+            }
+            ExprKind::Cast(..) => self.prefix_expr(expr),
             ExprKind::Unary(op, operand) => {
                 let parens = min_precedence > crate::ast::UNARY_PRECEDENCE;
                 if parens {
@@ -376,6 +398,22 @@ impl<'db> Printer<'db> {
                 if parens {
                     self.write(")");
                 }
+            }
+            ExprKind::Constructor(entries) => {
+                if entries.is_empty() {
+                    self.write("{}");
+                    return;
+                }
+                self.write("{ ");
+                for (index, (key, value)) in entries.iter().enumerate() {
+                    if index > 0 {
+                        self.write(", ");
+                    }
+                    self.write(key);
+                    self.write(" = ");
+                    self.expr(value, 0);
+                }
+                self.write(" }");
             }
             ExprKind::Table(items) => {
                 self.write("{");
@@ -456,6 +494,19 @@ impl<'db> Printer<'db> {
                 self.ty(ty);
                 self.write(")");
             }
+            ExprKind::MethodCall(receiver, name, args) => {
+                self.prefix_expr(receiver);
+                self.write(":");
+                self.write(name);
+                self.write("(");
+                for (index, arg) in args.iter().enumerate() {
+                    if index > 0 {
+                        self.write(", ");
+                    }
+                    self.expr(arg, 0);
+                }
+                self.write(")");
+            }
             _ => {
                 self.write("(");
                 self.expr(expr, 0);
@@ -470,7 +521,7 @@ impl<'db> Printer<'db> {
         match ty {
             Type::Named(name) => self.write(name),
             Type::Optional(inner) => {
-                let parens = matches!(**inner, Type::Function { .. });
+                let parens = matches!(**inner, Type::Function { .. } | Type::Intersection(_));
                 if parens {
                     self.write("(");
                 }
@@ -500,6 +551,35 @@ impl<'db> Printer<'db> {
                     Some(ret) => self.ty(ret),
                     None => self.write("()"),
                 }
+            }
+            Type::Ref(name) => self.write(name),
+            Type::Intersection(parts) => {
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        self.write(" & ");
+                    }
+                    self.ty(part);
+                }
+            }
+            Type::Record(members) => {
+                if members.is_empty() {
+                    self.write("{}");
+                    return;
+                }
+                self.write("{");
+                self.newline();
+                self.indent += 1;
+                for (name, ty) in members {
+                    self.start_line();
+                    self.write(name);
+                    self.write(": ");
+                    self.ty(ty);
+                    self.write(",");
+                    self.newline();
+                }
+                self.indent -= 1;
+                self.start_line();
+                self.write("}");
             }
         }
     }

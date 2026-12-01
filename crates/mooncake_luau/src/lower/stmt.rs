@@ -165,7 +165,17 @@ impl BodyLowerer<'_, '_> {
             ExprKind::Index { base, index } => {
                 return self.assign_index(*base, *index, op, value, span, out);
             }
-            _ => return Err(Unsupported::new(span, "classes")),
+            // `x.f = v`: the object is evaluated first, as the source reads.
+            ExprKind::Field { base, .. } => {
+                let Some(field) = self.types.field(target) else {
+                    return Err(Unsupported::new(span, "this assignment"));
+                };
+                let object = self.lower_expr(*base, out)?;
+                let object = self.stabilize(object, out);
+                let name = self.file.names.member(&self.file.hir.def(field).name);
+                Expr::field(object, &name)
+            }
+            _ => return Err(Unsupported::new(span, "this assignment")),
         };
         let value = self.lower_expr(value, out)?;
         let kind = match (op, self.types.cast(target)) {

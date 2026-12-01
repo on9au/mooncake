@@ -4,6 +4,7 @@ use mooncake_span::{Diagnostic, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::flow::Facts;
+use super::members::Access;
 use super::{A, BodyTypes, Checker, LoopKind, TyPos, end_of};
 use crate::codes::{
     CANNOT_INFER, INVALID_ASSIGNMENT, INVALID_COMPARISON, INVALID_OPERANDS, MAY_BE_NIL,
@@ -11,8 +12,8 @@ use crate::codes::{
     NOT_ITERABLE, NULLABLE_ELEMENT, VALUE_IN_UNIT_FN,
 };
 use crate::hir::{
-    AssignOp, BinaryOp, Body, CtorBody, DefKind, ExprId, ExprKind, ForPat, Literal, LocalId,
-    LocalKind, Origin, Res, StmtId, StmtKind, StrPart, UnaryOp,
+    AssignOp, BinaryOp, Body, DefKind, ExprId, ExprKind, ForPat, Literal, LocalId, LocalKind, Res,
+    StmtId, StmtKind, StrPart, UnaryOp,
 };
 use crate::ty::{TyId, TyKind};
 
@@ -39,6 +40,10 @@ pub(super) struct BodyChecker<'c, 'h> {
     pub(super) loop_enumerate: Option<ExprId>,
     /// What's known about the locals here (§3.4).
     pub(super) facts: Facts,
+    /// The type of `self`, in methods and constructors.
+    pub(super) self_ty: Option<TyId>,
+    /// Reads of nullable `let mut` fields by span, which can't be smart-cast (§3.4).
+    pub(super) mutable_fields: FxHashMap<Span, String>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -56,11 +61,15 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 exhaustive: FxHashSet::default(),
                 unreachable: FxHashSet::default(),
                 casts: FxHashMap::default(),
+                fields: FxHashMap::default(),
+                upcasts: FxHashSet::default(),
             },
             ret: unit,
             fn_name: None,
             loop_enumerate: None,
             facts: Facts::default(),
+            self_ty: None,
+            mutable_fields: FxHashMap::default(),
         }
     }
 
@@ -139,22 +148,6 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         self.error(diagnostic);
     }
 
-    pub(super) fn ctor_body(&mut self, ctor: &CtorBody) {
-        if let Some(call) = ctor.super_call {
-            self.expr(call, Expect::Discard);
-        }
-        for &(field, init) in &ctor.field_inits {
-            let expected = match &self.cx.hir.def(field).kind {
-                DefKind::Field(f) => self.cx.lower_ty(&f.ty),
-                _ => self.cx.tcx.error,
-            };
-            self.expr(init, Expect::Has(expected));
-        }
-        for &init in &ctor.inits {
-            self.expr(init, Expect::Discard);
-        }
-    }
-
     // ---- coercion -------------------------------------------------------------------------
 
     /// Reports `found` where a value of type `expected` is needed.
@@ -186,7 +179,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 span,
                 format!("expected `{shown_expected}`, but this may be nil"),
             )
-            .with_help("check it first (`if x != nil { … }`), or use `?.` or `?:`")
+            .with_help(self.nil_help(span))
         } else if found == tcx.nil {
             Diagnostic::error(
                 MISMATCHED_TYPES,
@@ -250,6 +243,18 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         self.error(diagnostic);
     }
 
+    /// How to handle a value that may be nil. Checks don't narrow a `let mut` field, because
+    /// anything could change it in between (§3.4).
+    fn nil_help(&self, span: Span) -> String {
+        match self.mutable_fields.get(&span) {
+            Some(name) => format!(
+                "`{name}` is a `let mut` field, so checks don't narrow it; copy it into a local \
+                 first (`let {name} = x.{name};`) and check that"
+            ),
+            None => "check it first (`if x != nil { … }`), or use `?.` or `?:`".to_owned(),
+        }
+    }
+
     /// Reports a nullable operand as possibly nil, and returns whether it was nullable.
     pub(super) fn report_nullable(&mut self, ty: TyId, span: Span) -> bool {
         if !self.cx.tcx.is_nullable(ty) {
@@ -263,7 +268,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 format!("value of type `{shown}` may be nil"),
             )
             .with_label(span, "this may be nil")
-            .with_help("check it first (`if x != nil { … }`), or use `?.` or `?:`"),
+            .with_help(self.nil_help(span)),
         );
         true
     }
@@ -276,6 +281,15 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         if let Expect::Has(expected) = expect {
             let span = self.span(id);
             self.coerce(ty, expected, span);
+            // Luau's tables are invariant, so a collection passed as a collection of a
+            // supertype is cast at this one place (§3.2).
+            let tcx = &self.cx.tcx;
+            if tcx.is_collection(ty)
+                && tcx.is_subtype(self.cx.hir, ty, expected)
+                && !tcx.same_luau_shape(tcx.non_null(ty), tcx.non_null(expected))
+            {
+                self.types.upcasts.insert(id);
+            }
         }
         ty
     }
@@ -285,7 +299,11 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         let tcx = &self.cx.tcx;
         let body = self.body;
         match &body.expr(id).kind {
-            ExprKind::Missing | ExprKind::SelfRef | ExprKind::Super => tcx.error,
+            ExprKind::Missing | ExprKind::Super => tcx.error,
+            ExprKind::SelfRef => match self.self_ty {
+                Some(ty) => self.read_place(id, &super::flow::Place::SelfRef, ty),
+                None => self.cx.tcx.error,
+            },
             ExprKind::Literal(literal) => match literal {
                 Literal::Int(_) => tcx.int,
                 Literal::Number(_) => tcx.number,
@@ -309,12 +327,23 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 name_span,
                 safe,
                 ..
-            } => self.field(*base, name, *name_span, *safe),
+            } => self.field(Access {
+                id,
+                base: *base,
+                name,
+                name_span: *name_span,
+                safe: *safe,
+            }),
             ExprKind::Call { callee, args } => self.call(id, *callee, args, expect),
             ExprKind::Index { base, index } => self.index(*base, *index),
-            ExprKind::Try(inner) | ExprKind::Await(inner) | ExprKind::Is { expr: inner, .. } => {
+            ExprKind::Try(inner) | ExprKind::Await(inner) => {
                 self.expr(*inner, Expect::Infer);
                 self.cx.tcx.error
+            }
+            // Which `is` tests are allowed is checked with sealed classes (§3.8).
+            ExprKind::Is { expr: inner, .. } => {
+                self.expr(*inner, Expect::Infer);
+                self.cx.tcx.bool
             }
             ExprKind::Unary { op, expr } => self.unary(*op, *expr),
             ExprKind::Binary { op, lhs, rhs } => self.binary(id, *op, *lhs, *rhs, expect),
@@ -334,8 +363,14 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             ExprKind::When { subject, arms } => self.when(id, *subject, arms, expect, span),
             ExprKind::Specialize { subject, arms } => {
                 self.expr(*subject, Expect::Infer);
+                let entry = self.facts.clone();
                 for arm in arms {
+                    // A fast arm sees the subject as its type.
+                    if let Some(ty) = &arm.ty {
+                        self.narrow_to_type(*subject, ty);
+                    }
                     self.expr(arm.body, Expect::Discard);
+                    self.facts = entry.clone();
                 }
                 self.cx.tcx.error
             }
@@ -393,8 +428,6 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 format!("`{name}` is a function; functions aren't values"),
                 format!("call it: `{name}(…)`"),
             ),
-            // User classes as values (`Point.origin()`) are checked with classes.
-            DefKind::Class(class) if class.origin == Origin::User => return self.cx.tcx.error,
             DefKind::Class(_) => (
                 format!("`{name}` is a class, not a value"),
                 format!("call it to construct one: `{name}(…)`"),
@@ -603,9 +636,8 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             if other == nil && ty != nil && !tcx.is_nullable(ty) {
                 let shown = self.show(ty);
                 // A nullable local that a smart cast made non-nil only warns (Q53).
-                let narrowed = self
-                    .local_of(side)
-                    .is_some_and(|local| self.cx.tcx.is_nullable(self.types.local(local)));
+                let place = self.place_of(side);
+                let narrowed = place.is_some_and(|(_, declared)| self.cx.tcx.is_nullable(declared));
                 if narrowed {
                     self.error(
                         Diagnostic::warning(
@@ -1059,10 +1091,19 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                     }
                 }
             }
-            ExprKind::Field { .. } => {
-                self.expr(target, Expect::Infer);
-                error
-            }
+            ExprKind::Field {
+                base,
+                name,
+                name_span,
+                safe,
+                ..
+            } => self.assign_field(Access {
+                id: target,
+                base: *base,
+                name,
+                name_span: *name_span,
+                safe: *safe,
+            }),
             ExprKind::Missing | ExprKind::SelfRef | ExprKind::Super => error,
             ExprKind::Path {
                 res: Res::Error, ..

@@ -3,6 +3,8 @@
 use mooncake_span::{Diagnostic, Span};
 
 use super::body::{BodyChecker, Expect};
+use super::flow::Place;
+use super::members::Access;
 use super::{A, CallRes};
 use crate::builtin::Builtin;
 use crate::codes::{
@@ -50,11 +52,8 @@ impl BodyChecker<'_, '_> {
                     DefKind::Class(_) if Some(def) == self.cx.hir.lang.mut_map => {
                         self.new_map(id, args, expect, span)
                     }
-                    // Constructing user classes is checked with classes, and engine classes
-                    // with the bindings.
                     DefKind::Class(class) if class.origin == Origin::User => {
-                        self.infer_args(args);
-                        error
+                        self.construct(id, def, args)
                     }
                     DefKind::Class(_) => {
                         self.infer_args(args);
@@ -108,13 +107,13 @@ impl BodyChecker<'_, '_> {
         }
     }
 
-    fn infer_args(&mut self, args: &[ExprId]) {
+    pub(super) fn infer_args(&mut self, args: &[ExprId]) {
         for &arg in args {
             self.expr(arg, Expect::Infer);
         }
     }
 
-    fn check_args(
+    pub(super) fn check_args(
         &mut self,
         name: &str,
         params: &[TyId],
@@ -224,16 +223,55 @@ impl BodyChecker<'_, '_> {
             self.infer_args(args);
             return error;
         };
-        // `Point.make()` and engine statics are checked with classes and bindings.
-        if self.is_type_path(base) {
+        let access = Access {
+            id,
+            base,
+            name,
+            name_span,
+            safe,
+        };
+        // `Point.make()` on a user class; engine statics are checked with the bindings.
+        if let Some(class) = self.type_path(base) {
+            if matches!(&self.cx.hir.def(class).kind, DefKind::Class(c) if c.origin == Origin::User)
+            {
+                return self.assoc_call(class, access, args);
+            }
             self.infer_args(args);
             return error;
+        }
+        if matches!(body.expr(base).kind, ExprKind::Super) {
+            return self.super_call(access, args);
         }
         let mut recv = self.expr(base, Expect::Infer);
         if safe && !self.is_error(recv) {
             let base_span = self.span(base);
             self.warn_never_nil(recv, base_span, "?.");
             recv = self.cx.tcx.non_null(recv);
+        }
+        if let Some(owner) = self.user_type(recv) {
+            if !safe {
+                return self.object_method_call(owner, access, args);
+            }
+            // As for built-in methods below: the arguments only run when the receiver isn't nil.
+            let entry = self.facts.clone();
+            if let Some((place, declared)) = self.place_of(base) {
+                let visible = matches!(place, Place::Local(_)) && !self.may_hoist(id);
+                self.narrow(place, declared, recv, visible);
+            }
+            let ret = self.object_method_call(owner, access, args);
+            let after = self.facts.clone();
+            self.facts = self.intersect(&entry, &after);
+            return if ret == self.cx.tcx.unit {
+                ret
+            } else {
+                self.cx.tcx.nullable(ret)
+            };
+        }
+        if self.user_type(self.cx.tcx.non_null(recv)).is_some() {
+            let base_span = self.span(base);
+            self.report_nullable(recv, base_span);
+            self.infer_args(args);
+            return error;
         }
         let Some(method) = self.lookup_member(recv, base, name, name_span) else {
             self.infer_args(args);
@@ -271,9 +309,10 @@ impl BodyChecker<'_, '_> {
         // `a?.m(args)` only evaluates the arguments when `a` isn't nil, and a local `a` is
         // non-nil while they run.
         let entry = self.facts.clone();
-        if let Some(local) = self.local_of(base) {
-            let visible = !self.may_hoist(id);
-            self.narrow(local, recv, visible);
+        // Lowering tests a local receiver by name, so Luau sees that; a field is copied first.
+        if let Some((place, declared)) = self.place_of(base) {
+            let visible = matches!(place, Place::Local(_)) && !self.may_hoist(id);
+            self.narrow(place, declared, recv, visible);
         }
         self.check_args(name, &params, sig.variadic, args, span);
         let after = self.facts.clone();
@@ -290,8 +329,15 @@ impl BodyChecker<'_, '_> {
     }
 
     /// A member access that isn't called.
-    pub(super) fn field(&mut self, base: ExprId, name: &str, name_span: Span, safe: bool) -> TyId {
+    pub(super) fn field(&mut self, access: Access<'_>) -> TyId {
         let error = self.cx.tcx.error;
+        let Access {
+            base,
+            name,
+            name_span,
+            safe,
+            ..
+        } = access;
         if self.is_type_path(base) {
             return error;
         }
@@ -300,6 +346,14 @@ impl BodyChecker<'_, '_> {
             let base_span = self.span(base);
             self.warn_never_nil(recv, base_span, "?.");
             recv = self.cx.tcx.non_null(recv);
+        }
+        if let Some(owner) = self.user_type(recv) {
+            return self.object_field(owner, access);
+        }
+        if self.user_type(self.cx.tcx.non_null(recv)).is_some() {
+            let base_span = self.span(base);
+            self.report_nullable(recv, base_span);
+            return error;
         }
         if self.lookup_member(recv, base, name, name_span).is_some() {
             self.error(
@@ -316,6 +370,16 @@ impl BodyChecker<'_, '_> {
     }
 
     /// Whether `expr` names a class, as the base of `Point.make()`.
+    /// The class `expr` names, as the base of `Point.make()`.
+    fn type_path(&self, expr: ExprId) -> Option<DefId> {
+        match self.body.expr(expr).kind {
+            ExprKind::Path {
+                res: Res::Def(def), ..
+            } if matches!(self.cx.hir.def(def).kind, DefKind::Class(_)) => Some(def),
+            _ => None,
+        }
+    }
+
     fn is_type_path(&self, expr: ExprId) -> bool {
         matches!(
             self.body.expr(expr).kind,

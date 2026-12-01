@@ -1,13 +1,14 @@
-//! Checkng one body: expressions, statements and the coercions between them.
+//! Checking one body: expressions, statements and the coercions between them.
 
 use mooncake_span::{Diagnostic, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::flow::Facts;
 use super::{A, BodyTypes, Checker, LoopKind, TyPos, end_of};
 use crate::codes::{
     CANNOT_INFER, INVALID_ASSIGNMENT, INVALID_COMPARISON, INVALID_OPERANDS, MAY_BE_NIL,
-    MISMATCHED_TYPES, NO_VALUE, NOT_A_VALUE, NOT_INTERPOLATABLE, NOT_ITERABLE, NULLABLE_ELEMENT,
-    VALUE_IN_UNIT_FN,
+    MISMATCHED_TYPES, NARROWED_NIL_COMPARISON, NO_VALUE, NOT_A_VALUE, NOT_INTERPOLATABLE,
+    NOT_ITERABLE, NULLABLE_ELEMENT, VALUE_IN_UNIT_FN,
 };
 use crate::hir::{
     AssignOp, BinaryOp, Body, CtorBody, DefKind, ExprId, ExprKind, ForPat, Literal, LocalId,
@@ -36,6 +37,8 @@ pub(super) struct BodyChecker<'c, 'h> {
     pub(super) fn_name: Option<String>,
     /// The `xs.enumerate()` call a `for` loop is iterating, the one place it's allowed.
     pub(super) loop_enumerate: Option<ExprId>,
+    /// What's known about the locals here (§3.4).
+    pub(super) facts: Facts,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -52,10 +55,12 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 loops: FxHashMap::default(),
                 exhaustive: FxHashSet::default(),
                 unreachable: FxHashSet::default(),
+                casts: FxHashMap::default(),
             },
             ret: unit,
             fn_name: None,
             loop_enumerate: None,
+            facts: Facts::default(),
         }
     }
 
@@ -181,7 +186,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 span,
                 format!("expected `{shown_expected}`, but this may be nil"),
             )
-            .with_help("handle the `nil` case before using the value")
+            .with_help("check it first (`if x != nil { … }`), or use `?.` or `?:`")
         } else if found == tcx.nil {
             Diagnostic::error(
                 MISMATCHED_TYPES,
@@ -212,9 +217,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         self.error(diagnostic);
     }
 
-    /// Checks the condition of an `if`, `while` or subject-less `when` arm, which must be a
-    /// `Bool` (§3.3).
-    pub(super) fn condition(&mut self, cond: ExprId) {
+    /// Checks that a condition, or a leaf of one, is a `Bool` (§3.3). Facts come from
+    /// [`Self::condition`].
+    pub(super) fn check_condition(&mut self, cond: ExprId) {
         let ty = self.expr(cond, Expect::Infer);
         let bool = self.cx.tcx.bool;
         if self.cx.tcx.is_subtype(self.cx.hir, ty, bool) {
@@ -258,7 +263,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 format!("value of type `{shown}` may be nil"),
             )
             .with_label(span, "this may be nil")
-            .with_help("handle the `nil` case before using the value"),
+            .with_help("check it first (`if x != nil { … }`), or use `?.` or `?:`"),
         );
         true
     }
@@ -297,7 +302,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 }
                 self.cx.tcx.string
             }
-            ExprKind::Path { res, .. } => self.path(*res, span),
+            ExprKind::Path { res, .. } => self.path(id, *res, span),
             ExprKind::Field {
                 base,
                 name,
@@ -312,7 +317,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 self.cx.tcx.error
             }
             ExprKind::Unary { op, expr } => self.unary(*op, *expr),
-            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, *lhs, *rhs),
+            ExprKind::Binary { op, lhs, rhs } => self.binary(id, *op, *lhs, *rhs, expect),
             ExprKind::Range { start, end, .. } => {
                 let int = tcx.int;
                 self.expr(*start, Expect::Has(int));
@@ -375,9 +380,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
     }
 
     /// A name used as a value.
-    fn path(&mut self, res: Res, span: Span) -> TyId {
+    fn path(&mut self, id: ExprId, res: Res, span: Span) -> TyId {
         let def = match res {
-            Res::Local(local) => return self.types.local(local),
+            Res::Local(local) => return self.read_local(id, local),
             Res::Error => return self.cx.tcx.error,
             Res::Def(def) => def,
         };
@@ -439,7 +444,14 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         self.cx.tcx.error
     }
 
-    fn binary(&mut self, op: BinaryOp, lhs: ExprId, rhs: ExprId) -> TyId {
+    fn binary(
+        &mut self,
+        id: ExprId,
+        op: BinaryOp,
+        lhs: ExprId,
+        rhs: ExprId,
+        expect: Expect,
+    ) -> TyId {
         let is_comparison = |op: BinaryOp| {
             matches!(
                 op,
@@ -460,17 +472,11 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             return self.cx.tcx.bool;
         }
         match op {
-            BinaryOp::And | BinaryOp::Or => {
-                let bool = self.cx.tcx.bool;
-                self.expr(lhs, Expect::Has(bool));
-                self.expr(rhs, Expect::Has(bool));
-                bool
-            }
+            BinaryOp::And | BinaryOp::Or => self.logical_value(id),
             BinaryOp::Eq | BinaryOp::Ne => {
                 let a = self.expr(lhs, Expect::Infer);
                 let b = self.expr(rhs, Expect::Infer);
-                let (span_a, span_b) = (self.span(lhs), self.span(rhs));
-                self.check_comparable(a, span_a, b, span_b);
+                self.check_comparable((lhs, a), (rhs, b));
                 self.cx.tcx.bool
             }
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
@@ -479,11 +485,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 self.check_ordered(op, (a, self.span(lhs)), (b, self.span(rhs)));
                 self.cx.tcx.bool
             }
-            BinaryOp::Elvis => {
-                self.expr(lhs, Expect::Infer);
-                self.expr(rhs, Expect::Infer);
-                self.cx.tcx.error
-            }
+            BinaryOp::Elvis => self.elvis(lhs, rhs, expect),
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
                 let a = self.expr(lhs, Expect::Infer);
                 let b = self.expr(rhs, Expect::Infer);
@@ -574,7 +576,8 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
     }
 
     /// Checks that `==` between the two types can be true (§3.3).
-    pub(super) fn check_comparable(&mut self, a: TyId, span_a: Span, b: TyId, span_b: Span) {
+    pub(super) fn check_comparable(&mut self, (lhs, a): (ExprId, TyId), (rhs, b): (ExprId, TyId)) {
+        let (span_a, span_b) = (self.span(lhs), self.span(rhs));
         let hir = self.cx.hir;
         let tcx = &self.cx.tcx;
         if [a, b].iter().any(|&t| tcx.is_error(t) || t == tcx.never) {
@@ -593,11 +596,32 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         if (a == nil && tcx.is_nullable(b)) || (b == nil && tcx.is_nullable(a)) {
             return;
         }
-        for ((ty, span), (other, other_span)) in
-            [((a, span_a), (b, span_b)), ((b, span_b), (a, span_a))]
-        {
+        for ((side, ty, span), (other, other_span)) in [
+            ((lhs, a, span_a), (b, span_b)),
+            ((rhs, b, span_b), (a, span_a)),
+        ] {
             if other == nil && ty != nil && !tcx.is_nullable(ty) {
                 let shown = self.show(ty);
+                // A nullable local that a smart cast made non-nil only warns (Q53).
+                let narrowed = self
+                    .local_of(side)
+                    .is_some_and(|local| self.cx.tcx.is_nullable(self.types.local(local)));
+                if narrowed {
+                    self.error(
+                        Diagnostic::warning(
+                            NARROWED_NIL_COMPARISON,
+                            other_span,
+                            "this comparison is always the same: the value isn't nil here",
+                        )
+                        .with_label(
+                            span,
+                            format!("this is {} here, after earlier checks", A(&shown)),
+                        )
+                        .with_label(other_span, "compared with `nil` here")
+                        .with_help("remove the comparison"),
+                    );
+                    return;
+                }
                 self.error(
                     Diagnostic::error(
                         INVALID_COMPARISON,
@@ -824,7 +848,10 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                     Some(annotation) => {
                         self.cx.validate_ty(annotation, TyPos::Value);
                         let ty = self.cx.lower_ty(annotation);
-                        self.expr(*init, Expect::Has(ty));
+                        let init_ty = self.expr(*init, Expect::Has(ty));
+                        self.set_local(*local, ty);
+                        // `let x: Int? = 5;` holds an `Int` until it's reassigned (Q49).
+                        self.assigned(*local, init_ty);
                         ty
                     }
                     None => self.let_inferred(*init),
@@ -836,18 +863,36 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 self.assign(*target, *op, *value);
                 false
             }
-            StmtKind::While { cond, body } => {
-                self.condition(*cond);
-                self.expr(*body, Expect::Discard);
+            StmtKind::While {
+                cond,
+                body: loop_body,
+            } => {
+                self.enter_loop(&[*cond, *loop_body]);
+                let head = self.facts.clone();
+                let branches = self.condition(*cond);
+                self.facts = branches.when_true;
+                self.expr(*loop_body, Expect::Discard);
+                // After a loop without `break`, its condition is false (Q52). Luau doesn't see
+                // that, so those facts are hidden.
+                self.facts = if self.breaks_out(*loop_body) {
+                    head
+                } else {
+                    let mut after = branches.when_false;
+                    after.hide_new(&head);
+                    after
+                };
                 false
             }
             StmtKind::For {
                 pat,
                 iterable,
-                body,
+                body: loop_body,
             } => {
                 self.for_loop(id, pat, *iterable);
-                self.expr(*body, Expect::Discard);
+                self.enter_loop(&[*loop_body]);
+                let head = self.facts.clone();
+                self.expr(*loop_body, Expect::Discard);
+                self.facts = head;
                 false
             }
             StmtKind::Expr(expr) => {
@@ -886,9 +931,13 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         let span = self.span(target);
         let target_ty = self.assign_target(target, span);
         self.types.expr_tys[target.index()] = target_ty;
+        let target_local = self.local_of(target);
         let binary = match op {
             AssignOp::Assign => {
-                self.expr(value, Expect::Has(target_ty));
+                let value_ty = self.expr(value, Expect::Has(target_ty));
+                if let Some(local) = target_local {
+                    self.assigned(local, value_ty);
+                }
                 return;
             }
             AssignOp::Add => BinaryOp::Add,
@@ -897,11 +946,14 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             AssignOp::Div => BinaryOp::Div,
             AssignOp::Rem => BinaryOp::Rem,
         };
-        // An index reads as `T?` (Q16), so `xs[i] += 1` needs the `nil` case handled first.
-        let read = if matches!(self.body.expr(target).kind, ExprKind::Index { .. }) {
-            self.cx.tcx.nullable(target_ty)
-        } else {
-            target_ty
+        // An index reads as `T?` (Q16), so `xs[i] += 1` needs the `nil` case handled first. A
+        // local reads as its narrowed type.
+        let read = match target_local {
+            _ if matches!(self.body.expr(target).kind, ExprKind::Index { .. }) => {
+                self.cx.tcx.nullable(target_ty)
+            }
+            Some(local) => self.read_local(target, local),
+            None => target_ty,
         };
         let value_ty = self.expr(value, Expect::Infer);
         let value_span = self.span(value);
@@ -909,6 +961,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         if !self.is_error(result) {
             let whole = Span::new(span.file(), span.start()..value_span.end());
             self.coerce(result, target_ty, whole);
+            if let Some(local) = target_local {
+                self.assigned(local, result);
+            }
         }
     }
 

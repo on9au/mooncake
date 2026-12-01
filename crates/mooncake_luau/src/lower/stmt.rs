@@ -168,12 +168,21 @@ impl BodyLowerer<'_, '_> {
             _ => return Err(Unsupported::new(span, "classes")),
         };
         let value = self.lower_expr(value, out)?;
-        let kind = match op {
-            None => LuauStmt::Assign {
+        let kind = match (op, self.types.cast(target)) {
+            (None, _) => LuauStmt::Assign {
                 target: place,
                 value,
             },
-            Some(op) => LuauStmt::CompoundAssign {
+            // Luau doesn't see the narrowing that makes `x` a number here: `x = (x :: T) + v`.
+            (Some(op), Some(ty)) => {
+                let ty = self.luau_type(ty, span)?;
+                let read = Expr::new(Luau::Cast(Box::new(place.clone()), ty), None);
+                LuauStmt::Assign {
+                    target: place,
+                    value: Expr::binary(op, read, value),
+                }
+            }
+            (Some(op), None) => LuauStmt::CompoundAssign {
                 op,
                 target: place,
                 value,

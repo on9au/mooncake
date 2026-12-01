@@ -1,0 +1,193 @@
+//! The null-safe operators `?:` and `?.` (§4.3).
+
+use mooncake_sema::Builtin;
+use mooncake_sema::hir::{ExprId, ExprKind, Node, Res, WhenArm, WhenCond};
+
+use super::{Block, BodyLowerer, Dest, Result};
+use crate::ast::{BinOp, Expr, ExprKind as Luau, Stmt, StmtKind};
+
+impl BodyLowerer<'_, '_> {
+    /// `a ?: b`. It becomes `a or b`, except when `a` may be `false` (a `Bool?`), when `b` needs
+    /// statements, and when `b` never finishes (`?: return`), which tests `a` with an `if`.
+    pub(super) fn elvis(
+        &mut self,
+        expr: ExprId,
+        lhs: ExprId,
+        rhs: ExprId,
+        out: &mut Block,
+    ) -> Result<Expr> {
+        let tcx = self.tcx();
+        let lhs_ty = self.types.expr(lhs);
+        let value = self.lower_expr(lhs, out)?;
+        // The right side never runs when the left can't be nil.
+        if !tcx.is_nullable(lhs_ty) {
+            return Ok(value);
+        }
+        let nil_test = |value: &Expr| Expr::binary(BinOp::Eq, value.clone(), Expr::nil());
+
+        if self.types.expr(rhs) == tcx.never {
+            // `let p = x ?: return;` tests `x` itself, so Luau refines it afterwards too.
+            let value = match self.body.expr(lhs).kind {
+                ExprKind::Path {
+                    res: Res::Local(local),
+                    ..
+                } => Expr::name(self.local_name(local)),
+                _ => self.stabilize(value, out),
+            };
+            let mut branch = Block::default();
+            self.lower_to(rhs, &Dest::Discard, &mut branch)?;
+            out.push(Stmt::new(
+                StmtKind::If {
+                    branches: vec![(nil_test(&value), branch.stmts)],
+                    else_body: None,
+                },
+                Some(self.body.expr(expr).span),
+            ));
+            return Ok(value);
+        }
+
+        // A block default assigns the result itself; anything else is tried as an expression.
+        let rhs_is_block = matches!(
+            &self.body.expr(rhs).kind,
+            ExprKind::Block { stmts, .. } if !stmts.is_empty()
+        );
+        let mut pre = Block::default();
+        let default = if rhs_is_block {
+            None
+        } else {
+            Some(self.lower_expr(rhs, &mut pre)?)
+        };
+        let may_be_false = tcx.non_null(lhs_ty) == tcx.bool;
+        if let Some(default) = &default
+            && pre.is_empty()
+            && !may_be_false
+        {
+            return Ok(Expr::binary(BinOp::Or, value, default.clone()));
+        }
+        let value = self.stabilize(value, out);
+        if let Some(default) = &default
+            && pre.is_empty()
+        {
+            return Ok(Expr::new(
+                Luau::IfElse {
+                    branches: vec![(Expr::binary(BinOp::Ne, value.clone(), Expr::nil()), value)],
+                    else_value: Box::new(default.clone()),
+                },
+                None,
+            ));
+        }
+        // The default needs statements: `local tmp: T` set in an `if`.
+        let temp = self.fresh.name("tmp");
+        let span = self.body.expr(expr).span;
+        let ty = self.luau_type(self.types.expr(expr), span)?;
+        out.push(Stmt::new(
+            StmtKind::Local {
+                name: temp.clone(),
+                ty: Some(ty),
+                value: None,
+            },
+            None,
+        ));
+        let mut else_body = pre;
+        match default {
+            Some(default) => else_body.push(assign(&temp, default)),
+            None => self.block_into(rhs, &Dest::Assign(temp.clone()), &mut else_body)?,
+        }
+        out.push(Stmt::new(
+            StmtKind::If {
+                branches: vec![(
+                    Expr::binary(BinOp::Ne, value.clone(), Expr::nil()),
+                    vec![assign(&temp, value)],
+                )],
+                else_body: Some(else_body.stmts),
+            },
+            Some(span),
+        ));
+        Ok(Expr::name(temp))
+    }
+
+    /// `a?.m(args)`: the call, with its arguments, only runs when `a` isn't nil.
+    pub(super) fn safe_call(
+        &mut self,
+        builtin: Builtin,
+        call: ExprId,
+        base: ExprId,
+        args: &[ExprId],
+        out: &mut Block,
+    ) -> Result<Expr> {
+        let span = self.body.expr(call).span;
+        let receiver = self.lower_expr(base, out)?;
+        let receiver = self.stabilize(receiver, out);
+        let mut branch = Block::default();
+        let args = self.lower_operands(args, &mut branch)?;
+        let value = self.builtin(builtin, call, receiver.clone(), args, &mut branch)?;
+        let test = Expr::binary(BinOp::Ne, receiver, Expr::nil());
+        let ty = self.types.expr(call);
+        if ty == self.tcx().unit {
+            // A method without a result is a statement: `if xs ~= nil then … end`.
+            out.push(Stmt::new(
+                StmtKind::If {
+                    branches: vec![(test, branch.stmts)],
+                    else_body: None,
+                },
+                Some(span),
+            ));
+            return Ok(Expr::nil());
+        }
+        if branch.is_empty() {
+            return Ok(Expr::new(
+                Luau::IfElse {
+                    branches: vec![(test, value)],
+                    else_value: Box::new(Expr::nil()),
+                },
+                None,
+            ));
+        }
+        let temp = self.fresh.name("tmp");
+        let luau_ty = self.luau_type(ty, span)?;
+        out.push(Stmt::new(
+            StmtKind::Local {
+                name: temp.clone(),
+                ty: Some(luau_ty),
+                value: None,
+            },
+            None,
+        ));
+        branch.push(assign(&temp, value));
+        out.push(Stmt::new(
+            StmtKind::If {
+                branches: vec![(test, branch.stmts)],
+                else_body: None,
+            },
+            Some(span),
+        ));
+        Ok(Expr::name(temp))
+    }
+
+    /// Whether a condition of these `when` arms contains statements, which could reassign the
+    /// subject before it's tested again.
+    pub(super) fn when_conds_have_statements(&self, arms: &[WhenArm]) -> bool {
+        let body = self.body;
+        arms.iter().flat_map(|arm| &arm.conds).any(|cond| {
+            let WhenCond::Expr(cond) = cond else {
+                return false;
+            };
+            let mut found = false;
+            body.walk(*cond, &mut |node| {
+                found |= matches!(node, Node::Stmt(_));
+                !found
+            });
+            found
+        })
+    }
+}
+
+fn assign(name: &str, value: Expr) -> Stmt {
+    Stmt::new(
+        StmtKind::Assign {
+            target: Expr::name(name),
+            value,
+        },
+        None,
+    )
+}

@@ -245,7 +245,15 @@ impl BodyLowerer<'_, '_> {
                 }
             }
             ExprKind::Path { res, .. } => match res {
-                Res::Local(local) => Expr::name(self.local_name(*local)),
+                Res::Local(local) => {
+                    let name = Expr::name(self.local_name(*local));
+                    match self.types.cast(expr) {
+                        Some(ty) => {
+                            Expr::new(Luau::Cast(Box::new(name), self.luau_type(ty, span)?), None)
+                        }
+                        None => name,
+                    }
+                }
                 Res::Def(def) => match &self.file.hir.def(*def).kind {
                     DefKind::Global(_) => {
                         let path = self.file.hir.path(*def);
@@ -267,7 +275,7 @@ impl BodyLowerer<'_, '_> {
                 };
                 Expr::unary(op, value)
             }
-            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, *lhs, *rhs, out)?,
+            ExprKind::Binary { op, lhs, rhs } => self.binary(expr, *op, *lhs, *rhs, out)?,
             ExprKind::Array(elems) => {
                 Expr::new(Luau::Table(self.lower_operands(elems, out)?), None)
             }
@@ -278,7 +286,6 @@ impl BodyLowerer<'_, '_> {
                 self.lower_to(expr, &Dest::Discard, out)?;
                 Expr::nil()
             }
-            ExprKind::Field { safe: true, .. } => return unsupported("`?.`"),
             ExprKind::Field { .. } | ExprKind::SelfRef | ExprKind::Super => {
                 return unsupported("classes");
             }
@@ -291,10 +298,17 @@ impl BodyLowerer<'_, '_> {
         Ok(lowered.with_span(span))
     }
 
-    fn binary(&mut self, op: BinaryOp, lhs: ExprId, rhs: ExprId, out: &mut Block) -> Result<Expr> {
+    fn binary(
+        &mut self,
+        expr: ExprId,
+        op: BinaryOp,
+        lhs: ExprId,
+        rhs: ExprId,
+        out: &mut Block,
+    ) -> Result<Expr> {
         let op = match op {
             BinaryOp::And | BinaryOp::Or => return self.short_circuit(op, lhs, rhs, out),
-            BinaryOp::Elvis => return Err(Unsupported::new(self.span(lhs), "`?:`")),
+            BinaryOp::Elvis => return self.elvis(expr, lhs, rhs, out),
             BinaryOp::Eq => BinOp::Eq,
             BinaryOp::Ne => BinOp::Ne,
             BinaryOp::Lt => BinOp::Lt,
@@ -368,7 +382,7 @@ impl BodyLowerer<'_, '_> {
                 },
                 None,
             )),
-            None => self.lower_to(rhs, &Dest::Assign(temp.clone()), &mut branch)?,
+            None => self.block_into(rhs, &Dest::Assign(temp.clone()), &mut branch)?,
         }
         out.push(Stmt::new(
             LuauStmt::If {
@@ -420,6 +434,7 @@ impl BodyLowerer<'_, '_> {
         match &expr.kind {
             Luau::Nil | Luau::Bool(_) | Luau::Number(_) | Luau::String(_) => true,
             Luau::Name(name) => !self.mutable.contains(name),
+            Luau::Cast(inner, _) => self.is_stable(inner),
             Luau::Field(base, _) => matches!(base.kind, Luau::Name(_)) && self.is_stable(base),
             _ => false,
         }
@@ -473,9 +488,12 @@ impl BodyLowerer<'_, '_> {
                 Ok(Expr::call(callee, args))
             }
             Some(CallRes::Builtin(builtin)) => {
-                let ExprKind::Field { base, .. } = self.body.expr(callee).kind else {
+                let ExprKind::Field { base, safe, .. } = self.body.expr(callee).kind else {
                     return Err(Unsupported::new(span, "this call"));
                 };
+                if safe {
+                    return self.safe_call(builtin, expr, base, args, out);
+                }
                 let operands: Vec<ExprId> =
                     std::iter::once(base).chain(args.iter().copied()).collect();
                 let mut values = self.lower_operands(&operands, out)?;
@@ -568,8 +586,29 @@ impl BodyLowerer<'_, '_> {
                 let subject = match subject {
                     Some(subject) => {
                         let ty = self.types.expr(*subject);
-                        let value = self.lower_expr(*subject, out)?;
-                        Some((self.stabilize(value, out), ty))
+                        // A local subject is tested directly, so Luau refines it in the arms
+                        // as the checker does. A mutable one is copied first if a condition's
+                        // statements could change it.
+                        let local = match body.expr(*subject).kind {
+                            ExprKind::Path {
+                                res: Res::Local(local),
+                                ..
+                            } => Some(local),
+                            _ => None,
+                        };
+                        let value = match local {
+                            Some(local)
+                                if !body.local(local).mutable
+                                    || !self.when_conds_have_statements(when_arms) =>
+                            {
+                                Expr::name(self.local_name(local))
+                            }
+                            _ => {
+                                let value = self.lower_expr(*subject, out)?;
+                                self.stabilize(value, out)
+                            }
+                        };
+                        Some((value, ty))
                     }
                     None => None,
                 };
@@ -754,7 +793,9 @@ fn contains_call(expr: &Expr) -> bool {
         Luau::Interp(parts) => parts
             .iter()
             .any(|p| matches!(p, InterpPart::Expr(e) if contains_call(e))),
-        Luau::Field(base, _) | Luau::Unary(_, base) | Luau::Paren(base) => contains_call(base),
+        Luau::Field(base, _) | Luau::Unary(_, base) | Luau::Paren(base) | Luau::Cast(base, _) => {
+            contains_call(base)
+        }
         Luau::Index(a, b) | Luau::Binary(_, a, b) => contains_call(a) || contains_call(b),
         Luau::IfElse {
             branches,

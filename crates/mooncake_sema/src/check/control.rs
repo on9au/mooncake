@@ -1,9 +1,11 @@
-//! `if` and `when`: joining branch types and `when` exhaustiveness (§3.3, §3.6).
+//! `if` and `when`: joining branch types and facts, and `when` exhaustiveness (§3.3, §3.4,
+//! §3.6).
 
 use mooncake_span::{Diagnostic, Span};
 
 use super::A;
 use super::body::{BodyChecker, Expect};
+use super::flow::{BranchEnd, Facts};
 use crate::codes::{CANNOT_INFER, NO_VALUE, NON_EXHAUSTIVE_WHEN, UNREACHABLE_ARM};
 use crate::hir::{ExprId, ExprKind, Literal, WhenArm, WhenCond};
 use crate::ty::TyId;
@@ -26,9 +28,20 @@ impl BodyChecker<'_, '_> {
         expect: Expect,
         span: Span,
     ) -> TyId {
-        self.condition(cond);
+        let entry = self.facts.clone();
+        let branches = self.condition(cond);
         let Some(else_branch) = else_branch else {
-            self.expr(then, Expect::Discard);
+            self.facts = branches.when_true;
+            let ty = self.expr(then, Expect::Discard);
+            let then_end = BranchEnd {
+                facts: self.facts.clone(),
+                diverges: self.divergence(then, ty),
+            };
+            let else_end = BranchEnd {
+                facts: branches.when_false,
+                diverges: None,
+            };
+            self.facts = self.join_branches(&entry, vec![then_end, else_end]);
             if let Expect::Has(expected) = expect
                 && expected != self.cx.tcx.unit
                 && !self.is_error(expected)
@@ -51,12 +64,42 @@ impl BodyChecker<'_, '_> {
             }
             return self.cx.tcx.unit;
         };
-        self.branches(&[then, else_branch], expect, "`if` and `else`")
+        let arms = vec![
+            (then, branches.when_true),
+            (else_branch, branches.when_false),
+        ];
+        self.branches(&entry, arms, None, expect, "`if` and `else`")
     }
 
-    /// Checks the branches of an `if` or `when` and returns the whole expression's type.
-    fn branches(&mut self, arms: &[ExprId], expect: Expect, what: &str) -> TyId {
-        let tys: Vec<TyId> = arms.iter().map(|&arm| self.expr(arm, expect)).collect();
+    /// Checks the arms of an `if` or `when`, each starting from its own facts, and returns the
+    /// whole expression's type. `fallthrough` is the facts when no arm runs.
+    fn branches(
+        &mut self,
+        entry: &Facts,
+        arms: Vec<(ExprId, Facts)>,
+        fallthrough: Option<Facts>,
+        expect: Expect,
+        what: &str,
+    ) -> TyId {
+        let mut tys = Vec::with_capacity(arms.len());
+        let mut ends = Vec::with_capacity(arms.len() + 1);
+        for &(arm, ref facts) in &arms {
+            self.facts = facts.clone();
+            let ty = self.expr(arm, expect);
+            tys.push(ty);
+            ends.push(BranchEnd {
+                facts: self.facts.clone(),
+                diverges: self.divergence(arm, ty),
+            });
+        }
+        if let Some(facts) = fallthrough {
+            ends.push(BranchEnd {
+                facts,
+                diverges: None,
+            });
+        }
+        self.facts = self.join_branches(entry, ends);
+
         let never = self.cx.tcx.never;
         if !tys.is_empty() && tys.iter().all(|&ty| ty == never) {
             return never;
@@ -65,7 +108,7 @@ impl BodyChecker<'_, '_> {
             Expect::Has(expected) => expected,
             Expect::Discard | Expect::Infer => {
                 let mut joined: Option<TyId> = None;
-                for (&arm, &ty) in arms.iter().zip(&tys) {
+                for (&(arm, _), &ty) in arms.iter().zip(&tys) {
                     if ty == never {
                         continue;
                     }
@@ -110,34 +153,70 @@ impl BodyChecker<'_, '_> {
         span: Span,
     ) -> TyId {
         let subject_ty = subject.map(|subject| (subject, self.expr(subject, Expect::Infer)));
+        let entry = self.facts.clone();
         let bool = self.cx.tcx.bool;
         let bool_subject = subject_ty.is_some_and(|(_, ty)| self.cx.tcx.non_null(ty) == bool);
+        // Arms narrow the subject when it's a local that lowering tests directly.
+        let subject_local = subject.and_then(|s| self.local_of(s));
+        let conds_hoist = arms
+            .iter()
+            .flat_map(|arm| &arm.conds)
+            .any(|cond| match cond {
+                WhenCond::Expr(cond) => self.may_hoist(*cond),
+                WhenCond::Else | WhenCond::Is { .. } => false,
+            });
+        let subject_visible =
+            subject_local.is_some_and(|local| !self.body.local(local).mutable || !conds_hoist);
+
         let mut coverage = Coverage::default();
         let mut has_type_test = false;
+        let mut arm_facts = Vec::with_capacity(arms.len());
         let body = self.body;
         for arm in arms {
             let arm_span = self.span(arm.body);
             let covered_before = self.covers(&coverage, subject_ty.map(|(_, ty)| ty));
             let mut adds_something = false;
+            // Each condition is tested when the earlier ones failed; the arm runs if any held.
+            let base = self.facts.clone();
+            let mut when_true: Vec<Facts> = Vec::new();
+            let mut is_else = false;
             for cond in &arm.conds {
                 match cond {
                     WhenCond::Else => {
+                        is_else = true;
                         adds_something |= !coverage.else_;
                         coverage.else_ = true;
                     }
                     WhenCond::Is { .. } => {
                         has_type_test = true;
                         adds_something = true;
+                        when_true.push(self.facts.clone());
                     }
                     WhenCond::Expr(cond) => {
                         let Some((subject, subject_ty)) = subject_ty else {
-                            self.condition(*cond);
+                            let branches = self.condition(*cond);
+                            when_true.push(branches.when_true);
+                            self.facts = branches.when_false;
                             adds_something = true;
                             continue;
                         };
                         let ty = self.expr(*cond, Expect::Infer);
-                        let (subject_span, cond_span) = (self.span(subject), self.span(*cond));
-                        self.check_comparable(subject_ty, subject_span, ty, cond_span);
+                        self.check_comparable((subject, subject_ty), (*cond, ty));
+                        let mut on_true = self.facts.clone();
+                        if let Some(local) = subject_local {
+                            let visible = subject_visible && !self.may_hoist(*cond);
+                            let (eq, ne) = self.equality_facts(subject, *cond);
+                            let saved = self.facts.clone();
+                            if let Some(ty) = eq {
+                                self.narrow(local, ty, visible);
+                                on_true = self.facts.clone();
+                                self.facts = saved;
+                            }
+                            if let Some(ty) = ne {
+                                self.narrow(local, ty, visible);
+                            }
+                        }
+                        when_true.push(on_true);
                         let flag = match body.expr(*cond).kind {
                             ExprKind::Literal(Literal::Bool(true)) if bool_subject => {
                                 Some(&mut coverage.true_)
@@ -155,6 +234,14 @@ impl BodyChecker<'_, '_> {
                     }
                 }
             }
+            let facts = if is_else {
+                base
+            } else {
+                let mut trues = when_true.into_iter();
+                let first = trues.next().unwrap_or_default();
+                trues.fold(first, |acc, facts| self.intersect(&acc, &facts))
+            };
+            arm_facts.push((arm.body, facts));
             if (covered_before || !adds_something) && !has_type_test {
                 self.types.unreachable.insert(arm.body);
                 self.error(
@@ -164,17 +251,16 @@ impl BodyChecker<'_, '_> {
                 );
             }
         }
-        let bodies: Vec<ExprId> = arms.iter().map(|arm| arm.body).collect();
-        let ty = self.branches(&bodies, expect, "the arms of `when`");
 
-        if !coverage.else_ && self.covers(&coverage, subject_ty.map(|(_, ty)| ty)) {
+        let covers = self.covers(&coverage, subject_ty.map(|(_, ty)| ty));
+        let fallthrough = (!covers).then(|| self.facts.clone());
+        let ty = self.branches(&entry, arm_facts, fallthrough, expect, "the arms of `when`");
+
+        if !coverage.else_ && covers {
             self.types.exhaustive.insert(id);
         }
         let must_be_exhaustive = expect != Expect::Discard || bool_subject;
-        if must_be_exhaustive
-            && !has_type_test
-            && !self.covers(&coverage, subject_ty.map(|(_, ty)| ty))
-        {
+        if must_be_exhaustive && !has_type_test && !covers {
             let keyword = Span::new(span.file(), span.start()..span.start() + 4);
             let missing = self.missing_cases(&coverage, subject_ty.map(|(_, ty)| ty));
             let shown = match subject_ty {

@@ -602,6 +602,125 @@ impl Body {
             .map(|(index, expr)| (ExprId::new(index), expr))
     }
 
+    /// Visits `root` and everything inside it, parents before children and in source order.
+    /// `visit` returns whether to descend into the node's children.
+    pub fn walk(&self, root: ExprId, visit: &mut dyn FnMut(Node) -> bool) {
+        if !visit(Node::Expr(root)) {
+            return;
+        }
+        let expr = |id: ExprId, visit: &mut dyn FnMut(Node) -> bool| self.walk(id, visit);
+        match &self.expr(root).kind {
+            ExprKind::Missing
+            | ExprKind::Literal(_)
+            | ExprKind::Path { .. }
+            | ExprKind::SelfRef
+            | ExprKind::Super
+            | ExprKind::Break
+            | ExprKind::Continue => {}
+            ExprKind::String(parts) => {
+                for part in parts {
+                    if let StrPart::Expr(e) = part {
+                        expr(*e, visit);
+                    }
+                }
+            }
+            ExprKind::Field { base, .. } => expr(*base, visit),
+            ExprKind::Call { callee, args } => {
+                expr(*callee, visit);
+                for &arg in args {
+                    expr(arg, visit);
+                }
+            }
+            ExprKind::Index { base, index } => {
+                expr(*base, visit);
+                expr(*index, visit);
+            }
+            ExprKind::Try(inner)
+            | ExprKind::Await(inner)
+            | ExprKind::Unary { expr: inner, .. }
+            | ExprKind::Is { expr: inner, .. } => expr(*inner, visit),
+            ExprKind::Binary { lhs, rhs, .. } => {
+                expr(*lhs, visit);
+                expr(*rhs, visit);
+            }
+            ExprKind::Range { start, end, .. } => {
+                expr(*start, visit);
+                expr(*end, visit);
+            }
+            ExprKind::Array(elems) => {
+                for &e in elems {
+                    expr(e, visit);
+                }
+            }
+            ExprKind::Block { stmts, tail } => {
+                for &stmt in stmts {
+                    self.walk_stmt(stmt, visit);
+                }
+                if let Some(tail) = tail {
+                    expr(*tail, visit);
+                }
+            }
+            ExprKind::If {
+                cond,
+                then,
+                else_branch,
+            } => {
+                expr(*cond, visit);
+                expr(*then, visit);
+                if let Some(e) = else_branch {
+                    expr(*e, visit);
+                }
+            }
+            ExprKind::When { subject, arms } => {
+                if let Some(subject) = subject {
+                    expr(*subject, visit);
+                }
+                for arm in arms {
+                    for cond in &arm.conds {
+                        if let WhenCond::Expr(cond) = cond {
+                            expr(*cond, visit);
+                        }
+                    }
+                    expr(arm.body, visit);
+                }
+            }
+            ExprKind::Specialize { subject, arms } => {
+                expr(*subject, visit);
+                for arm in arms {
+                    expr(arm.body, visit);
+                }
+            }
+            ExprKind::Return(value) => {
+                if let Some(value) = value {
+                    expr(*value, visit);
+                }
+            }
+        }
+    }
+
+    /// Visits a statement and everything inside it; see [`Body::walk`].
+    pub fn walk_stmt(&self, stmt: StmtId, visit: &mut dyn FnMut(Node) -> bool) {
+        if !visit(Node::Stmt(stmt)) {
+            return;
+        }
+        match &self.stmt(stmt).kind {
+            StmtKind::Let { init, .. } => self.walk(*init, visit),
+            StmtKind::Assign { target, value, .. } => {
+                self.walk(*target, visit);
+                self.walk(*value, visit);
+            }
+            StmtKind::While { cond, body } => {
+                self.walk(*cond, visit);
+                self.walk(*body, visit);
+            }
+            StmtKind::For { iterable, body, .. } => {
+                self.walk(*iterable, visit);
+                self.walk(*body, visit);
+            }
+            StmtKind::Expr(expr) => self.walk(*expr, visit),
+        }
+    }
+
     /// The number of expressions, so side tables can be indexed by [`ExprId`].
     pub fn expr_count(&self) -> usize {
         self.exprs.len()
@@ -1019,4 +1138,11 @@ pub enum ForPat {
     Tuple(Vec<LocalId>),
     /// No name, which the parser reported.
     Missing,
+}
+
+/// A node visited by [`Body::walk`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Node {
+    Expr(ExprId),
+    Stmt(StmtId),
 }

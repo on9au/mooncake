@@ -306,7 +306,8 @@ mod tests {
                       fn g(x: Int) -> Int { when { x < -5 => panic(\"low\"), else => x - 1 } }\n\
                       let a = 1;\nlet mut b = 2;\nlet c = 3;\n\
                       let xs: MutArray<Int> = [1, 2];\nlet m: MutMap<String, Int> = MutMap();\n\
-                      let w: Int? = nil;\nlet y = xs.indexOf(1);\nlet z = \"a\".find(\"a\");\n";
+                      let w: Int? = nil;\nlet y = xs.indexOf(1);\nlet z = \"a\".find(\"a\");\n\
+                      let mut ns: String? = nil;\nlet mut nm: Int? = w;\n";
         let fragments = [
             "let a = 1;",
             "b += a;",
@@ -332,6 +333,16 @@ mod tests {
             "{ let a = 5; print(a); }",
             "let n = (a + b) * -c / 2;",
             "let end = a.div(2) + 7.5.floor();",
+            "if ns != nil { print(ns.len()); }",
+            "if ns == nil { ns = \"v\"; } print(ns.len());",
+            "ns = z?.rep(2);",
+            "let q = ns?.upper() ?: \"none\";",
+            "let r = nm ?: { let t = 4; t };",
+            "if nm != nil && nm > 1 { b += nm; }",
+            "while nm == nil { nm = 3; } b += nm;",
+            "let o = when ns { nil => 0, \"v\" => 1, else => ns.len() };",
+            "nm = if b > 2 { nil } else { b };",
+            "for i in 0..2 { if nm == nil { continue; } b += nm; }",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()

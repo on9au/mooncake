@@ -61,7 +61,7 @@ error[E0301]: value of type `Int?` may be nil
     │               ──┬──  
     │                 ╰──── this may be nil
     │ 
-    │ Help: handle the `nil` case before using the value
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
 ────╯
 error[E0304]: cannot compare `Int` with `String`
     ╭─[ types/errors/operators.server.mc:12:16 ]

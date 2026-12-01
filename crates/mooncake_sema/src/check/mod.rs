@@ -11,6 +11,8 @@
 mod body;
 mod call;
 mod control;
+mod flow;
+mod nullable;
 
 use mooncake_span::{Diagnostic, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -72,6 +74,7 @@ pub struct BodyTypes {
     loops: FxHashMap<StmtId, LoopKind>,
     exhaustive: FxHashSet<ExprId>,
     unreachable: FxHashSet<ExprId>,
+    casts: FxHashMap<ExprId, TyId>,
 }
 
 impl BodyTypes {
@@ -107,6 +110,12 @@ impl BodyTypes {
     /// run without testing its condition.
     pub fn is_exhaustive(&self, when: ExprId) -> bool {
         self.exhaustive.contains(&when)
+    }
+
+    /// The type a read of a local must be cast to in Luau, because Luau's refinement doesn't see
+    /// the smart cast that narrowed it there (§4.3).
+    pub fn cast(&self, expr: ExprId) -> Option<TyId> {
+        self.casts.get(&expr).copied()
     }
 
     /// Whether the `when` arm with this body can never run, because earlier arms cover it.

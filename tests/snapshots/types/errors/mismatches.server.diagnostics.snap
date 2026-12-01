@@ -17,7 +17,7 @@ error[E0301]: value of type `Int?` may be nil
    │                  ──┬──  
    │                    ╰──── expected `Int`, but this may be nil
    │ 
-   │ Help: handle the `nil` case before using the value
+   │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
 ───╯
 error[E0302]: mismatched types: expected `Int`, found `Number`
    ╭─[ types/errors/mismatches.server.mc:7:18 ]

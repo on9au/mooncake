@@ -312,7 +312,8 @@ impl<'db> Printer<'db> {
             | ExprKind::Field(..)
             | ExprKind::Index(..)
             | ExprKind::Call(..)
-            | ExprKind::Paren(_) => self.prefix_expr(expr),
+            | ExprKind::Paren(_)
+            | ExprKind::Cast(..) => self.prefix_expr(expr),
             ExprKind::Unary(op, operand) => {
                 let parens = min_precedence > crate::ast::UNARY_PRECEDENCE;
                 if parens {
@@ -446,6 +447,13 @@ impl<'db> Printer<'db> {
             ExprKind::Paren(inner) => {
                 self.write("(");
                 self.expr(inner, 0);
+                self.write(")");
+            }
+            ExprKind::Cast(inner, ty) => {
+                self.write("(");
+                self.expr(inner, 0);
+                self.write(" :: ");
+                self.ty(ty);
                 self.write(")");
             }
             _ => {

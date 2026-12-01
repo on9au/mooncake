@@ -49,6 +49,9 @@ const RESERVED: &[&str] = &[
     "Instance",
     "Enum",
     "export",
+    "require",
+    "shared",
+    "_G",
     // Generated loops and discarded values use `_`.
     "_",
 ];

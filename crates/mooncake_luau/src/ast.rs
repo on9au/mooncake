@@ -223,6 +223,8 @@ pub(crate) enum ExprKind {
     Record(Vec<(String, Expr)>),
     /// `(expr)`, which also truncates a call to one value.
     Paren(Box<Expr>),
+    /// `(expr :: T)`, where Luau's refinement doesn't see a smart cast.
+    Cast(Box<Expr>, Type),
 }
 
 /// A piece of an interpolated string.

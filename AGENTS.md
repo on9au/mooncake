@@ -5,13 +5,13 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q48) is decided. One post-v1
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q53) is decided. One post-v1
   question is open (O1, `?.` versus Result `?`), to settle before M11.
-- M0 to M4 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with line/column
+- M0 to M5 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with line/column
   lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer and parser
   in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution and type
-  checking in `mooncake_sema`, and code generation in `mooncake_luau`. M5 (nullability: `?.`,
-  `?:`, smart casts) is next (DESIGN.md §8).
+  checking with smart casts in `mooncake_sema`, and code generation in `mooncake_luau`. M6
+  (classes and impl blocks) is next (DESIGN.md §8).
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -20,10 +20,19 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 - **Type checking (M4)** is `mooncake_sema::check`: bidirectional, with an `Expect` of `Discard`,
   `Infer` or `Has(ty)` (`check/body.rs`, `call.rs`, `control.rs`). Types are interned in `ty.rs`.
   Its result, `Typeck`, holds per-body side tables lowering reads: expression and local types,
-  what each call calls (`CallRes`), how each loop iterates (`LoopKind`), and which `when`s are
-  exhaustive without `else` or have unreachable arms. `T?` exists (array and map reads produce
-  it) but nothing narrows it yet. Classes, interfaces, `?.`, `?:`, `is`, `specialize`, `await` and
-  `?` get type `{error}` silently in the checker; lowering stops at them with `Unsupported`.
+  what each call calls (`CallRes`), how each loop iterates (`LoopKind`), which `when`s are
+  exhaustive without `else` or have unreachable arms, and which local reads need a cast.
+  Classes, interfaces, `is`, `specialize`, `await` and `?` get type `{error}` silently in the
+  checker; lowering stops at them with `Unsupported`.
+- **Smart casts (M5)** live in `check/flow.rs`: the checker carries `Facts` (narrowed local types)
+  through each body. `condition` splits them into the states where a condition is true and
+  false; branches join with `join_branches`; loops drop facts of locals they assign;
+  assignments narrow (Q49). Each fact records whether Luau's refinement sees it in the output.
+  That is decided by `may_hoist` (could lowering split the condition into statements?) and
+  `visibly_diverges` (does the exit lower to `return`/`break`/`continue`/`error`?). A read of a
+  fact Luau can't see is recorded in `Typeck::cast`, and lowering writes `(x :: T)`. `?.` and
+  `?:` are in `check/nullable.rs` and `lower/nullable.rs`. If lowering changes how it emits a
+  condition or exit, keep `may_hoist` and `visibly_diverges` conservative about it.
 - **Code generation (M4)** is `mooncake_luau::lower`: `lower/` builds a Luau AST (`ast.rs`) and
   `print.rs` writes it tab-indented while recording Source Map v3 mappings. `lower_expr` returns
   a value and pushes needed statements into a `Block`, which drops dead code after `return`,
@@ -153,6 +162,12 @@ These are tested facts; don't re-derive them.
 - **Exhaustiveness:** Luau doesn't know an `if`/`elseif` chain over `true`, `false` and `nil` is
   exhaustive and reports "Not all codepaths … return", so an exhaustive `when` lowers its last arm
   as `else`.
+- **Nil refinement (M5):** both solvers refine on `x ~= nil`, `x == nil`, `not (x == nil)`,
+  `x == "a"`, in `if` statements and `if`-expressions, after `return`/`error`/`break`/`continue`,
+  through `and` and through `or` before an early exit, and in `while x ~= nil do`. Neither refines
+  after a call to a user function returning `never`, after `while x == nil do … end`, or on an
+  annotated local initialized with a non-nil value; the old solver also doesn't after `x = 5`.
+  Casts from `T?` to `T` (`x :: string`) pass both.
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

@@ -76,20 +76,7 @@ impl BodyChecker<'_, '_> {
                     }
                 }
             }
-            ExprKind::Field {
-                base,
-                name,
-                name_span,
-                safe,
-                ..
-            } => {
-                if *safe {
-                    self.expr(*base, Expect::Infer);
-                    self.infer_args(args);
-                    return error;
-                }
-                self.method_call(id, *base, name, *name_span, args, span)
-            }
+            ExprKind::Field { .. } => self.method_call(id, callee, args),
             ExprKind::Path {
                 res: Res::Error, ..
             }
@@ -221,27 +208,38 @@ impl BodyChecker<'_, '_> {
         self.cx.tcx.intern(TyKind::MutMap(key, value))
     }
 
-    fn method_call(
-        &mut self,
-        id: ExprId,
-        base: ExprId,
-        name: &str,
-        name_span: Span,
-        args: &[ExprId],
-        span: Span,
-    ) -> TyId {
+    /// `base.name(args)` or `base?.name(args)`, where `callee` is the member access.
+    fn method_call(&mut self, id: ExprId, callee: ExprId, args: &[ExprId]) -> TyId {
         let error = self.cx.tcx.error;
+        let span = self.span(id);
+        let body = self.body;
+        let ExprKind::Field {
+            base,
+            ref name,
+            name_span,
+            safe,
+            ..
+        } = body.expr(callee).kind
+        else {
+            self.infer_args(args);
+            return error;
+        };
         // `Point.make()` and engine statics are checked with classes and bindings.
         if self.is_type_path(base) {
             self.infer_args(args);
             return error;
         }
-        let recv = self.expr(base, Expect::Infer);
+        let mut recv = self.expr(base, Expect::Infer);
+        if safe && !self.is_error(recv) {
+            let base_span = self.span(base);
+            self.warn_never_nil(recv, base_span, "?.");
+            recv = self.cx.tcx.non_null(recv);
+        }
         let Some(method) = self.lookup_member(recv, base, name, name_span) else {
             self.infer_args(args);
             return error;
         };
-        if method.builtin == Builtin::Enumerate && self.loop_enumerate != Some(id) {
+        if method.builtin == Builtin::Enumerate && (safe || self.loop_enumerate != Some(id)) {
             self.infer_args(args);
             self.error(
                 Diagnostic::error(
@@ -263,11 +261,32 @@ impl BodyChecker<'_, '_> {
             .iter()
             .map(|&ty| self.cx.tcx.subst(ty, &method.subst))
             .collect();
+        if !safe {
+            self.check_args(name, &params, sig.variadic, args, span);
+            self.types
+                .calls
+                .insert(id, CallRes::Builtin(method.builtin));
+            return self.cx.tcx.subst(sig.ret, &method.subst);
+        }
+        // `a?.m(args)` only evaluates the arguments when `a` isn't nil, and a local `a` is
+        // non-nil while they run.
+        let entry = self.facts.clone();
+        if let Some(local) = self.local_of(base) {
+            let visible = !self.may_hoist(id);
+            self.narrow(local, recv, visible);
+        }
         self.check_args(name, &params, sig.variadic, args, span);
+        let after = self.facts.clone();
+        self.facts = self.intersect(&entry, &after);
         self.types
             .calls
             .insert(id, CallRes::Builtin(method.builtin));
-        self.cx.tcx.subst(sig.ret, &method.subst)
+        let ret = self.cx.tcx.subst(sig.ret, &method.subst);
+        if ret == self.cx.tcx.unit {
+            ret
+        } else {
+            self.cx.tcx.nullable(ret)
+        }
     }
 
     /// A member access that isn't called.
@@ -276,9 +295,11 @@ impl BodyChecker<'_, '_> {
         if self.is_type_path(base) {
             return error;
         }
-        let recv = self.expr(base, Expect::Infer);
-        if safe {
-            return error;
+        let mut recv = self.expr(base, Expect::Infer);
+        if safe && !self.is_error(recv) {
+            let base_span = self.span(base);
+            self.warn_never_nil(recv, base_span, "?.");
+            recv = self.cx.tcx.non_null(recv);
         }
         if self.lookup_member(recv, base, name, name_span).is_some() {
             self.error(

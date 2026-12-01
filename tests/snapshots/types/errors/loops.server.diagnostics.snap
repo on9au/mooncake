@@ -73,5 +73,5 @@ error[E0301]: value of type `Array<Int>?` may be nil
     │          ──┬──  
     │            ╰──── this may be nil
     │ 
-    │ Help: handle the `nil` case before using the value
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
 ────╯

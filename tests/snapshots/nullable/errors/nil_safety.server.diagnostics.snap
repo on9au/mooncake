@@ -1,0 +1,79 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/nullable/errors/nil_safety.server.mc
+---
+error[E0301]: value of type `String?` may be nil
+   ╭─[ nullable/errors/nil_safety.server.mc:7:16 ]
+   │
+ 7 │         return x.len();
+   │                ┬  
+   │                ╰── this may be nil
+   │ 
+   │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+───╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/nil_safety.server.mc:19:14 ]
+    │
+ 19 │         n += x.len();
+    │              ┬  
+    │              ╰── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/nil_safety.server.mc:29:5 ]
+    │
+ 29 │     s.len()
+    │     ┬  
+    │     ╰── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/nil_safety.server.mc:42:5 ]
+    │
+ 42 │     found.len()
+    │     ──┬──  
+    │       ╰──── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/nil_safety.server.mc:50:5 ]
+    │
+ 50 │     s.len()
+    │     ┬  
+    │     ╰── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/nil_safety.server.mc:55:16 ]
+    │
+ 55 │         return a.len();
+    │                ┬  
+    │                ╰── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0301]: value of type `Int?` may be nil
+    ╭─[ nullable/errors/nil_safety.server.mc:61:9 ]
+    │
+ 61 │ let y = x + 1;
+    │         ┬  
+    │         ╰── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0309]: the sides of `?:` have incompatible types `Int` and `String`
+    ╭─[ nullable/errors/nil_safety.server.mc:62:18 ]
+    │
+ 62 │ let mixed = x ?: "zero";
+    │             ┬    ───┬──  
+    │             ╰──────────── this is an `Int?`
+    │                     │    
+    │                     ╰──── this is a `String`
+    │ 
+    │ Help: give a default of the left side's type
+────╯

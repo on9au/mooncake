@@ -6,6 +6,7 @@
 
 mod builtin;
 mod expr;
+mod nullable;
 mod stmt;
 
 use mooncake_sema::hir::{

@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every v1 question (Q1–Q48) is decided;
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q53) is decided;
 one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -542,9 +542,12 @@ holes break `#`, and a nil map value is just a missing key.
 Operators:
 
 * `a?.b` and `a?.m()`: if `a` is nil the result is nil, otherwise the access. Result type `B?`.
-  As in Kotlin, `?.` doesn't short-circuit the rest of the chain, so you write `a?.b?.c`.
+  As in Kotlin, `?.` doesn't short-circuit the rest of the chain, so you write `a?.b?.c`. The
+  arguments of `a?.m(args)` are only evaluated when `a` isn't nil. A method without a result
+  gives `Unit`, so `xs?.push(v);` is a statement.
 * `a ?: b`: if `a` is non-nil the result is `a`, otherwise `b`. With `a: A?` and `b: B`, the result is
-  `LUB(A, B)`. If `b` is `Never` the result is `A`.
+  `LUB(A, B)`. If `b` is `Never` the result is `A`. `b` is only evaluated when `a` is nil.
+* `?.` or `?:` on a value that can't be nil is a warning (W0301, Q50).
 * No `!!` (Q8). Use `?: panic("…")` or `?: return`.
 
 **Smart casts.** The checker runs a flow-sensitive pass over each function body and tracks
@@ -555,17 +558,31 @@ Sources of facts:
 | Condition | True branch | False branch |
 |---|---|---|
 | `x != nil` | `x: T` | `x: nil`-only |
-| `x == nil` | — | `x: T` |
+| `x == nil` | `x: nil`-only | `x: T` |
+| `x == v`, `v` not nullable (Q51) | `x: T` | — |
 | `x is C` (§3.8) | `x: C` | `x` excludes `C` |
 | `!e` | swaps facts | |
 | `a && b` | facts(a, true) ∪ facts(b, true) | facts(a, false) ∩ facts(b, false) |
 | `a \|\| b` | facts(a, true) ∩ facts(b, true) | facts(a, false) ∪ facts(b, false) |
 | `when (x) { is C => … }` | each arm sees `x: C`. Later arms see the earlier cases excluded. | |
 
+A `when x` arm with a value or `nil` condition narrows `x` like `x == v`. The right side of `&&`
+sees the left's true facts, and the right side of `||` its false facts.
+
+* **Assignments (Q49).** Assigning a non-nil value to a nullable local, or initializing a nullable
+  `let`, narrows it to non-nil until its next assignment: after `let mut x: Int? = nil; x = 5;`,
+  `x` is an `Int`. Assigning `nil` only forgets earlier facts.
 * **Flow into the rest of the block.** If a branch's type is `Never`, the opposite facts continue
-  after it. That covers `if x == nil { return; }` and `let p = x ?: return;`.
+  after it. That covers `if x == nil { return; }` and `let p = x ?: return;` (which also narrows
+  `x`).
 * **Join points** take the intersection of facts.
-* **Loops.** On loop entry, facts are dropped for variables assigned in the loop.
+* **Loops.** On loop entry, facts are dropped for variables assigned in the loop. After a `while`
+  loop with no `break` out of it, the condition's false facts hold (Q52):
+  `while x == nil { x = next(); }` leaves `x` non-nil. After a `for` loop, only the facts from
+  before it remain, minus those of variables it assigns.
+* **Comparisons the facts decide (Q53).** `x == nil` where a smart cast has made a nullable local
+  non-nil is a warning (W0304), not an error: the comparison is always the same. On a type that
+  is never nullable, it stays error E0304.
 
 **Stability.** Only some variables can be smart-cast:
 
@@ -992,24 +1009,34 @@ total += limit
 
 | mooncake | Luau |
 |---|---|
-| `a?.b` (a is a local) | `if a ~= nil then a.b else nil`, or `a and a.b` when `a.b` can't be `false` |
-| `f()?.b` | `local tmp = f()` hoisted, then as above |
+| `a?.m()` (a is a local) | `if a ~= nil then <call> else nil` |
+| `f()?.m()` | `local tmp = f()` hoisted, then as above |
+| `xs?.push(v)` (no result) | `if xs ~= nil then table.insert(xs, v) end` |
 | `a ?: b`, `a` not `Bool?` | `a or b` |
 | `a ?: b`, `a: Bool?` | `if a ~= nil then a else b` |
-| `let p = x ?: return;` | `local p = x` / `if p == nil then return end` |
+| `a ?: { stmts; v }` | `local tmp: T` / `if a ~= nil then tmp = a else stmts; tmp = v end` |
+| `let p = x ?: return;` | `if x == nil then return end` / `local p = x` (tests `x` so Luau refines it too) |
+
+A call or default that needs statements runs them inside the `if`, so it's still only evaluated
+when needed.
 
 **Making Luau see the same narrowing.** Codegen relies on Luau's own refinement where it reliably
 applies. These cases were verified under both solvers:
 
-* `x ~= nil`, `x == nil`
-* early `return`/`error`
-* `and` chains
+* `x ~= nil`, `x == nil`, `not (x == nil)`, and `x == "a"` with a non-nil value
+* `if` statements and `if` expressions, including `elseif` chains
+* early `return`/`error`, and `break`/`continue` in loops
+* `and` chains, and `or` before an early exit
+* `while x ~= nil do`
 * singleton tag checks
 * `x:IsA("Part")` on engine types: luau-lsp's Roblox definitions refine on it. That was verified
   with the pinned definitions under both solvers, and an unrefined access is correctly rejected.
 
-Everything else gets an explicit downcast. When a narrowed variable is used more than once in a
-region, codegen binds it once (`local part = child :: BasePart`) instead of casting at every use.
+Luau doesn't refine after an assignment (old solver), after an initializer of an annotated local,
+after a call to a function returning `never`, after a `while` loop, or on a condition that codegen
+had to split into statements. The checker records which of its facts come from such places, and
+codegen casts each use of those: `#(s :: string)`, or `x = (x :: number) + 1` for compound
+assignment. A local `when` subject is tested by name, so its arms refine as the checker's do.
 
 ### 4.4 Primitives, strings, arrays
 
@@ -1429,8 +1456,8 @@ mooncake/
 ├── crates/
 │   ├── mooncake_span/         # FileId, Span, SourceDb, Diagnostic, ariadne rendering
 │   ├── mooncake_syntax/       # lexer, lossless CST (rowan) + typed AST layer, parser + recovery, tree dump (Q22)
-│   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control}; later class, impl, flow
-│   ├── mooncake_luau/         # lower/ (HIR → Luau AST), ast, print, source_map, names
+│   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control,flow,nullable}; later class, impl
+│   ├── mooncake_luau/         # lower/ (HIR → Luau AST, incl. nullable), ast, print, source_map, names
 │   ├── mooncake_driver/       # pipeline (analyze, compile), manifest, build; later bindings loading
 │   └── mooncake_cli/          # `mooncake build|check|explain` (bin: mooncake)
 ├── xtask/                     # gen-bindings
@@ -1789,6 +1816,11 @@ let path = await pool.solve(req);
 | Q46 | Maps are created with `MutMap()`, whose type arguments come from the expected type; no map literal. Empty arrays are `[]` with an expected type (§4.4) |
 | Q47 | An `if`/`when` statement discards its arms' values; a function without `-> T` whose body ends in a value is an error (§3.3) |
 | Q48 | Smaller M4 defaults: what can be interpolated, string ordering, `Int` range bounds, annotation-less `[]` and `nil` are errors, `Unit` can't be bound, the bounds-check message, `enumerate()` only in `for`, unordered map iteration, `-` keeps `Int`, `!` takes only `Bool` (§3.3, §4.4) |
+| Q49 | Assigning a non-nil value to a nullable local, or initializing it with one, narrows it until the next assignment, as in Kotlin (§3.4) |
+| Q50 | `?.` or `?:` on a value that can't be nil is a warning (§3.4) |
+| Q51 | `x == v` with a non-nullable `v` narrows `x` to non-nil when true (§3.4) |
+| Q52 | After a `while` loop with no `break` out of it, its condition's false facts hold (§3.4) |
+| Q53 | Comparing a smart-cast, non-nil local with `nil` is a warning; on a never-nullable type it stays an error (§3.4) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

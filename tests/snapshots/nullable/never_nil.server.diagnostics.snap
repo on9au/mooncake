@@ -1,0 +1,34 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/nullable/never_nil.server.mc
+---
+warning[W0304]: this comparison is always the same: the value isn't nil here
+   ╭─[ nullable/never_nil.server.mc:6:16 ]
+   │
+ 6 │     if name == nil {
+   │        ──┬─    ─┬─  
+   │          ╰────────── this is a `String` here, after earlier checks
+   │                 │   
+   │                 ╰─── compared with `nil` here
+   │ 
+   │ Help: remove the comparison
+───╯
+warning[W0301]: `?:` is unnecessary: this value is never nil
+    ╭─[ nullable/never_nil.server.mc:13:9 ]
+    │
+ 13 │ let a = n ?: 0;
+    │         ┬  
+    │         ╰── this is an `Int`, which can't be nil
+    │ 
+    │ Help: remove `?:` and its right side
+────╯
+warning[W0301]: `?.` is unnecessary: this value is never nil
+    ╭─[ nullable/never_nil.server.mc:15:9 ]
+    │
+ 15 │ let l = s?.len();
+    │         ┬  
+    │         ╰── this is a `String`, which can't be nil
+    │ 
+    │ Help: use `.` instead
+────╯

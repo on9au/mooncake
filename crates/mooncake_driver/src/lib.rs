@@ -1,11 +1,19 @@
 //! Runs the compiler pipeline and collects outputs and diagnostics.
 //!
-//! The pipeline is lexing, parsing and name resolution so far; later phases add themselves to
-//! [`analyze`].
+//! [`analyze`] lexes, parses, resolves and type-checks one file, [`compile`] also generates its
+//! Luau, and [`build`] compiles a whole project.
 
-use mooncake_sema::Hir;
-use mooncake_span::{CodeDoc, Diagnostic, FileId, SourceDb};
+mod build;
+mod manifest;
+
+use mooncake_sema::{Hir, Typeck};
+use mooncake_span::{CodeDoc, Diagnostic, FileId, Severity, SourceDb};
 use mooncake_syntax::FileKind;
+use thiserror::Error;
+
+pub use build::{BuildError, BuildOptions, BuildReport, build};
+pub use manifest::{Build, Contexts, MANIFEST_NAME, Manifest, Package, Project, ProjectError};
+pub use mooncake_luau::{LowerOptions, LuauFile, SourceMap, Unsupported};
 
 /// The prelude's file name in a [`SourceDb`], as diagnostics show it.
 pub const PRELUDE_NAME: &str = "prelude.d.mc";
@@ -34,19 +42,22 @@ pub fn add_prelude(db: &mut SourceDb) -> FileId {
 pub struct Analysis {
     /// The resolved program: the file plus the declaration files it was given.
     pub hir: Hir,
+    /// The types of every body.
+    pub typeck: Typeck,
     /// Every diagnostic, the declaration files' included, ordered by file and position.
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Runs every phase that exists over `file`, with `declarations` (such as the prelude from
-/// [`add_prelude`]) in scope.
+/// Parses and resolves `file`, with `declarations` (such as the prelude from [`add_prelude`])
+/// in scope, and stops before type checking.
 ///
-/// Each file's grammar follows its name: `.d.mc` files are declaration files.
+/// Each file's grammar follows its name: `.d.mc` files are declaration files. The diagnostics
+/// are ordered by file and position.
 ///
 /// # Panics
 ///
 /// Panics if a file came from a different database.
-pub fn analyze(db: &SourceDb, declarations: &[FileId], file: FileId) -> Analysis {
+pub fn resolve(db: &SourceDb, declarations: &[FileId], file: FileId) -> mooncake_sema::Resolved {
     let parses: Vec<_> = declarations
         .iter()
         .chain([&file])
@@ -58,11 +69,79 @@ pub fn analyze(db: &SourceDb, declarations: &[FileId], file: FileId) -> Analysis
         .collect();
     let resolved = mooncake_sema::resolve(db, &parses);
     diagnostics.extend(resolved.diagnostics);
-    diagnostics.sort_by_key(|d| (d.span().file(), d.span().start(), d.span().end()));
-    Analysis {
+    sort(&mut diagnostics);
+    mooncake_sema::Resolved {
         hir: resolved.hir,
         diagnostics,
     }
+}
+
+/// Runs every phase up to type checking over `file`, with `declarations` (such as the prelude
+/// from [`add_prelude`]) in scope.
+///
+/// # Panics
+///
+/// Panics if a file came from a different database.
+pub fn analyze(db: &SourceDb, declarations: &[FileId], file: FileId) -> Analysis {
+    let resolved = resolve(db, declarations, file);
+    let mut diagnostics = resolved.diagnostics;
+    let checked = mooncake_sema::check(&resolved.hir);
+    diagnostics.extend(checked.diagnostics);
+    sort(&mut diagnostics);
+    Analysis {
+        hir: resolved.hir,
+        typeck: checked.typeck,
+        diagnostics,
+    }
+}
+
+fn sort(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by_key(|d| (d.span().file(), d.span().start(), d.span().end()));
+}
+
+/// One file run through every phase.
+#[derive(Debug)]
+pub struct Compilation {
+    /// The analysis, with every diagnostic.
+    pub analysis: Analysis,
+    /// The generated Luau, or why there is none.
+    pub output: Result<LuauFile, CompileError>,
+}
+
+/// Why a file produced no Luau.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CompileError {
+    /// The diagnostics include an error.
+    #[error("the file has errors")]
+    Errors,
+    /// The file uses a feature code generation doesn't support yet.
+    #[error(transparent)]
+    Unsupported(#[from] Unsupported),
+}
+
+/// Runs every phase over `file`, generating Luau when there are no errors.
+///
+/// # Panics
+///
+/// Panics if a file came from a different database.
+pub fn compile(
+    db: &SourceDb,
+    declarations: &[FileId],
+    file: FileId,
+    options: LowerOptions,
+) -> Compilation {
+    let analysis = analyze(db, declarations, file);
+    let has_errors = analysis
+        .diagnostics
+        .iter()
+        .any(|d| d.severity() == Severity::Error);
+    let output = if has_errors {
+        Err(CompileError::Errors)
+    } else {
+        mooncake_luau::lower(db, &analysis.hir, &analysis.typeck, file, options)
+            .map_err(CompileError::from)
+    };
+    Compilation { analysis, output }
 }
 
 #[cfg(test)]
@@ -210,11 +289,123 @@ mod tests {
             let mut db = SourceDb::new();
             let prelude = add_prelude(&mut db);
             let file = db.add(name, text).unwrap();
-            let analysis = analyze(&db, &[prelude], file);
-            for diagnostic in &analysis.diagnostics {
+            let compiled = compile(&db, &[prelude], file, LowerOptions::default());
+            for diagnostic in &compiled.analysis.diagnostics {
                 diagnostic.render(&db, mooncake_span::ColorChoice::Never);
             }
-            mooncake_sema::dump_file(&db, &analysis.hir, file);
+            mooncake_sema::dump_file(&db, &compiled.analysis.hir, file);
+        }
+    }
+
+    /// Programs made of well-formed statements in random orders mostly type-check, so they
+    /// exercise lowering: it must not panic, and every program that checks must lower, because
+    /// the statements only use features code generation supports.
+    #[test]
+    fn checked_programs_always_lower() {
+        let header = "fn f(x: Int) -> Int { if x > 0 { return x; } g(x) }\n\
+                      fn g(x: Int) -> Int { when { x < -5 => panic(\"low\"), else => x - 1 } }\n\
+                      let a = 1;\nlet mut b = 2;\nlet c = 3;\n\
+                      let xs: MutArray<Int> = [1, 2];\nlet m: MutMap<String, Int> = MutMap();\n\
+                      let w: Int? = nil;\nlet y = xs.indexOf(1);\nlet z = \"a\".find(\"a\");\n";
+        let fragments = [
+            "let a = 1;",
+            "b += a;",
+            "print(a, b);",
+            "if a > 0 { print(a); } else { b = 3; }",
+            "for i in 0..3 { print(i); }",
+            "xs.push(a);",
+            "xs[0] = b;",
+            "m[\"k\"] = a;",
+            "let s = \"v${a} $b\";",
+            "while b < 5 { b += 1; if b == 4 { break; } }",
+            "let c = when a { 1 => 2, 3, 4 => { let t = a; t }, else => 5 };",
+            "print(f(a));",
+            "let d = { let e = a; e * 2 };",
+            "let q = a > 0 && { b += 1; true };",
+            "for (k, v) in m { print(k, v); }",
+            "for (i, x) in xs.enumerate() { print(i, x, xs[i]); }",
+            "let y = xs.indexOf(2);",
+            "let z = \"ab\".find(\"b\");",
+            "print(xs.last(), xs.removeAt(b), m.keys().len());",
+            "let w: Int? = if b > 2 { nil } else { b };",
+            "print(\"${w} ${y} ${z}\");",
+            "{ let a = 5; print(a); }",
+            "let n = (a + b) * -c / 2;",
+            "let end = a.div(2) + 7.5.floor();",
+        ];
+        let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
+            .ok()
+            .and_then(|rounds| rounds.parse().ok())
+            .unwrap_or(2_000u32);
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut lowered = 0;
+        for _ in 0..rounds {
+            let len = 1 + (next() % 14) as usize;
+            let text: String = (0..len)
+                .map(|_| fragments[(next() % fragments.len() as u64) as usize])
+                .collect::<Vec<_>>()
+                .join("\n");
+            let text = format!("{header}{text}");
+            if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
+                eprintln!("{text:?}");
+            }
+            let mut db = SourceDb::new();
+            let prelude = add_prelude(&mut db);
+            let file = db.add("a.server.mc", text.clone()).unwrap();
+            let compiled = compile(&db, &[prelude], file, LowerOptions::default());
+            match compiled.output {
+                Ok(_) => lowered += 1,
+                Err(CompileError::Errors) => {}
+                Err(CompileError::Unsupported(unsupported)) => {
+                    panic!("{unsupported} in:\n{text}")
+                }
+            }
+        }
+        assert!(
+            lowered > rounds / 2,
+            "only {lowered} of {rounds} programs checked"
+        );
+    }
+
+    /// Every method the prelude declares on a built-in type has a lowering.
+    #[test]
+    fn every_builtin_method_has_a_lowering() {
+        let mut db = SourceDb::new();
+        let prelude = add_prelude(&mut db);
+        let file = db.add("empty.mc", "").unwrap();
+        let analysis = analyze(&db, &[prelude], file);
+        let hir = &analysis.hir;
+        let lang = hir.lang;
+        let classes = [
+            lang.number,
+            lang.int,
+            lang.string,
+            lang.array,
+            lang.mut_array,
+            lang.map,
+            lang.mut_map,
+        ];
+        for class in classes.into_iter().flatten() {
+            let mooncake_sema::hir::DefKind::Class(c) = &hir.def(class).kind else {
+                panic!("{} isn't a class", hir.path(class));
+            };
+            for &member in &c.members {
+                let member = hir.def(member);
+                if matches!(member.kind, mooncake_sema::hir::DefKind::Fn(_)) {
+                    assert!(
+                        mooncake_sema::Builtin::lookup(&lang, class, &member.name).is_some(),
+                        "`{}.{}` has no lowering",
+                        hir.path(class),
+                        member.name
+                    );
+                }
+            }
         }
     }
 
@@ -243,6 +434,7 @@ mod tests {
             ("MutArray", lang.mut_array),
             ("Map", lang.map),
             ("MutMap", lang.mut_map),
+            ("panic", lang.panic),
         ] {
             assert!(def.is_some(), "the prelude doesn't declare `{name}`");
         }

@@ -23,6 +23,19 @@ pub struct SourceDb {
 struct SourceFile {
     name: String,
     text: String,
+    /// The byte offset where each line starts; the first is always 0.
+    line_starts: Vec<u32>,
+}
+
+/// A position in a file as a 0-based line and column.
+///
+/// The column counts UTF-16 code units, as source maps and the Language Server Protocol do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LineCol {
+    /// The 0-based line.
+    pub line: u32,
+    /// The 0-based column, in UTF-16 code units.
+    pub col: u32,
 }
 
 impl SourceDb {
@@ -53,7 +66,16 @@ impl SourceDb {
             });
         }
         let id = u32::try_from(self.files.len()).expect("fewer than 2^32 source files");
-        self.files.push(SourceFile { name, text });
+        let line_starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(at, _)| {
+                u32::try_from(at + 1).expect("the length check keeps offsets within u32")
+            }))
+            .collect();
+        self.files.push(SourceFile {
+            name,
+            text,
+            line_starts,
+        });
         Ok(FileId(id))
     }
 
@@ -73,6 +95,28 @@ impl SourceDb {
     /// Panics if `file` came from a different database.
     pub fn text(&self, file: FileId) -> &str {
         &self.file(file).text
+    }
+
+    /// Converts a byte offset into a line and a UTF-16 column. An offset inside a multi-byte
+    /// character counts as that character's start, and offsets past the end count as the end.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `file` came from a different database.
+    pub fn line_col(&self, file: FileId, offset: u32) -> LineCol {
+        let file = self.file(file);
+        let line = file.line_starts.partition_point(|&start| start <= offset) - 1;
+        let start = file.line_starts[line] as usize;
+        let end = (offset as usize).min(file.text.len());
+        let col: usize = file.text[start..]
+            .char_indices()
+            .take_while(|&(at, _)| start + at < end)
+            .map(|(_, c)| c.len_utf16())
+            .sum();
+        LineCol {
+            line: u32::try_from(line).expect("a file has fewer than 2^32 lines"),
+            col: u32::try_from(col).expect("a line has fewer than 2^32 columns"),
+        }
     }
 
     /// Returns the ids of all files, in the order they were added.
@@ -117,6 +161,24 @@ mod tests {
         assert_eq!(db.text(a), "let x = 1;");
         assert_eq!(db.text(b), "");
         assert_eq!(db.files().collect::<Vec<_>>(), [a, b]);
+    }
+
+    #[test]
+    fn line_col_counts_lines_and_utf16_columns() {
+        let mut db = SourceDb::new();
+        let file = db.add("a.mc", "ab\nh\u{e9}\u{1F600}x\n").unwrap();
+        let at = |offset| {
+            let lc = db.line_col(file, offset);
+            (lc.line, lc.col)
+        };
+        assert_eq!(at(0), (0, 0));
+        assert_eq!(at(2), (0, 2));
+        assert_eq!(at(3), (1, 0));
+        // `é` is 2 bytes and 1 UTF-16 unit; the emoji is 4 bytes and 2 units.
+        assert_eq!(at(6), (1, 2));
+        assert_eq!(at(10), (1, 4));
+        assert_eq!(at(12), (2, 0));
+        assert_eq!(at(99), (2, 0));
     }
 
     #[test]

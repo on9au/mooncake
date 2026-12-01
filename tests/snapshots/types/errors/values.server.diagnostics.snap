@@ -1,0 +1,62 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/values.server.mc
+---
+error[E0311]: this produces no value, so there's nothing to bind
+   ╭─[ types/errors/values.server.mc:8:14 ]
+   │
+ 8 │ let result = log("hi");
+   │              ────┬────  
+   │                  ╰────── this produces no value
+───╯
+error[E0311]: array elements must be values
+   ╭─[ types/errors/values.server.mc:9:16 ]
+   │
+ 9 │ let wrapped = [log("a")];
+   │                ────┬───  
+   │                    ╰───── this produces no value
+───╯
+error[E0312]: a `MutArray<Int>` can't be interpolated into a string
+    ╭─[ types/errors/values.server.mc:11:16 ]
+    │
+ 11 │ print("xs is ${xs}");
+    │                ─┬  
+    │                 ╰── this is a `MutArray<Int>`
+    │ 
+    │ Help: only `Int`, `Number`, `String` and `Bool` values, or nullable ones, can be interpolated
+────╯
+error[E0311]: this produces no value to interpolate
+    ╭─[ types/errors/values.server.mc:12:17 ]
+    │
+ 12 │ print("logged ${log("b")}");
+    │                 ────┬───  
+    │                     ╰───── this produces no value
+────╯
+error[E0313]: cannot index into a `String`
+    ╭─[ types/errors/values.server.mc:13:14 ]
+    │
+ 13 │ let letter = "moon"[0];
+    │              ───┬──  
+    │                 ╰──── this is a `String`
+    │ 
+    │ Help: only arrays and maps can be indexed
+────╯
+error[E0313]: cannot index into an `Int`
+    ╭─[ types/errors/values.server.mc:14:13 ]
+    │
+ 14 │ let digit = 42[0];
+    │             ─┬  
+    │              ╰── this is an `Int`
+    │ 
+    │ Help: only arrays and maps can be indexed
+────╯
+error[E0317]: array elements can't be nil
+    ╭─[ types/errors/values.server.mc:15:13 ]
+    │
+ 15 │ let holes = [1, nil];
+    │             ────┬───  
+    │                 ╰───── this array contains `nil`
+    │ 
+    │ Note: a `nil` in an array leaves a hole that breaks its length
+────╯

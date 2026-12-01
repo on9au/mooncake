@@ -1,0 +1,88 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/assignments.server.mc
+---
+error[E0308]: cannot assign to the parameter `x`
+   ╭─[ types/errors/assignments.server.mc:4:5 ]
+   │
+ 3 │ fn update(x: Int) {
+   │           ┬  
+   │           ╰── declared here
+ 4 │     x = 2;
+   │     ┬  
+   │     ╰── assigned here
+   │ 
+   │ Help: parameters can't be reassigned; copy it into a `let mut` local
+───╯
+error[E0308]: cannot assign twice to the immutable `fixed`
+   ╭─[ types/errors/assignments.server.mc:8:1 ]
+   │
+ 7 │ let fixed = 1;
+   │     ──┬──  
+   │       ╰──── declared here
+ 8 │ fixed = 2;
+   │ ──┬──  
+   │   ╰──── assigned here
+   │ 
+   │ Help: declare it with `let mut` to allow assignment
+───╯
+error[E0308]: cannot modify an `Array<Int>`, which is a read-only view
+    ╭─[ types/errors/assignments.server.mc:10:1 ]
+    │
+ 10 │ view[0] = 3;
+    │ ──┬─  
+    │   ╰─── this is an `Array<Int>`
+    │ 
+    │ Help: use a `MutArray` to modify it
+────╯
+error[E0308]: cannot modify a `Map<String, Int>`, which is a read-only view
+    ╭─[ types/errors/assignments.server.mc:12:1 ]
+    │
+ 12 │ lookup["a"] = 1;
+    │ ───┬──  
+    │    ╰──── this is a `Map<String, Int>`
+    │ 
+    │ Help: use a `MutMap` to modify it
+────╯
+error[E0308]: cannot assign to the loop variable `i`
+    ╭─[ types/errors/assignments.server.mc:14:5 ]
+    │
+ 13 │ for i in 0..3 {
+    │     ┬  
+    │     ╰── declared here
+ 14 │     i = 5;
+    │     ┬  
+    │     ╰── assigned here
+    │ 
+    │ Help: loop variables can't be reassigned; copy it into a `let mut` local
+────╯
+error[E0302]: mismatched types: expected `Int`, found `Number`
+    ╭─[ types/errors/assignments.server.mc:17:1 ]
+    │
+ 17 │ total /= 2;
+    │ ─────┬────  
+    │      ╰────── expected `Int`, found `Number`
+    │ 
+    │ Help: convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor division, use `a.div(b)`
+────╯
+error[E0303]: cannot apply `+` to `String` and `String`
+    ╭─[ types/errors/assignments.server.mc:19:1 ]
+    │
+ 19 │ text += "b";
+    │ ──┬─    ─┬─  
+    │   ╰────────── this is a `String`
+    │          │   
+    │          ╰─── this is a `String`
+    │ 
+    │ Help: join strings with interpolation: `"${a}${b}"`
+────╯
+error[E0301]: value of type `Int?` may be nil
+    ╭─[ types/errors/assignments.server.mc:21:1 ]
+    │
+ 21 │ xs[0] += 1;
+    │ ──┬──  
+    │   ╰──── this may be nil
+    │ 
+    │ Help: handle the `nil` case before using the value
+────╯

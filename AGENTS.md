@@ -5,29 +5,47 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q44) is decided. One post-v1
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q48) is decided. One post-v1
   question is open (O1, `?.` versus Result `?`), to settle before M11.
-- M0 to M3 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb`, diagnostics), the
-  `tests/harness` snapshot and Luau-check harness, the lexer and parser in `mooncake_syntax` (a
-  rowan CST plus the typed AST in `ast.rs`), and name resolution in `mooncake_sema`. M4 (type
-  checker and first codegen) is next (DESIGN.md §8).
+- M0 to M4 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with line/column
+  lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer and parser
+  in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution and type
+  checking in `mooncake_sema`, and code generation in `mooncake_luau`. M5 (nullability: `?.`,
+  `?:`, smart casts) is next (DESIGN.md §8).
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
   `signatures.rs`, `body.rs`, `classes.rs`). Checks on the methods inside impl blocks (interface
   member sets, overriding only `open` methods, abstract methods, exact signatures) are M6.
+- **Type checking (M4)** is `mooncake_sema::check`: bidirectional, with an `Expect` of `Discard`,
+  `Infer` or `Has(ty)` (`check/body.rs`, `call.rs`, `control.rs`). Types are interned in `ty.rs`.
+  Its result, `Typeck`, holds per-body side tables lowering reads: expression and local types,
+  what each call calls (`CallRes`), how each loop iterates (`LoopKind`), and which `when`s are
+  exhaustive without `else` or have unreachable arms. `T?` exists (array and map reads produce
+  it) but nothing narrows it yet. Classes, interfaces, `?.`, `?:`, `is`, `specialize`, `await` and
+  `?` get type `{error}` silently in the checker; lowering stops at them with `Unsupported`.
+- **Code generation (M4)** is `mooncake_luau::lower`: `lower/` builds a Luau AST (`ast.rs`) and
+  `print.rs` writes it tab-indented while recording Source Map v3 mappings. `lower_expr` returns
+  a value and pushes needed statements into a `Block`, which drops dead code after `return`,
+  `break`, `continue` or a `Never` call. `Names` renames user names that collide with Luau
+  keywords or globals that generated code uses (`end` becomes `end_`).
 - **The prelude** is `bindings/prelude.d.mc`, built into the driver. It declares the built-in types
-  (the compiler knows them by name, `hir.lang`), `print`, `warn`, `panic` and part of `math`, but
-  no methods yet: M4 adds those as the checker needs them. Engine names (`Part`, `Vector3`,
-  `workspace`) don't exist until the bindings (M8), so resolve cases can't use them.
+  and their methods (DESIGN.md §4.4, Q45), `print`, `warn`, `panic` and part of `math`. The
+  compiler knows the types by name (`hir.lang`) and each method by class and name
+  (`mooncake_sema::Builtin`); a driver test fails if a prelude method has no lowering. Engine
+  names (`Part`, `Vector3`, `workspace`) don't exist until the bindings (M8).
+- **The driver** has `resolve` (up to name resolution), `analyze` (up to type checking),
+  `compile` (Luau for one file, when it has no errors) and `build` (every `.mc` file under the
+  manifest's source directory). `Project::discover` finds `mooncake.toml` by walking up.
+- **The CLI** has `build` (`--line-comments`), `check` and `explain`. `xtask/` and the generated
+  bindings don't exist yet (M8).
 - Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
   others aren't scheduled, so ask before starting one.
-- `mooncake_luau` is an empty placeholder, the CLI only has `explain`, and `xtask/` and the
-  generated bindings don't exist yet (M8). `mooncake_driver::analyze` runs lexing, parsing and
-  resolution over one file with declaration files in scope.
-- Cases under `tests/cases/lexer/` snapshot `tokens` and cases under `tests/cases/parser/` snapshot
-  `ast`; both stop there. All other cases are resolved with the prelude and snapshot `hir`. Every
-  case also gets a `diagnostics` snapshot. Error cases live in each directory's `errors/`.
+- Cases under `tests/cases/lexer/` snapshot `tokens`, cases under `tests/cases/parser/` snapshot
+  `ast`, and cases under `tests/cases/resolve/` snapshot `hir`; each stops at its phase. All other
+  cases compile through every phase and snapshot `luau`; they must compile unless they're in an
+  `errors/` directory, where they must produce an error. Every case also gets a `diagnostics`
+  snapshot.
 
 ## How to work
 
@@ -66,6 +84,8 @@ cargo fmt --check
 cargo test
 cargo clippy -- -D warnings
 cargo insta review
+cargo run -p mooncake_cli -- build                   # compile the project in the current directory
+cargo run -p mooncake_cli -- check                   # report errors without writing output
 cargo run -p mooncake_cli -- explain E0006            # print a diagnostic code's explanation
 MOONCAKE_FUZZ_ROUNDS=300000 cargo test --release -p mooncake_syntax   # longer randomized run
 MOONCAKE_FUZZ_ROUNDS=100000 cargo test --release -p mooncake_driver   # same, whole pipeline
@@ -95,14 +115,16 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
   expected stdout, in order; running the output with `luau` must print exactly those lines.
 - **Clippy** allows `unwrap` in tests (`clippy.toml`); elsewhere the workspace lints warn on it.
 - **Randomized tests.** The lexer and parser each have one: arbitrary input must not panic, and the
-  tokens or tree must reproduce the input exactly. `mooncake_driver` has one over the whole pipeline
-  (no panic in any phase). `MOONCAKE_FUZZ_ROUNDS` sets the number of rounds; run a long
-  release-mode pass after changing the grammar or resolution. With `MOONCAKE_FUZZ_DEBUG` set, the
-  parser and driver tests print each input, so the last one printed before a failure is the culprit.
+  tokens or tree must reproduce the input exactly. `mooncake_driver` has two over the whole
+  pipeline: arbitrary token soup must not panic in any phase, and programs built from well-formed
+  statements must lower whenever they type-check. `MOONCAKE_FUZZ_ROUNDS` sets the number of
+  rounds; run a long release-mode pass after changing the grammar, resolution, the checker or
+  lowering. With `MOONCAKE_FUZZ_DEBUG` set, the parser and driver tests print each input, so the
+  last one printed before a failure is the culprit.
 - **Explanation examples.** `tests/harness/explanations.rs` compiles every `mooncake` block in
   `codes/*.md` and checks the codes it claims (DESIGN.md §13.5). It also fails if a registered code
   isn't produced by any case.
-- **Fixtures with backslashes.** Write files containing escapes such as `ὠ0` with a file-editing
+- **Fixtures with backslashes.** Write files containing escapes such as `\u{1F600}` with a file-editing
   tool, and check the bytes with `od -c`. zsh's `echo` interprets escapes, and agent shell tooling
   has been seen to turn an unbraced `\uXXXX` into the character itself.
 
@@ -123,6 +145,16 @@ These are tested facts; don't re-derive them.
   call.
 - **Multi-return Results:** functions typed `(boolean, T | E)`, with a cast after the `ok` check,
   pass both solvers.
+- **M4 lowering patterns** pass strict mode under both solvers: typed forward declarations
+  (`local f: (n: number) -> boolean`, `-> ()` for procedures) defined later with `function f`;
+  `local tmp: T` assigned in every branch of an `if` (a branch may `return` or `error` instead);
+  `if`-expressions, nested too; a function with a result type ending in `error(...)`; a `never`
+  result type; `{T}` and `{[K]: V}` annotations on empty tables.
+- **Exhaustiveness:** Luau doesn't know an `if`/`elseif` chain over `true`, `false` and `nil` is
+  exhaustive and reports "Not all codepaths … return", so an exhaustive `when` lowers its last arm
+  as `else`.
+- **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
+  raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings
   such as `LocalUnused` are printed but leave the exit code at 0, so the harness treats exit 0 as a
   pass. `luau` exits 1 on a runtime error. luau-lsp prints `[INFO]` lines and needs no sourcemap.
@@ -135,7 +167,9 @@ These are tested facts; don't re-derive them.
 - **Diagnostic codes.** A new code goes in its phase crate's `src/codes.rs` (`diagnostic_codes!`),
   with `codes/<CODE>.md`: a `# Title`, an explanation, an example tagged `error(<CODE>)` and,
   where possible, a corrected one. Add a case under `tests/cases` that produces it. Lexer codes are
-  `E00xx`, parser `E01xx`, name resolution `E02xx`; warnings use `W` with the same numbers.
+  `E00xx`, parser `E01xx`, name resolution `E02xx`, type checking `E03xx`, `when` and `is`
+  `E04xx`; warnings use `W` with the same numbers. Type checking codes live in `mooncake_sema`
+  with the resolution ones.
   - Explanations are user-facing (`mooncake explain`): no DESIGN.md references such as `§3.5` or
     `Q35`.
   - Examples compile as scripts with the prelude in scope, so top-level statements and prelude

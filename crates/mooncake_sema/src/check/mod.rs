@@ -1,0 +1,490 @@
+//! Type checking (DESIGN.md §3.3, M4).
+//!
+//! [`check`] gives every expression and local of every body a type, resolves calls (to a
+//! function, a built-in method or a constructor) and records how each `for` loop iterates, so
+//! lowering needs no type logic of its own.
+//!
+//! Classes, interfaces, nullable operators, `is`, `specialize`, `await` and `?` belong to later
+//! milestones. Expressions that use them get type `{error}` without a diagnostic, so the rest of
+//! the body is still checked; lowering rejects them.
+
+mod body;
+mod call;
+mod control;
+
+use mooncake_span::{Diagnostic, Span};
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::builtin::Builtin;
+use crate::codes::{NO_VALUE, NULLABLE_ELEMENT, WRONG_TYPE_ARG_COUNT};
+use crate::hir::{
+    BodyId, BodyOwner, BodyRoot, DefId, DefKind, ExprId, Hir, LocalId, StmtId, TypeRef,
+};
+use crate::ty::{TyCtx, TyId, TyKind};
+
+/// The result of type checking.
+#[derive(Debug)]
+pub struct Checked {
+    /// The types and resolutions.
+    pub typeck: Typeck,
+    /// Type errors and warnings, unordered.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Every type and resolution the checker found.
+#[derive(Debug)]
+pub struct Typeck {
+    /// The types.
+    pub tcx: TyCtx,
+    sigs: FxHashMap<DefId, FnSig>,
+    bodies: FxHashMap<BodyId, BodyTypes>,
+}
+
+impl Typeck {
+    /// The signature of a function or extern constructor.
+    pub fn sig(&self, def: DefId) -> Option<&FnSig> {
+        self.sigs.get(&def)
+    }
+
+    /// The types of a body's expressions and locals.
+    pub fn body(&self, body: BodyId) -> Option<&BodyTypes> {
+        self.bodies.get(&body)
+    }
+}
+
+/// A function's parameter and result types.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FnSig {
+    /// The parameter types, not counting `self`.
+    pub params: Vec<TyId>,
+    /// Whether the last parameter is variadic.
+    pub variadic: bool,
+    /// The result type, `Unit` when none is written.
+    pub ret: TyId,
+}
+
+/// The types and resolutions inside one body.
+#[derive(Debug, Clone)]
+pub struct BodyTypes {
+    expr_tys: Vec<TyId>,
+    local_tys: Vec<TyId>,
+    calls: FxHashMap<ExprId, CallRes>,
+    loops: FxHashMap<StmtId, LoopKind>,
+    exhaustive: FxHashSet<ExprId>,
+    unreachable: FxHashSet<ExprId>,
+}
+
+impl BodyTypes {
+    /// The type of an expression.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `expr` belongs to another body.
+    pub fn expr(&self, expr: ExprId) -> TyId {
+        self.expr_tys[expr.index()]
+    }
+
+    /// The type of a local.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `local` belongs to another body.
+    pub fn local(&self, local: LocalId) -> TyId {
+        self.local_tys[local.index()]
+    }
+
+    /// What a call expression calls, when it type-checked.
+    pub fn call(&self, call: ExprId) -> Option<CallRes> {
+        self.calls.get(&call).copied()
+    }
+
+    /// How a `for` statement iterates, when it type-checked.
+    pub fn loop_kind(&self, stmt: StmtId) -> Option<LoopKind> {
+        self.loops.get(&stmt).copied()
+    }
+
+    /// Whether a `when` without an `else` arm covers every case anyway, so its last arm can
+    /// run without testing its condition.
+    pub fn is_exhaustive(&self, when: ExprId) -> bool {
+        self.exhaustive.contains(&when)
+    }
+
+    /// Whether the `when` arm with this body can never run, because earlier arms cover it.
+    pub fn is_unreachable_arm(&self, arm_body: ExprId) -> bool {
+        self.unreachable.contains(&arm_body)
+    }
+}
+
+/// What a call expression calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CallRes {
+    /// A user or extern function.
+    Fn(DefId),
+    /// A method of a built-in type; the receiver is the callee's base.
+    Builtin(Builtin),
+    /// `MutMap()`.
+    NewMap,
+}
+
+/// How a `for` loop iterates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LoopKind {
+    /// `for i in a..b` or `a..=b`.
+    Range,
+    /// `for x in xs` over an array.
+    Array,
+    /// `for (i, x) in xs.enumerate()`.
+    Enumerate,
+    /// `for (k, v) in map`.
+    Map,
+}
+
+/// Type-checks every body in `hir`.
+pub fn check(hir: &Hir) -> Checked {
+    let mut checker = Checker {
+        hir,
+        tcx: TyCtx::new(),
+        diagnostics: Vec::new(),
+        sigs: FxHashMap::default(),
+        bodies: FxHashMap::default(),
+    };
+    checker.validate_annotations();
+    checker.collect_sigs();
+    for (_, entry) in hir.defs() {
+        match &entry.kind {
+            DefKind::Fn(f) => {
+                if let Some(body) = f.body {
+                    checker.check_body(body);
+                }
+            }
+            DefKind::Class(class) => {
+                if let Some(body) = class.ctor {
+                    checker.check_body(body);
+                }
+            }
+            _ => {}
+        }
+    }
+    for file in hir.files() {
+        if let Some(script) = file.script {
+            checker.check_body(script);
+        }
+    }
+    Checked {
+        typeck: Typeck {
+            tcx: checker.tcx,
+            sigs: checker.sigs,
+            bodies: checker.bodies,
+        },
+        diagnostics: checker.diagnostics,
+    }
+}
+
+/// Where a type annotation is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TyPos {
+    /// A function's result, where `Unit` is allowed.
+    Return,
+    /// Anywhere a value is stored or passed.
+    Value,
+}
+
+struct Checker<'h> {
+    hir: &'h Hir,
+    tcx: TyCtx,
+    diagnostics: Vec<Diagnostic>,
+    sigs: FxHashMap<DefId, FnSig>,
+    bodies: FxHashMap<BodyId, BodyTypes>,
+}
+
+impl Checker<'_> {
+    fn error(&mut self, diagnostic: Diagnostic) {
+        self.diagnostics.push(diagnostic);
+    }
+
+    fn show(&self, ty: TyId) -> String {
+        self.tcx.display(self.hir, ty)
+    }
+
+    // ---- annotations ----------------------------------------------------------------------
+
+    /// Converts an annotation to a type. Problems are reported by [`Self::validate_ty`].
+    fn lower_ty(&mut self, ty: &TypeRef) -> TyId {
+        match ty {
+            TypeRef::Error { .. } => self.tcx.error,
+            TypeRef::Nullable { inner, .. } => {
+                let inner = self.lower_ty(inner);
+                self.tcx.nullable(inner)
+            }
+            TypeRef::Path { def, args, .. } => {
+                let lang = self.hir.lang;
+                let is = |item: Option<DefId>| item == Some(*def);
+                let arg = |index: usize, this: &mut Self| match args.get(index) {
+                    Some(arg) => this.lower_ty(arg),
+                    None => this.tcx.error,
+                };
+                let kind = if is(lang.int) {
+                    TyKind::Int
+                } else if is(lang.number) {
+                    TyKind::Number
+                } else if is(lang.string) {
+                    TyKind::String
+                } else if is(lang.bool) {
+                    TyKind::Bool
+                } else if is(lang.unit) {
+                    TyKind::Unit
+                } else if is(lang.never) {
+                    TyKind::Never
+                } else if is(lang.unknown) {
+                    TyKind::Unknown
+                } else if is(lang.array) || is(lang.mut_array) {
+                    if args.len() != 1 {
+                        return self.tcx.error;
+                    }
+                    let elem = arg(0, self);
+                    if is(lang.array) {
+                        TyKind::Array(elem)
+                    } else {
+                        TyKind::MutArray(elem)
+                    }
+                } else if is(lang.map) || is(lang.mut_map) {
+                    if args.len() != 2 {
+                        return self.tcx.error;
+                    }
+                    let key = arg(0, self);
+                    let value = arg(1, self);
+                    if is(lang.map) {
+                        TyKind::Map(key, value)
+                    } else {
+                        TyKind::MutMap(key, value)
+                    }
+                } else {
+                    match &self.hir.def(*def).kind {
+                        DefKind::TypeParam => TyKind::Param(*def),
+                        DefKind::Class(_) | DefKind::Interface(_) => {
+                            if args.len() != self.type_param_count(*def) {
+                                return self.tcx.error;
+                            }
+                            let args = args.iter().map(|arg| self.lower_ty(arg)).collect();
+                            TyKind::Adt { def: *def, args }
+                        }
+                        _ => return self.tcx.error,
+                    }
+                };
+                self.tcx.intern(kind)
+            }
+        }
+    }
+
+    fn type_param_count(&self, def: DefId) -> usize {
+        let lang = self.hir.lang;
+        if [lang.array, lang.mut_array].contains(&Some(def)) {
+            1
+        } else if [lang.map, lang.mut_map].contains(&Some(def)) {
+            2
+        } else {
+            match &self.hir.def(def).kind {
+                DefKind::Class(class) => class.type_params.len(),
+                _ => 0,
+            }
+        }
+    }
+
+    /// Reports a wrong number of type arguments, nullable collection elements (§3.1) and `Unit`
+    /// outside a result type.
+    fn validate_ty(&mut self, ty: &TypeRef, pos: TyPos) {
+        match ty {
+            TypeRef::Error { .. } => {}
+            TypeRef::Nullable { inner, .. } => self.validate_ty(inner, TyPos::Value),
+            TypeRef::Path { def, args, span } => {
+                let expected = self.type_param_count(*def);
+                let name = self.hir.def(*def).name.clone();
+                if args.len() != expected {
+                    let message = match (expected, args.len()) {
+                        (0, _) => format!("`{name}` takes no type arguments"),
+                        (1, 0) => format!("`{name}` needs a type argument"),
+                        (_, 0) => format!("`{name}` needs {expected} type arguments"),
+                        (1, given) => {
+                            format!("`{name}` takes 1 type argument, but {given} were given")
+                        }
+                        (_, given) => format!(
+                            "`{name}` takes {expected} type arguments, but {given} {} given",
+                            if given == 1 { "was" } else { "were" }
+                        ),
+                    };
+                    let example = match expected {
+                        1 => format!("`{name}<Int>`"),
+                        2 => format!("`{name}<String, Int>`"),
+                        _ => format!("`{name}`"),
+                    };
+                    self.error(
+                        Diagnostic::error(WRONG_TYPE_ARG_COUNT, *span, message)
+                            .with_label(*span, "wrong number of type arguments")
+                            .with_help(format!("write it as {example}")),
+                    );
+                }
+                if pos == TyPos::Value && Some(*def) == self.hir.lang.unit {
+                    self.error(
+                        Diagnostic::error(NO_VALUE, *span, "`Unit` can only be a result type")
+                            .with_label(*span, "`Unit` has no values to store or pass")
+                            .with_help("leave the type out, or use a type that has values"),
+                    );
+                }
+                let lang = self.hir.lang;
+                let is_collection =
+                    [lang.array, lang.mut_array, lang.map, lang.mut_map].contains(&Some(*def));
+                for arg in args {
+                    if is_collection && let TypeRef::Nullable { span: arg_span, .. } = arg {
+                        let what = if [lang.array, lang.mut_array].contains(&Some(*def)) {
+                            "array elements"
+                        } else {
+                            "map keys and values"
+                        };
+                        self.error(
+                            Diagnostic::error(
+                                NULLABLE_ELEMENT,
+                                *arg_span,
+                                format!("{what} can't be nullable"),
+                            )
+                            .with_label(*arg_span, "remove the `?`")
+                            .with_note(
+                                "a `nil` in an array leaves a hole that breaks its length, and a \
+                                 map with a `nil` value just doesn't have that key",
+                            ),
+                        );
+                    }
+                    self.validate_ty(arg, TyPos::Value);
+                }
+            }
+        }
+    }
+
+    /// Validates every annotation in a signature or declaration.
+    fn validate_annotations(&mut self) {
+        for (_, def) in self.hir.defs() {
+            match &def.kind {
+                DefKind::Fn(f) => {
+                    for param in &f.params {
+                        self.validate_ty(&param.ty, TyPos::Value);
+                    }
+                    if let Some(ret) = &f.ret {
+                        self.validate_ty(ret, TyPos::Return);
+                    }
+                }
+                DefKind::Class(class) => {
+                    for param in class.ctor_params.iter().filter(|p| p.field.is_none()) {
+                        self.validate_ty(&param.ty, TyPos::Value);
+                    }
+                }
+                DefKind::Field(field) => self.validate_ty(&field.ty, TyPos::Value),
+                DefKind::Global(global) => self.validate_ty(&global.ty, TyPos::Value),
+                DefKind::Constructor(ctor) => {
+                    for param in &ctor.params {
+                        self.validate_ty(&param.ty, TyPos::Value);
+                    }
+                }
+                DefKind::Operator(op) => {
+                    for param in &op.params {
+                        self.validate_ty(&param.ty, TyPos::Value);
+                    }
+                    if let Some(ret) = &op.ret {
+                        self.validate_ty(ret, TyPos::Return);
+                    }
+                }
+                DefKind::Interface(_)
+                | DefKind::Impl(_)
+                | DefKind::Namespace(_)
+                | DefKind::TypeParam => {}
+            }
+        }
+    }
+
+    fn collect_sigs(&mut self) {
+        for (id, def) in self.hir.defs() {
+            let (params, ret) = match &def.kind {
+                DefKind::Fn(f) => (&f.params, f.ret.as_ref()),
+                DefKind::Constructor(ctor) => (&ctor.params, None),
+                _ => continue,
+            };
+            let variadic = params.last().is_some_and(|p| p.variadic);
+            let params = params.iter().map(|p| self.lower_ty(&p.ty)).collect();
+            let ret = match ret {
+                Some(ret) => self.lower_ty(ret),
+                None => self.tcx.unit,
+            };
+            self.sigs.insert(
+                id,
+                FnSig {
+                    params,
+                    variadic,
+                    ret,
+                },
+            );
+        }
+    }
+
+    // ---- bodies ---------------------------------------------------------------------------
+
+    fn check_body(&mut self, id: BodyId) {
+        let hir = self.hir;
+        let body = hir.body(id);
+        let sig = match body.owner {
+            BodyOwner::Fn(def) => self.sigs.get(&def).cloned(),
+            _ => None,
+        };
+        let mut cx = body::BodyChecker::new(self, body);
+        match body.owner {
+            BodyOwner::Fn(def) => {
+                if let Some(sig) = sig {
+                    for (&local, &ty) in body.params.iter().zip(&sig.params) {
+                        cx.set_local(local, ty);
+                    }
+                    cx.ret = sig.ret;
+                }
+                cx.fn_name = Some(hir.def(def).name.clone());
+                if let BodyRoot::Block(root) = body.root {
+                    cx.fn_body(root);
+                }
+            }
+            BodyOwner::Ctor(class) => {
+                if let DefKind::Class(class) = &hir.def(class).kind {
+                    for (&local, param) in body.params.iter().zip(&class.ctor_params) {
+                        let ty = cx.cx.lower_ty(&param.ty);
+                        cx.set_local(local, ty);
+                    }
+                }
+                if let BodyRoot::Ctor(ctor) = &body.root {
+                    cx.ctor_body(ctor);
+                }
+            }
+            BodyOwner::Script(_) => {
+                if let BodyRoot::Block(root) = body.root {
+                    cx.fn_body(root);
+                }
+            }
+        }
+        let types = cx.finish();
+        self.bodies.insert(id, types);
+    }
+}
+
+/// A span covering the last byte of `span`, such as a block's closing `}`.
+fn end_of(span: Span) -> Span {
+    Span::new(
+        span.file(),
+        span.end().saturating_sub(1).max(span.start())..span.end(),
+    )
+}
+
+/// A rendered type with its indefinite article, as in "an `Int`" or "a `String`".
+struct A<'s>(&'s str);
+
+impl std::fmt::Display for A<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let vowel = self
+            .0
+            .starts_with(|c: char| "AEIOU".contains(c.to_ascii_uppercase()))
+            && !self.0.starts_with("Unit");
+        write!(f, "{} `{}`", if vowel { "an" } else { "a" }, self.0)
+    }
+}

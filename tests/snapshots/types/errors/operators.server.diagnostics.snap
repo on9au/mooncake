@@ -1,0 +1,92 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/operators.server.mc
+---
+error[E0303]: cannot apply `+` to `String` and `String`
+   ╭─[ types/errors/operators.server.mc:5:14 ]
+   │
+ 5 │ let joined = name + "cake";
+   │              ──┬─   ───┬──  
+   │                ╰──────────── this is a `String`
+   │                        │    
+   │                        ╰──── this is a `String`
+   │ 
+   │ Help: join strings with interpolation: `"${a}${b}"`
+───╯
+error[E0303]: cannot apply `+` to `Int` and `Bool`
+   ╭─[ types/errors/operators.server.mc:6:11 ]
+   │
+ 6 │ let sum = count + true;
+   │           ──┬──   ──┬─  
+   │             ╰─────────── this is an `Int`
+   │                     │   
+   │                     ╰─── this is a `Bool`
+   │ 
+   │ Help: `+` takes two numbers
+───╯
+error[E0303]: cannot apply `-` to `String`
+   ╭─[ types/errors/operators.server.mc:7:12 ]
+   │
+ 7 │ let neg = -name;
+   │            ──┬─  
+   │              ╰─── this is a `String`
+   │ 
+   │ Help: `-` takes a number
+───╯
+error[E0303]: cannot apply `!` to `Int`
+   ╭─[ types/errors/operators.server.mc:8:12 ]
+   │
+ 8 │ let not = !count;
+   │            ──┬──  
+   │              ╰──── this is an `Int`
+   │ 
+   │ Help: `!` takes a `Bool`
+───╯
+error[E0303]: cannot compare `Bool` and `Bool` with `<`
+   ╭─[ types/errors/operators.server.mc:9:15 ]
+   │
+ 9 │ let ordered = true < false;
+   │               ──┬─   ──┬──  
+   │                 ╰─────────── this is a `Bool`
+   │                        │    
+   │                        ╰──── this is a `Bool`
+   │ 
+   │ Help: `<` compares two numbers or two strings
+───╯
+error[E0301]: value of type `Int?` may be nil
+    ╭─[ types/errors/operators.server.mc:11:15 ]
+    │
+ 11 │ let plusNil = maybe + 1;
+    │               ──┬──  
+    │                 ╰──── this may be nil
+    │ 
+    │ Help: handle the `nil` case before using the value
+────╯
+error[E0304]: cannot compare `Int` with `String`
+    ╭─[ types/errors/operators.server.mc:12:16 ]
+    │
+ 12 │ let sameType = count == "3";
+    │                ──┬──    ─┬─  
+    │                  ╰─────────── this is an `Int`
+    │                          │   
+    │                          ╰─── this is a `String`
+    │ 
+    │ Note: values of these types are never equal
+────╯
+error[E0304]: an `Int` is never nil, so this comparison is always the same
+    ╭─[ types/errors/operators.server.mc:13:25 ]
+    │
+ 13 │ let neverNil = count == nil;
+    │                ──┬──    ─┬─  
+    │                  ╰─────────── this is an `Int`, which can't be nil
+    │                          │   
+    │                          ╰─── compared with `nil` here
+────╯
+error[E0302]: mismatched types: expected `Bool`, found `Int`
+    ╭─[ types/errors/operators.server.mc:14:25 ]
+    │
+ 14 │ let both = count > 0 && 1;
+    │                         ┬  
+    │                         ╰── expected `Bool`, found `Int`
+────╯

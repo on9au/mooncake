@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 
 use case::{Case, CaseKind};
 use luau::{Outcome, Solver};
-use mooncake_span::{ColorChoice, Diagnostic, SourceDb};
+use mooncake_driver::{CompileError, LowerOptions};
+use mooncake_span::{ColorChoice, Diagnostic, Severity, SourceDb};
 use mooncake_syntax::FileKind;
 
 /// Everything the compiler produced for one case.
@@ -29,13 +30,20 @@ struct Outputs {
     luau: Option<String>,
     /// The code of every diagnostic, for the check that each registered code has a case.
     codes: Vec<String>,
+    /// Whether some diagnostic is an error.
+    has_errors: bool,
+    /// Whether the case ran every phase, so it must compile unless it's an error case.
+    whole_pipeline: bool,
+    /// Why code generation stopped, if it met a feature it doesn't support yet.
+    unsupported: Option<String>,
 }
 
-/// Runs the compiler phases that exist so far over a case.
+/// Runs the compiler over a case.
 ///
-/// Cases under `lexer/` stop after lexing and snapshot their tokens, and cases under `parser/`
-/// stop after parsing and snapshot their tree. The rest are resolved with the prelude in scope and
-/// snapshot their HIR. Every case gets a `diagnostics` snapshot, empty when the case is clean, so a
+/// Cases under `lexer/` stop after lexing and snapshot their tokens, cases under `parser/` stop
+/// after parsing and snapshot their tree, and cases under `resolve/` stop after name resolution
+/// and snapshot their HIR. The rest run every phase with the prelude in scope and snapshot the
+/// generated Luau. Every case gets a `diagnostics` snapshot, empty when the case is clean, so a
 /// new error in a case that used to compile shows up as a diff.
 fn compile(case: &Case) -> Outputs {
     let mut db = SourceDb::new();
@@ -65,6 +73,7 @@ fn compile(case: &Case) -> Outputs {
             ],
             luau: None,
             codes: codes(&lexed.diagnostics),
+            ..Outputs::default()
         };
     }
 
@@ -77,18 +86,44 @@ fn compile(case: &Case) -> Outputs {
             ],
             luau: None,
             codes: codes(parse.diagnostics()),
+            ..Outputs::default()
         };
     }
 
-    let analysis = mooncake_driver::analyze(&db, &[prelude], file);
-    Outputs {
-        snapshots: vec![
-            ("hir", mooncake_sema::dump_file(&db, &analysis.hir, file)),
-            ("diagnostics", render(&analysis.diagnostics)),
-        ],
-        luau: None,
-        codes: codes(&analysis.diagnostics),
+    if case.rel_path.starts_with("resolve") {
+        let resolved = mooncake_driver::resolve(&db, &[prelude], file);
+        return Outputs {
+            snapshots: vec![
+                ("hir", mooncake_sema::dump_file(&db, &resolved.hir, file)),
+                ("diagnostics", render(&resolved.diagnostics)),
+            ],
+            luau: None,
+            codes: codes(&resolved.diagnostics),
+            ..Outputs::default()
+        };
     }
+
+    let compiled = mooncake_driver::compile(&db, &[prelude], file, LowerOptions::default());
+    let diagnostics = &compiled.analysis.diagnostics;
+    let mut outputs = Outputs {
+        snapshots: vec![("diagnostics", render(diagnostics))],
+        luau: None,
+        codes: codes(diagnostics),
+        has_errors: diagnostics.iter().any(|d| d.severity() == Severity::Error),
+        whole_pipeline: true,
+        unsupported: None,
+    };
+    match compiled.output {
+        Ok(luau) => {
+            outputs.snapshots.push(("luau", luau.code.clone()));
+            outputs.luau = Some(luau.code);
+        }
+        Err(CompileError::Errors) => {}
+        Err(CompileError::Unsupported(unsupported)) => {
+            outputs.unsupported = Some(unsupported.to_string());
+        }
+    }
+    outputs
 }
 
 #[test]
@@ -128,6 +163,22 @@ fn cases() {
 /// Returns one message per problem with the case's outputs.
 fn check_case(case: &Case, outputs: &Outputs) -> Vec<String> {
     let mut failures = Vec::new();
+    if let Some(unsupported) = &outputs.unsupported {
+        failures.push(format!("code generation stopped: {unsupported}"));
+    }
+    if outputs.whole_pipeline {
+        // DESIGN.md §7: error cases must produce errors, and every other case must compile.
+        let is_error_case = case
+            .rel_path
+            .components()
+            .any(|c| c.as_os_str() == "errors");
+        if is_error_case && !outputs.has_errors {
+            failures.push("is under `errors/` but produced no error".to_owned());
+        }
+        if !is_error_case && outputs.has_errors {
+            failures.push("has errors but isn't under `errors/`".to_owned());
+        }
+    }
     for (kind, text) in &outputs.snapshots {
         if let Err(failure) = assert_snapshot(case, kind, text) {
             failures.push(failure);

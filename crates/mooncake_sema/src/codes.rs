@@ -1,4 +1,5 @@
-//! Every diagnostic code name resolution reports. Explanations live in `codes/<CODE>.md`.
+//! Every diagnostic code name resolution and type checking report. Explanations live in
+//! `codes/<CODE>.md`.
 
 mooncake_span::diagnostic_codes! {
     E0201 UNKNOWN_NAME,
@@ -22,4 +23,23 @@ mooncake_span::diagnostic_codes! {
     E0219 DUPLICATE_IMPL,
     E0220 MISSING_SUPER_IMPL,
     E0221 DECL_ONLY_TYPE,
+    E0301 MAY_BE_NIL,
+    E0302 MISMATCHED_TYPES,
+    E0303 INVALID_OPERANDS,
+    E0304 INVALID_COMPARISON,
+    E0305 NO_SUCH_MEMBER,
+    E0306 WRONG_ARG_COUNT,
+    E0307 NOT_CALLABLE,
+    E0308 INVALID_ASSIGNMENT,
+    E0309 CANNOT_INFER,
+    E0310 VALUE_IN_UNIT_FN,
+    E0311 NO_VALUE,
+    E0312 NOT_INTERPOLATABLE,
+    E0313 NOT_INDEXABLE,
+    E0314 ENUMERATE_OUTSIDE_FOR,
+    E0315 NOT_ITERABLE,
+    E0316 WRONG_TYPE_ARG_COUNT,
+    E0317 NULLABLE_ELEMENT,
+    E0402 NON_EXHAUSTIVE_WHEN,
+    W0401 UNREACHABLE_ARM,
 }

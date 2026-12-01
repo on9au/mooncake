@@ -1,0 +1,438 @@
+//! Calls, member accesses and indexing.
+
+use mooncake_span::{Diagnostic, Span};
+
+use super::body::{BodyChecker, Expect};
+use super::{A, CallRes};
+use crate::builtin::Builtin;
+use crate::codes::{
+    CANNOT_INFER, ENUMERATE_OUTSIDE_FOR, NO_SUCH_MEMBER, NO_VALUE, NOT_A_VALUE, NOT_CALLABLE,
+    NOT_INDEXABLE, WRONG_ARG_COUNT,
+};
+use crate::hir::{DefId, DefKind, ExprId, ExprKind, Origin, Res};
+use crate::ty::{TyId, TyKind};
+
+/// A method found on a built-in type.
+struct Method {
+    def: DefId,
+    builtin: Builtin,
+    /// The declaring class's type parameters with the receiver's type arguments.
+    subst: Vec<(DefId, TyId)>,
+}
+
+impl BodyChecker<'_, '_> {
+    pub(super) fn call(
+        &mut self,
+        id: ExprId,
+        callee: ExprId,
+        args: &[ExprId],
+        expect: Expect,
+    ) -> TyId {
+        let body = self.body;
+        let span = self.span(id);
+        let error = self.cx.tcx.error;
+        match &body.expr(callee).kind {
+            ExprKind::Path {
+                res: Res::Def(def), ..
+            } => {
+                let def = *def;
+                match &self.cx.hir.def(def).kind {
+                    DefKind::Fn(_) => {
+                        let Some(sig) = self.cx.sigs.get(&def).cloned() else {
+                            self.infer_args(args);
+                            return error;
+                        };
+                        let name = self.cx.hir.path(def);
+                        self.check_args(&name, &sig.params, sig.variadic, args, span);
+                        self.types.calls.insert(id, CallRes::Fn(def));
+                        sig.ret
+                    }
+                    DefKind::Class(_) if Some(def) == self.cx.hir.lang.mut_map => {
+                        self.new_map(id, args, expect, span)
+                    }
+                    // Constructing user classes is checked with classes, and engine classes
+                    // with the bindings.
+                    DefKind::Class(class) if class.origin == Origin::User => {
+                        self.infer_args(args);
+                        error
+                    }
+                    DefKind::Class(_) => {
+                        self.infer_args(args);
+                        let name = self.cx.hir.path(def);
+                        let callee_span = self.span(callee);
+                        self.error(
+                            Diagnostic::error(
+                                NOT_CALLABLE,
+                                callee_span,
+                                format!("`{name}` can't be constructed"),
+                            )
+                            .with_label(callee_span, "this type has no constructor"),
+                        );
+                        error
+                    }
+                    _ => {
+                        self.infer_args(args);
+                        error
+                    }
+                }
+            }
+            ExprKind::Field {
+                base,
+                name,
+                name_span,
+                safe,
+                ..
+            } => {
+                if *safe {
+                    self.expr(*base, Expect::Infer);
+                    self.infer_args(args);
+                    return error;
+                }
+                self.method_call(id, *base, name, *name_span, args, span)
+            }
+            ExprKind::Path {
+                res: Res::Error, ..
+            }
+            | ExprKind::Missing
+            | ExprKind::Super => {
+                self.infer_args(args);
+                error
+            }
+            _ => {
+                let ty = self.expr(callee, Expect::Infer);
+                self.infer_args(args);
+                if !self.is_error(ty) && !self.is_never(ty) {
+                    let callee_span = self.span(callee);
+                    let shown = self.show(ty);
+                    self.error(
+                        Diagnostic::error(
+                            NOT_CALLABLE,
+                            callee_span,
+                            format!("{} can't be called", A(&shown)),
+                        )
+                        .with_label(
+                            callee_span,
+                            format!("this is {}, not a function", A(&shown)),
+                        ),
+                    );
+                }
+                error
+            }
+        }
+    }
+
+    fn infer_args(&mut self, args: &[ExprId]) {
+        for &arg in args {
+            self.expr(arg, Expect::Infer);
+        }
+    }
+
+    fn check_args(
+        &mut self,
+        name: &str,
+        params: &[TyId],
+        variadic: bool,
+        args: &[ExprId],
+        span: Span,
+    ) {
+        let fixed = if variadic {
+            params.len().saturating_sub(1)
+        } else {
+            params.len()
+        };
+        let count_ok = if variadic {
+            args.len() >= fixed
+        } else {
+            args.len() == fixed
+        };
+        if !count_ok {
+            let plural = |n: usize| if n == 1 { "" } else { "s" };
+            let takes = if variadic {
+                format!("at least {fixed} argument{}", plural(fixed))
+            } else {
+                format!("{fixed} argument{}", plural(fixed))
+            };
+            let given = args.len();
+            let mut diagnostic = Diagnostic::error(
+                WRONG_ARG_COUNT,
+                span,
+                format!(
+                    "`{name}` takes {takes}, but {given} {} given",
+                    if given == 1 { "was" } else { "were" }
+                ),
+            );
+            diagnostic = match args.get(fixed..) {
+                Some(extra) if !variadic && !extra.is_empty() => {
+                    let first = self.span(extra[0]);
+                    let last = self.span(extra[extra.len() - 1]);
+                    diagnostic.with_label(
+                        Span::new(first.file(), first.start()..last.end()),
+                        "unexpected argument".to_owned() + plural(extra.len()),
+                    )
+                }
+                _ => diagnostic.with_label(span, format!("expected {takes}")),
+            };
+            self.error(diagnostic);
+        }
+        for (index, &arg) in args.iter().enumerate() {
+            let expected = if index < fixed {
+                params.get(index).copied()
+            } else if variadic {
+                params.last().copied()
+            } else {
+                None
+            };
+            match expected {
+                Some(ty) => self.expr(arg, Expect::Has(ty)),
+                None => self.expr(arg, Expect::Infer),
+            };
+        }
+    }
+
+    /// `MutMap()`, whose type arguments come from the expected type.
+    fn new_map(&mut self, id: ExprId, args: &[ExprId], expect: Expect, span: Span) -> TyId {
+        if !args.is_empty() {
+            self.check_args("MutMap", &[], false, args, span);
+        }
+        let wanted = match expect {
+            Expect::Has(ty) => {
+                let ty = self.cx.tcx.non_null(ty);
+                match *self.kind(ty) {
+                    TyKind::Map(key, value) | TyKind::MutMap(key, value) => Some((key, value)),
+                    TyKind::Error => return self.cx.tcx.error,
+                    _ => None,
+                }
+            }
+            Expect::Infer | Expect::Discard => None,
+        };
+        let Some((key, value)) = wanted else {
+            self.error(
+                Diagnostic::error(
+                    CANNOT_INFER,
+                    span,
+                    "cannot infer the key and value types of `MutMap()`",
+                )
+                .with_label(span, "the map's type isn't known")
+                .with_help("annotate it, for example `let m: MutMap<String, Int> = MutMap();`"),
+            );
+            return self.cx.tcx.error;
+        };
+        self.types.calls.insert(id, CallRes::NewMap);
+        self.cx.tcx.intern(TyKind::MutMap(key, value))
+    }
+
+    fn method_call(
+        &mut self,
+        id: ExprId,
+        base: ExprId,
+        name: &str,
+        name_span: Span,
+        args: &[ExprId],
+        span: Span,
+    ) -> TyId {
+        let error = self.cx.tcx.error;
+        // `Point.make()` and engine statics are checked with classes and bindings.
+        if self.is_type_path(base) {
+            self.infer_args(args);
+            return error;
+        }
+        let recv = self.expr(base, Expect::Infer);
+        let Some(method) = self.lookup_member(recv, base, name, name_span) else {
+            self.infer_args(args);
+            return error;
+        };
+        if method.builtin == Builtin::Enumerate && self.loop_enumerate != Some(id) {
+            self.infer_args(args);
+            self.error(
+                Diagnostic::error(
+                    ENUMERATE_OUTSIDE_FOR,
+                    span,
+                    "`enumerate()` can only be iterated by a `for` loop",
+                )
+                .with_label(span, "used outside a `for` loop's header")
+                .with_help("write `for (i, x) in xs.enumerate() { … }`"),
+            );
+            return error;
+        }
+        let Some(sig) = self.cx.sigs.get(&method.def).cloned() else {
+            self.infer_args(args);
+            return error;
+        };
+        let params: Vec<TyId> = sig
+            .params
+            .iter()
+            .map(|&ty| self.cx.tcx.subst(ty, &method.subst))
+            .collect();
+        self.check_args(name, &params, sig.variadic, args, span);
+        self.types
+            .calls
+            .insert(id, CallRes::Builtin(method.builtin));
+        self.cx.tcx.subst(sig.ret, &method.subst)
+    }
+
+    /// A member access that isn't called.
+    pub(super) fn field(&mut self, base: ExprId, name: &str, name_span: Span, safe: bool) -> TyId {
+        let error = self.cx.tcx.error;
+        if self.is_type_path(base) {
+            return error;
+        }
+        let recv = self.expr(base, Expect::Infer);
+        if safe {
+            return error;
+        }
+        if self.lookup_member(recv, base, name, name_span).is_some() {
+            self.error(
+                Diagnostic::error(
+                    NOT_A_VALUE,
+                    name_span,
+                    format!("`{name}` is a method; methods aren't values"),
+                )
+                .with_label(name_span, "used as a value here")
+                .with_help(format!("add parentheses to call it: `.{name}()`")),
+            );
+        }
+        error
+    }
+
+    /// Whether `expr` names a class, as the base of `Point.make()`.
+    fn is_type_path(&self, expr: ExprId) -> bool {
+        matches!(
+            self.body.expr(expr).kind,
+            ExprKind::Path { res: Res::Def(def), .. }
+                if matches!(self.cx.hir.def(def).kind, DefKind::Class(_))
+        )
+    }
+
+    /// Finds a method of a built-in receiver, reporting a missing member or a nullable
+    /// receiver. Receivers of other types (classes, `{error}`) give `None` silently.
+    fn lookup_member(
+        &mut self,
+        recv: TyId,
+        base: ExprId,
+        name: &str,
+        name_span: Span,
+    ) -> Option<Method> {
+        let base_span = self.span(base);
+        let inner = self.cx.tcx.non_null(recv);
+        let shown = self.show(recv);
+        if matches!(self.kind(recv), TyKind::Unit) {
+            self.error(
+                Diagnostic::error(NO_VALUE, base_span, "this produces no value")
+                    .with_label(base_span, format!("so it has no member `{name}`")),
+            );
+            return None;
+        }
+        let classes = self.builtin_classes(inner)?;
+        let found = classes.iter().find_map(|&(class, ref args)| {
+            let DefKind::Class(c) = &self.cx.hir.def(class).kind else {
+                return None;
+            };
+            let def = c.members.iter().copied().find(|&member| {
+                let member_def = self.cx.hir.def(member);
+                member_def.name == name
+                    && matches!(&member_def.kind, DefKind::Fn(f) if !f.is_static)
+            })?;
+            let builtin = Builtin::lookup(&self.cx.hir.lang, class, name)?;
+            let subst = c
+                .type_params
+                .iter()
+                .copied()
+                .zip(args.iter().copied())
+                .collect();
+            Some(Method {
+                def,
+                builtin,
+                subst,
+            })
+        });
+        match found {
+            Some(method) if recv != inner => {
+                self.report_nullable(recv, base_span);
+                let _ = method;
+                None
+            }
+            Some(method) => Some(method),
+            None => {
+                self.error(
+                    Diagnostic::error(
+                        NO_SUCH_MEMBER,
+                        name_span,
+                        format!("`{shown}` has no method `{name}`"),
+                    )
+                    .with_label(name_span, "not found")
+                    .with_label(base_span, format!("this is {}", A(&shown))),
+                );
+                None
+            }
+        }
+    }
+
+    /// The built-in classes whose methods a value of type `ty` has, most specific first, with
+    /// each class's type arguments. `None` for types that aren't built in.
+    fn builtin_classes(&self, ty: TyId) -> Option<Vec<(DefId, Vec<TyId>)>> {
+        let lang = self.cx.hir.lang;
+        let classes = match *self.kind(ty) {
+            TyKind::Int => vec![(lang.int, vec![]), (lang.number, vec![])],
+            TyKind::Number => vec![(lang.number, vec![])],
+            TyKind::String => vec![(lang.string, vec![])],
+            TyKind::Bool => vec![(lang.bool, vec![])],
+            TyKind::Nil => vec![],
+            TyKind::Array(elem) => vec![(lang.array, vec![elem])],
+            TyKind::MutArray(elem) => vec![(lang.mut_array, vec![elem]), (lang.array, vec![elem])],
+            TyKind::Map(key, value) => vec![(lang.map, vec![key, value])],
+            TyKind::MutMap(key, value) => vec![
+                (lang.mut_map, vec![key, value]),
+                (lang.map, vec![key, value]),
+            ],
+            _ => return None,
+        };
+        Some(
+            classes
+                .into_iter()
+                .filter_map(|(class, args)| Some((class?, args)))
+                .collect(),
+        )
+    }
+
+    pub(super) fn index(&mut self, base: ExprId, index: ExprId) -> TyId {
+        let base_ty = self.expr(base, Expect::Infer);
+        let base_span = self.span(base);
+        let error = self.cx.tcx.error;
+        match *self.kind(base_ty) {
+            TyKind::Array(elem) | TyKind::MutArray(elem) => {
+                let int = self.cx.tcx.int;
+                self.expr(index, Expect::Has(int));
+                self.cx.tcx.nullable(elem)
+            }
+            TyKind::Map(key, value) | TyKind::MutMap(key, value) => {
+                self.expr(index, Expect::Has(key));
+                self.cx.tcx.nullable(value)
+            }
+            TyKind::Error | TyKind::Never => {
+                self.expr(index, Expect::Infer);
+                error
+            }
+            _ => {
+                self.expr(index, Expect::Infer);
+                let inner = self.cx.tcx.non_null(base_ty);
+                let indexable = matches!(
+                    self.kind(inner),
+                    TyKind::Array(_) | TyKind::MutArray(_) | TyKind::Map(..) | TyKind::MutMap(..)
+                );
+                if !(indexable && self.report_nullable(base_ty, base_span)) {
+                    let shown = self.show(base_ty);
+                    self.error(
+                        Diagnostic::error(
+                            NOT_INDEXABLE,
+                            base_span,
+                            format!("cannot index into {}", A(&shown)),
+                        )
+                        .with_label(base_span, format!("this is {}", A(&shown)))
+                        .with_help("only arrays and maps can be indexed"),
+                    );
+                }
+                error
+            }
+        }
+    }
+}

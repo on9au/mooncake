@@ -1,0 +1,76 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/calls.server.mc
+---
+error[E0306]: `add` takes 2 arguments, but 1 was given
+   ╭─[ types/errors/calls.server.mc:9:9 ]
+   │
+ 9 │ let a = add(1);
+   │         ───┬──  
+   │            ╰──── expected 2 arguments
+───╯
+error[E0306]: `add` takes 2 arguments, but 3 were given
+    ╭─[ types/errors/calls.server.mc:10:9 ]
+    │
+ 10 │ let b = add(1, 2, 3);
+    │                   ┬  
+    │                   ╰── unexpected argument
+────╯
+error[E0305]: `String` has no method `length`
+    ╭─[ types/errors/calls.server.mc:11:11 ]
+    │
+ 11 │ let c = s.length();
+    │         ┬ ───┬──  
+    │         ╰───────── this is a `String`
+    │              │    
+    │              ╰──── not found
+────╯
+error[E0209]: `len` is a method; methods aren't values
+    ╭─[ types/errors/calls.server.mc:12:11 ]
+    │
+ 12 │ let d = s.len;
+    │           ─┬─  
+    │            ╰─── used as a value here
+    │ 
+    │ Help: add parentheses to call it: `.len()`
+────╯
+error[E0307]: a `String` can't be called
+    ╭─[ types/errors/calls.server.mc:13:9 ]
+    │
+ 13 │ let e = s();
+    │         ┬  
+    │         ╰── this is a `String`, not a function
+────╯
+error[E0209]: `add` is a function; functions aren't values
+    ╭─[ types/errors/calls.server.mc:14:9 ]
+    │
+ 14 │ let f = add;
+    │         ─┬─  
+    │          ╰─── used as a value here
+    │ 
+    │ Help: call it: `add(…)`
+────╯
+error[E0306]: `math.max` takes at least 1 argument, but 0 were given
+    ╭─[ types/errors/calls.server.mc:15:9 ]
+    │
+ 15 │ let g = math.max();
+    │         ─────┬────  
+    │              ╰────── expected at least 1 argument
+────╯
+error[E0307]: `Int` can't be constructed
+    ╭─[ types/errors/calls.server.mc:16:9 ]
+    │
+ 16 │ let h = Int();
+    │         ─┬─  
+    │          ╰─── this type has no constructor
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ types/errors/calls.server.mc:18:9 ]
+    │
+ 18 │ let i = maybe.len();
+    │         ──┬──  
+    │           ╰──── this may be nil
+    │ 
+    │ Help: handle the `nil` case before using the value
+────╯

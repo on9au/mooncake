@@ -10,5 +10,5 @@ mod span;
 
 pub use diagnostic::{Code, ColorChoice, Diagnostic, Label, Severity};
 pub use registry::CodeDoc;
-pub use source::{FileId, FileTooLargeError, SourceDb};
+pub use source::{FileId, FileTooLargeError, LineCol, SourceDb};
 pub use span::Span;

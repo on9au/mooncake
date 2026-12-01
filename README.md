@@ -18,9 +18,11 @@ Roblox code that stays maintainable as it grows:
 
 ## Status
 
-Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestones M0 to M3
-(workspace, diagnostics, test harness, lexer, parser and name resolution) are done; the compiler
-doesn't compile anything to Luau yet, and M4 (type checker and first codegen) is next.
+Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestones M0 to M4 are
+done: the compiler type-checks and compiles functions, locals, `Int`/`Number`, strings, control flow
+(`if`, `when`, loops) and arrays and maps to strict Luau with source maps, through `mooncake build`.
+Nullable operators and smart casts (M5), classes (M6), sealed classes (M7) and the Roblox engine
+bindings (M8) come next, so the example below doesn't compile yet.
 
 Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
 packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from
@@ -108,4 +110,12 @@ The dev shell comes from the Nix flake:
 nix develop    # or `direnv allow`
 cargo build
 cargo test
+```
+
+To compile a project, run `mooncake build` in it. Every `.mc` file under `src/` becomes a `.luau`
+file and a source map under `out/`; a `mooncake.toml` can change both directories. `mooncake check`
+reports errors without writing anything, and `mooncake explain E0302` explains a diagnostic.
+
+```sh
+cargo run -p mooncake_cli -- build
 ```

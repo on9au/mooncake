@@ -1,0 +1,77 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/loops.server.mc
+---
+error[E0314]: `enumerate()` can only be iterated by a `for` loop
+   ╭─[ types/errors/loops.server.mc:5:13 ]
+   │
+ 5 │ let pairs = xs.enumerate();
+   │             ───────┬──────  
+   │                    ╰──────── used outside a `for` loop's header
+   │ 
+   │ Help: write `for (i, x) in xs.enumerate() { … }`
+───╯
+error[E0315]: cannot iterate over an `Int`
+   ╭─[ types/errors/loops.server.mc:6:10 ]
+   │
+ 6 │ for x in 5 {}
+   │          ┬  
+   │          ╰── this is an `Int`
+   │ 
+   │ Help: loops iterate over arrays, maps and ranges (`a..b`)
+───╯
+error[E0315]: cannot iterate over a `String`
+   ╭─[ types/errors/loops.server.mc:7:10 ]
+   │
+ 7 │ for c in "moon" {}
+   │          ───┬──  
+   │             ╰──── this is a `String`
+   │ 
+   │ Help: loops iterate over arrays, maps and ranges (`a..b`)
+───╯
+error[E0315]: this loop binds 2 names, but a `MutArray<Int>` yields one element at a time
+   ╭─[ types/errors/loops.server.mc:8:6 ]
+   │
+ 8 │ for (i, x) in xs {}
+   │      ──┬─  
+   │        ╰─── bound here
+   │ 
+   │ Help: write `for x in xs`, or `for (i, x) in xs.enumerate()` to get each position too
+───╯
+error[E0315]: this loop binds 1 name, but a `MutMap<String, Int>` yields a key and a value at a time
+   ╭─[ types/errors/loops.server.mc:9:5 ]
+   │
+ 9 │ for entry in ages {}
+   │     ──┬──  
+   │       ╰──── bound here
+   │ 
+   │ Help: write `for (key, value) in map`
+───╯
+error[E0315]: this loop binds 2 names, but a range yields one number at a time
+    ╭─[ types/errors/loops.server.mc:10:6 ]
+    │
+ 10 │ for (a, b) in 0..3 {}
+    │      ──┬─  
+    │        ╰─── bound here
+    │ 
+    │ Help: write `for i in a..b`
+────╯
+error[E0315]: this loop binds 3 names, but `enumerate()` yields a position and an element at a time
+    ╭─[ types/errors/loops.server.mc:11:6 ]
+    │
+ 11 │ for (i, x, y) in xs.enumerate() {}
+    │      ───┬───  
+    │         ╰───── bound here
+    │ 
+    │ Help: write `for (i, x) in xs.enumerate()`
+────╯
+error[E0301]: value of type `Array<Int>?` may be nil
+    ╭─[ types/errors/loops.server.mc:13:10 ]
+    │
+ 13 │ for x in maybe {}
+    │          ──┬──  
+    │            ╰──── this may be nil
+    │ 
+    │ Help: handle the `nil` case before using the value
+────╯

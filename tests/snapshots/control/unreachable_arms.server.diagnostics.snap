@@ -1,0 +1,23 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/control/unreachable_arms.server.mc
+---
+warning[W0401]: this arm can never run
+   ╭─[ control/unreachable_arms.server.mc:7:10 ]
+   │
+ 7 │     2 => "two",
+   │          ──┬──  
+   │            ╰──── earlier arms already cover every case it matches
+   │ 
+   │ Help: remove it
+───╯
+warning[W0401]: this arm can never run
+    ╭─[ control/unreachable_arms.server.mc:13:13 ]
+    │
+ 13 │     true => "again",
+    │             ───┬───  
+    │                ╰───── earlier arms already cover every case it matches
+    │ 
+    │ Help: remove it
+────╯

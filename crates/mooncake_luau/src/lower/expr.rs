@@ -1,0 +1,771 @@
+//! Expressions, including `if`/`when` and the statements some expressions need (§4.2).
+
+use mooncake_sema::CallRes;
+use mooncake_sema::hir::{
+    BinaryOp, DefKind, ExprId, ExprKind, Literal, Res, StmtKind, StrPart, UnaryOp, WhenCond,
+};
+use mooncake_span::Span;
+
+use super::{Block, BodyLowerer, Dest, Result};
+use crate::Unsupported;
+use crate::ast::{BinOp, Expr, ExprKind as Luau, InterpPart, Stmt, StmtKind as LuauStmt, UnOp};
+
+/// One arm of a lowered `if`/`when` chain.
+pub(super) struct Arm {
+    /// The condition and the statements that compute it; `None` for `else`.
+    pub(super) cond: Option<(Block, Expr)>,
+    /// The statements of the arm's body and its value.
+    pub(super) body: Block,
+    pub(super) value: Expr,
+}
+
+impl BodyLowerer<'_, '_> {
+    fn span(&self, expr: ExprId) -> Span {
+        self.body.expr(expr).span
+    }
+
+    fn is_never(&self, expr: ExprId) -> bool {
+        self.types.expr(expr) == self.tcx().never
+    }
+
+    /// Lowers a block whose scope is the Luau block being built: a function body, an arm or a
+    /// loop body. Other expressions are lowered with [`Self::lower_to`].
+    pub(crate) fn block_into(&mut self, expr: ExprId, dest: &Dest, out: &mut Block) -> Result<()> {
+        let ExprKind::Block { stmts, tail } = &self.body.expr(expr).kind else {
+            return self.lower_to(expr, dest, out);
+        };
+        for &stmt in stmts {
+            self.stmt(stmt, out)?;
+            if out.done {
+                return Ok(());
+            }
+        }
+        if let Some(tail) = *tail {
+            self.lower_to(tail, dest, out)?;
+        }
+        Ok(())
+    }
+
+    /// Lowers an expression and sends its value to `dest`.
+    pub(crate) fn lower_to(&mut self, expr: ExprId, dest: &Dest, out: &mut Block) -> Result<()> {
+        let body = self.body;
+        match &body.expr(expr).kind {
+            ExprKind::Block { stmts, .. } => {
+                let declares = stmts
+                    .iter()
+                    .any(|&s| matches!(body.stmt(s).kind, StmtKind::Let { .. }));
+                if !declares {
+                    return self.block_into(expr, dest, out);
+                }
+                // A nested scope: its locals mustn't leak into the enclosing Luau block.
+                let mut inner = Block::default();
+                self.block_into(expr, dest, &mut inner)?;
+                let done = inner.done;
+                out.push(Stmt::new(LuauStmt::Do(inner.stmts), Some(self.span(expr))));
+                out.done |= done;
+                Ok(())
+            }
+            ExprKind::If { .. } | ExprKind::When { .. } => {
+                let arms = self.chain(expr, out)?;
+                if *dest != Dest::Discard
+                    && let Some(value) = self.chain_value(&arms)
+                {
+                    self.send(value.with_span(self.span(expr)), dest, out);
+                    return Ok(());
+                }
+                self.emit_chain(arms, dest, out);
+                Ok(())
+            }
+            ExprKind::Return(value) => {
+                match value {
+                    // `return when …` pushes the `return` into each arm (§4.2).
+                    Some(value) if self.types.expr(*value) != self.tcx().unit => {
+                        self.lower_to(*value, &Dest::Return, out)?;
+                        out.done = true;
+                    }
+                    Some(value) => {
+                        self.lower_to(*value, &Dest::Discard, out)?;
+                        out.push(Stmt::new(LuauStmt::Return(None), Some(self.span(expr))));
+                    }
+                    None => out.push(Stmt::new(LuauStmt::Return(None), Some(self.span(expr)))),
+                }
+                Ok(())
+            }
+            ExprKind::Break => {
+                out.push(Stmt::new(LuauStmt::Break, Some(self.span(expr))));
+                Ok(())
+            }
+            ExprKind::Continue => {
+                out.push(Stmt::new(LuauStmt::Continue, Some(self.span(expr))));
+                Ok(())
+            }
+            _ => {
+                let never = self.is_never(expr);
+                let value = self.lower_value(expr, out)?;
+                if never {
+                    self.discard(value, out);
+                    out.done = true;
+                } else {
+                    self.send(value, dest, out);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Sends a lowered value to `dest`.
+    fn send(&mut self, value: Expr, dest: &Dest, out: &mut Block) {
+        match dest {
+            Dest::Discard => self.discard(value, out),
+            Dest::Return => out.push(Stmt::new(LuauStmt::Return(Some(value)), None)),
+            Dest::Assign(name) => out.push(Stmt::new(
+                LuauStmt::Assign {
+                    target: Expr::name(name.clone()),
+                    value,
+                },
+                None,
+            )),
+        }
+    }
+
+    /// Keeps a value's effects: a call becomes a statement, and a value without calls is
+    /// dropped.
+    pub(super) fn discard(&mut self, value: Expr, out: &mut Block) {
+        match value.kind {
+            Luau::Call(..) => {
+                let span = value.span;
+                out.push(Stmt::new(LuauStmt::Call(value), span));
+            }
+            _ if contains_call(&value) => out.push(Stmt::new(
+                LuauStmt::Local {
+                    name: "_".to_owned(),
+                    ty: None,
+                    value: Some(value),
+                },
+                None,
+            )),
+            _ => {}
+        }
+    }
+
+    /// Lowers an expression whose value is used. Statements it needs go to `out` first.
+    pub(crate) fn lower_expr(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
+        if self.is_never(expr) {
+            self.lower_to(expr, &Dest::Discard, out)?;
+            out.done = true;
+            return Ok(Expr::nil());
+        }
+        let body = self.body;
+        let span = self.span(expr);
+        let lowered = match &body.expr(expr).kind {
+            ExprKind::Block { stmts, tail } if stmts.is_empty() => match tail {
+                Some(tail) => return self.lower_expr(*tail, out),
+                None => Expr::nil(),
+            },
+            ExprKind::If { .. } | ExprKind::When { .. } => {
+                let mut pre = Block::default();
+                let arms = self.chain(expr, &mut pre)?;
+                if let Some(value) = self.chain_value(&arms) {
+                    out.extend(pre);
+                    return Ok(value.with_span(span));
+                }
+                let temp = self.declare_temp(expr, out)?;
+                out.extend(pre);
+                self.emit_chain(arms, &Dest::Assign(temp.clone()), out);
+                Expr::name(temp)
+            }
+            ExprKind::Block { .. } => {
+                let temp = self.declare_temp(expr, out)?;
+                self.lower_to(expr, &Dest::Assign(temp.clone()), out)?;
+                Expr::name(temp)
+            }
+            _ => self.lower_value(expr, out)?,
+        };
+        Ok(lowered)
+    }
+
+    /// Declares `local tmp: T` for an expression's value, assigned later.
+    fn declare_temp(&mut self, expr: ExprId, out: &mut Block) -> Result<String> {
+        let temp = self.fresh.name("tmp");
+        let ty = self.luau_type(self.types.expr(expr), self.span(expr))?;
+        out.push(Stmt::new(
+            LuauStmt::Local {
+                name: temp.clone(),
+                ty: Some(ty),
+                value: None,
+            },
+            None,
+        ));
+        Ok(temp)
+    }
+
+    /// Lowers an expression that isn't a block, `if` or `when`.
+    fn lower_value(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
+        let body = self.body;
+        let span = self.span(expr);
+        let unsupported = |what| Err(Unsupported::new(span, what));
+        let lowered = match &body.expr(expr).kind {
+            ExprKind::Literal(literal) => match literal {
+                Literal::Int(text) | Literal::Number(text) => {
+                    Expr::new(Luau::Number(text.clone()), None)
+                }
+                Literal::String(text) => Expr::string(text.clone()),
+                Literal::Bool(value) => Expr::new(Luau::Bool(*value), None),
+                Literal::Nil => Expr::nil(),
+            },
+            ExprKind::String(parts) => {
+                let exprs: Vec<ExprId> = parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        StrPart::Expr(e) => Some(*e),
+                        StrPart::Text(_) => None,
+                    })
+                    .collect();
+                if exprs.is_empty() {
+                    let text: String = parts
+                        .iter()
+                        .map(|part| match part {
+                            StrPart::Text(text) => text.as_str(),
+                            StrPart::Expr(_) => "",
+                        })
+                        .collect();
+                    Expr::string(text)
+                } else {
+                    let mut values = self.lower_operands(&exprs, out)?.into_iter();
+                    let parts = parts
+                        .iter()
+                        .map(|part| match part {
+                            StrPart::Text(text) => InterpPart::Text(text.clone()),
+                            StrPart::Expr(_) => {
+                                InterpPart::Expr(values.next().unwrap_or_else(Expr::nil))
+                            }
+                        })
+                        .collect();
+                    Expr::new(Luau::Interp(parts), None)
+                }
+            }
+            ExprKind::Path { res, .. } => match res {
+                Res::Local(local) => Expr::name(self.local_name(*local)),
+                Res::Def(def) => match &self.file.hir.def(*def).kind {
+                    DefKind::Global(_) => {
+                        let path = self.file.hir.path(*def);
+                        let mut segments = path.split('.');
+                        let first = segments.next().unwrap_or_default();
+                        segments.fold(Expr::name(first), Expr::field)
+                    }
+                    _ => return unsupported("this value"),
+                },
+                Res::Error => return unsupported("invalid code"),
+            },
+            ExprKind::Call { callee, args } => self.call(expr, *callee, args, out)?,
+            ExprKind::Index { base, index } => self.index(*base, *index, out)?,
+            ExprKind::Unary { op, expr: operand } => {
+                let value = self.lower_expr(*operand, out)?;
+                let op = match op {
+                    UnaryOp::Neg => UnOp::Neg,
+                    UnaryOp::Not => UnOp::Not,
+                };
+                Expr::unary(op, value)
+            }
+            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, *lhs, *rhs, out)?,
+            ExprKind::Array(elems) => {
+                Expr::new(Luau::Table(self.lower_operands(elems, out)?), None)
+            }
+            ExprKind::Block { .. } | ExprKind::If { .. } | ExprKind::When { .. } => {
+                return self.lower_expr(expr, out);
+            }
+            ExprKind::Return(_) | ExprKind::Break | ExprKind::Continue => {
+                self.lower_to(expr, &Dest::Discard, out)?;
+                Expr::nil()
+            }
+            ExprKind::Field { safe: true, .. } => return unsupported("`?.`"),
+            ExprKind::Field { .. } | ExprKind::SelfRef | ExprKind::Super => {
+                return unsupported("classes");
+            }
+            ExprKind::Is { .. } => return unsupported("`is`"),
+            ExprKind::Specialize { .. } => return unsupported("`specialize`"),
+            ExprKind::Await(_) => return unsupported("`await`"),
+            ExprKind::Try(_) => return unsupported("`?`"),
+            ExprKind::Range { .. } | ExprKind::Missing => return unsupported("invalid code"),
+        };
+        Ok(lowered.with_span(span))
+    }
+
+    fn binary(&mut self, op: BinaryOp, lhs: ExprId, rhs: ExprId, out: &mut Block) -> Result<Expr> {
+        let op = match op {
+            BinaryOp::And | BinaryOp::Or => return self.short_circuit(op, lhs, rhs, out),
+            BinaryOp::Elvis => return Err(Unsupported::new(self.span(lhs), "`?:`")),
+            BinaryOp::Eq => BinOp::Eq,
+            BinaryOp::Ne => BinOp::Ne,
+            BinaryOp::Lt => BinOp::Lt,
+            BinaryOp::Le => BinOp::Le,
+            BinaryOp::Gt => BinOp::Gt,
+            BinaryOp::Ge => BinOp::Ge,
+            BinaryOp::Add => BinOp::Add,
+            BinaryOp::Sub => BinOp::Sub,
+            BinaryOp::Mul => BinOp::Mul,
+            BinaryOp::Div => BinOp::Div,
+            BinaryOp::Rem => BinOp::Rem,
+        };
+        let mut values = self.lower_operands(&[lhs, rhs], out)?.into_iter();
+        let (Some(a), Some(b)) = (values.next(), values.next()) else {
+            return Ok(Expr::nil());
+        };
+        Ok(Expr::binary(op, a, b))
+    }
+
+    /// `a && b` and `a || b`. When `b` needs statements they must only run when `a` doesn't
+    /// decide the result, so the operator becomes an `if` (§4.2).
+    fn short_circuit(
+        &mut self,
+        op: BinaryOp,
+        lhs: ExprId,
+        rhs: ExprId,
+        out: &mut Block,
+    ) -> Result<Expr> {
+        let a = self.lower_expr(lhs, out)?;
+        let luau_op = if op == BinaryOp::And {
+            BinOp::And
+        } else {
+            BinOp::Or
+        };
+        // A block with statements assigns the result itself; anything else is tried as an
+        // expression first.
+        let rhs_is_block = matches!(
+            &self.body.expr(rhs).kind,
+            ExprKind::Block { stmts, .. } if !stmts.is_empty()
+        );
+        let mut pre = Block::default();
+        let b = if rhs_is_block {
+            None
+        } else {
+            let b = self.lower_expr(rhs, &mut pre)?;
+            if pre.is_empty() {
+                return Ok(Expr::binary(luau_op, a, b));
+            }
+            Some(b)
+        };
+        let temp = self.fresh.name("tmp");
+        out.push(Stmt::new(
+            LuauStmt::Local {
+                name: temp.clone(),
+                ty: None,
+                value: Some(a),
+            },
+            None,
+        ));
+        let cond = if op == BinaryOp::And {
+            Expr::name(temp.clone())
+        } else {
+            Expr::unary(UnOp::Not, Expr::name(temp.clone()))
+        };
+        let mut branch = pre;
+        match b {
+            Some(b) => branch.push(Stmt::new(
+                LuauStmt::Assign {
+                    target: Expr::name(temp.clone()),
+                    value: b,
+                },
+                None,
+            )),
+            None => self.lower_to(rhs, &Dest::Assign(temp.clone()), &mut branch)?,
+        }
+        out.push(Stmt::new(
+            LuauStmt::If {
+                branches: vec![(cond, branch.stmts)],
+                else_body: None,
+            },
+            None,
+        ));
+        Ok(Expr::name(temp))
+    }
+
+    /// Lowers sibling operands in order. When a later one needs statements, earlier values
+    /// that those statements could change are saved in temporaries first, so evaluation stays
+    /// left to right (§4.2).
+    pub(super) fn lower_operands(
+        &mut self,
+        exprs: &[ExprId],
+        out: &mut Block,
+    ) -> Result<Vec<Expr>> {
+        let mut values: Vec<Expr> = Vec::with_capacity(exprs.len());
+        for &expr in exprs {
+            let mut pre = Block::default();
+            let value = self.lower_expr(expr, &mut pre)?;
+            if !pre.is_empty() {
+                for earlier in &mut values {
+                    if !self.is_stable(earlier) {
+                        let temp = self.fresh.name("tmp");
+                        let saved = std::mem::replace(earlier, Expr::name(temp.clone()));
+                        out.push(Stmt::new(
+                            LuauStmt::Local {
+                                name: temp,
+                                ty: None,
+                                value: Some(saved),
+                            },
+                            None,
+                        ));
+                    }
+                }
+                out.extend(pre);
+            }
+            values.push(value);
+        }
+        Ok(values)
+    }
+
+    /// Whether evaluating the expression later gives the same value with no effects: a
+    /// literal, or a local nothing reassigns.
+    pub(super) fn is_stable(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            Luau::Nil | Luau::Bool(_) | Luau::Number(_) | Luau::String(_) => true,
+            Luau::Name(name) => !self.mutable.contains(name),
+            Luau::Field(base, _) => matches!(base.kind, Luau::Name(_)) && self.is_stable(base),
+            _ => false,
+        }
+    }
+
+    /// Returns a stable form of `value`, saving it in a temporary when it isn't one.
+    pub(super) fn stabilize(&mut self, value: Expr, out: &mut Block) -> Expr {
+        if self.is_stable(&value) {
+            return value;
+        }
+        let temp = self.fresh.name("tmp");
+        out.push(Stmt::new(
+            LuauStmt::Local {
+                name: temp.clone(),
+                ty: None,
+                value: Some(value),
+            },
+            None,
+        ));
+        Expr::name(temp)
+    }
+
+    fn call(
+        &mut self,
+        expr: ExprId,
+        callee: ExprId,
+        args: &[ExprId],
+        out: &mut Block,
+    ) -> Result<Expr> {
+        let span = self.span(expr);
+        match self.types.call(expr) {
+            Some(CallRes::Fn(def)) => {
+                let hir = self.file.hir;
+                let callee = if Some(def) == hir.lang.panic {
+                    Expr::name("error")
+                } else {
+                    match &hir.def(def).kind {
+                        DefKind::Fn(f) if f.origin == mooncake_sema::hir::Origin::User => {
+                            Expr::name(self.file.names.luau(&hir.def(def).name))
+                        }
+                        _ => {
+                            let path = hir.path(def);
+                            let mut segments = path.split('.');
+                            let first = segments.next().unwrap_or_default();
+                            segments.fold(Expr::name(first), Expr::field)
+                        }
+                    }
+                }
+                .with_span(self.span(callee));
+                let args = self.lower_operands(args, out)?;
+                Ok(Expr::call(callee, args))
+            }
+            Some(CallRes::Builtin(builtin)) => {
+                let ExprKind::Field { base, .. } = self.body.expr(callee).kind else {
+                    return Err(Unsupported::new(span, "this call"));
+                };
+                let operands: Vec<ExprId> =
+                    std::iter::once(base).chain(args.iter().copied()).collect();
+                let mut values = self.lower_operands(&operands, out)?;
+                let receiver = values.remove(0);
+                self.builtin(builtin, expr, receiver, values, out)
+            }
+            Some(CallRes::NewMap) => Ok(Expr::new(Luau::Table(Vec::new()), None)),
+            None => Err(Unsupported::new(span, "classes")),
+        }
+    }
+
+    fn index(&mut self, base: ExprId, index: ExprId, out: &mut Block) -> Result<Expr> {
+        let base_ty = self.types.expr(base);
+        let is_array = matches!(
+            self.tcx().kind(base_ty),
+            mooncake_sema::ty::TyKind::Array(_) | mooncake_sema::ty::TyKind::MutArray(_)
+        );
+        // A 1-based `enumerate()` position indexing its own array needs no shift.
+        if is_array
+            && let (
+                ExprKind::Path {
+                    res: Res::Local(array),
+                    ..
+                },
+                ExprKind::Path {
+                    res: Res::Local(position),
+                    ..
+                },
+            ) = (&self.body.expr(base).kind, &self.body.expr(index).kind)
+            && self.one_based.get(position) == Some(array)
+        {
+            return Ok(Expr::index(
+                Expr::name(self.local_name(*array)),
+                Expr::name(self.local_name(*position)),
+            ));
+        }
+        let mut values = self.lower_operands(&[base, index], out)?.into_iter();
+        let (Some(base), Some(index)) = (values.next(), values.next()) else {
+            return Ok(Expr::nil());
+        };
+        Ok(Expr::index(
+            base,
+            if is_array { index.plus(1) } else { index },
+        ))
+    }
+
+    // ---- if and when ----------------------------------------------------------------------
+
+    /// Lowers the conditions and arms of an `if` or `when`, in source order. Statements needed
+    /// before the first condition, such as binding the subject, go to `out`.
+    pub(super) fn chain(&mut self, expr: ExprId, out: &mut Block) -> Result<Vec<Arm>> {
+        let body = self.body;
+        let mut arms = Vec::new();
+        match &body.expr(expr).kind {
+            ExprKind::If { .. } => {
+                let mut current = Some(expr);
+                while let Some(id) = current {
+                    match &body.expr(id).kind {
+                        ExprKind::If {
+                            cond,
+                            then,
+                            else_branch,
+                        } => {
+                            let mut pre = Block::default();
+                            let cond = self.lower_expr(*cond, &mut pre)?;
+                            let (block, value) = self.arm(*then)?;
+                            arms.push(Arm {
+                                cond: Some((pre, cond)),
+                                body: block,
+                                value,
+                            });
+                            current = *else_branch;
+                        }
+                        _ => {
+                            let (block, value) = self.arm(id)?;
+                            arms.push(Arm {
+                                cond: None,
+                                body: block,
+                                value,
+                            });
+                            current = None;
+                        }
+                    }
+                }
+            }
+            ExprKind::When {
+                subject,
+                arms: when_arms,
+            } => {
+                let subject = match subject {
+                    Some(subject) => {
+                        let ty = self.types.expr(*subject);
+                        let value = self.lower_expr(*subject, out)?;
+                        Some((self.stabilize(value, out), ty))
+                    }
+                    None => None,
+                };
+                for arm in when_arms {
+                    if self.types.is_unreachable_arm(arm.body) {
+                        continue;
+                    }
+                    let is_else = arm.conds.iter().any(|c| matches!(c, WhenCond::Else));
+                    let cond = if is_else {
+                        None
+                    } else {
+                        let mut pre = Block::default();
+                        let mut tests: Vec<Expr> = Vec::new();
+                        for cond in &arm.conds {
+                            let WhenCond::Expr(cond) = cond else {
+                                return Err(Unsupported::new(self.span(arm.body), "`is`"));
+                            };
+                            let test = match &subject {
+                                None => self.lower_expr(*cond, &mut pre)?,
+                                Some((subject, ty)) => {
+                                    self.subject_test(subject, *ty, *cond, &mut pre)?
+                                }
+                            };
+                            tests.push(test);
+                        }
+                        let test = tests
+                            .into_iter()
+                            .reduce(|a, b| Expr::binary(BinOp::Or, a, b))
+                            .unwrap_or_else(|| Expr::new(Luau::Bool(false), None));
+                        Some((pre, test))
+                    };
+                    let (block, value) = self.arm(arm.body)?;
+                    let stop = cond.is_none();
+                    arms.push(Arm {
+                        cond,
+                        body: block,
+                        value,
+                    });
+                    if stop {
+                        break;
+                    }
+                }
+                // The arms cover every case, so the last needn't test: Luau then sees that
+                // every path produces a value.
+                if self.types.is_exhaustive(expr)
+                    && let Some(last) = arms.last_mut()
+                    && last.cond.as_ref().is_some_and(|(pre, _)| pre.is_empty())
+                {
+                    last.cond = None;
+                }
+            }
+            _ => return Err(Unsupported::new(self.span(expr), "this expression")),
+        }
+        Ok(arms)
+    }
+
+    /// The test `subject == value` of one `when` condition. Over a `Bool`, `true` and `false`
+    /// test the subject directly.
+    fn subject_test(
+        &mut self,
+        subject: &Expr,
+        ty: mooncake_sema::ty::TyId,
+        cond: ExprId,
+        pre: &mut Block,
+    ) -> Result<Expr> {
+        if ty == self.tcx().bool
+            && let ExprKind::Literal(Literal::Bool(value)) = self.body.expr(cond).kind
+        {
+            return Ok(if value {
+                subject.clone()
+            } else {
+                Expr::unary(UnOp::Not, subject.clone())
+            });
+        }
+        let value = self.lower_expr(cond, pre)?;
+        Ok(Expr::binary(BinOp::Eq, subject.clone(), value))
+    }
+
+    /// Lowers an arm's body to its statements and value. A block's statements share the arm's
+    /// Luau scope.
+    fn arm(&mut self, expr: ExprId) -> Result<(Block, Expr)> {
+        let mut block = Block::default();
+        let body = self.body;
+        let value = match &body.expr(expr).kind {
+            ExprKind::Block { stmts, tail } => {
+                for &stmt in stmts {
+                    self.stmt(stmt, &mut block)?;
+                    if block.done {
+                        return Ok((block, Expr::nil()));
+                    }
+                }
+                match tail {
+                    Some(tail) => self.lower_expr(*tail, &mut block)?,
+                    None => Expr::nil(),
+                }
+            }
+            _ => self.lower_expr(expr, &mut block)?,
+        };
+        Ok((block, value))
+    }
+
+    /// The chain as one Luau `if` expression, when it has an `else` and nothing needs a
+    /// statement.
+    pub(super) fn chain_value(&self, arms: &[Arm]) -> Option<Expr> {
+        let (last, rest) = arms.split_last()?;
+        let pure = |arm: &Arm| {
+            arm.body.is_empty() && arm.cond.as_ref().is_none_or(|(pre, _)| pre.is_empty())
+        };
+        if last.cond.is_some() || !arms.iter().all(pure) {
+            return None;
+        }
+        if rest.is_empty() {
+            return Some(last.value.clone());
+        }
+        let branches = rest
+            .iter()
+            .filter_map(|arm| Some((arm.cond.as_ref()?.1.clone(), arm.value.clone())))
+            .collect();
+        Some(Expr::new(
+            Luau::IfElse {
+                branches,
+                else_value: Box::new(last.value.clone()),
+            },
+            None,
+        ))
+    }
+
+    /// Emits the chain as an `if` statement, sending each arm's value to `dest`.
+    pub(super) fn emit_chain(&mut self, arms: Vec<Arm>, dest: &Dest, out: &mut Block) {
+        // Built from the last arm back, so a condition that needs statements nests them in the
+        // previous arm's `else`.
+        let mut else_body: Option<Vec<Stmt>> = None;
+        for arm in arms.into_iter().rev() {
+            let mut body = arm.body;
+            if !body.done {
+                self.send(arm.value, dest, &mut body);
+            }
+            let Some((pre, cond)) = arm.cond else {
+                else_body = Some(body.stmts);
+                continue;
+            };
+            let mut else_stmts = else_body.take().unwrap_or_default();
+            let stmt = match else_stmts.pop() {
+                // An `else` holding only an `if` becomes `elseif`.
+                Some(Stmt {
+                    kind:
+                        LuauStmt::If {
+                            mut branches,
+                            else_body: inner_else,
+                        },
+                    ..
+                }) if else_stmts.is_empty() => {
+                    branches.insert(0, (cond, body.stmts));
+                    LuauStmt::If {
+                        branches,
+                        else_body: inner_else,
+                    }
+                }
+                last => {
+                    else_stmts.extend(last);
+                    LuauStmt::If {
+                        branches: vec![(cond, body.stmts)],
+                        else_body: Some(else_stmts).filter(|s| !s.is_empty()),
+                    }
+                }
+            };
+            let mut stmts = pre.stmts;
+            stmts.push(Stmt::new(stmt, None));
+            else_body = Some(stmts);
+        }
+        for stmt in else_body.unwrap_or_default() {
+            out.push(stmt);
+        }
+    }
+}
+
+/// Whether evaluating the expression may run a call.
+fn contains_call(expr: &Expr) -> bool {
+    match &expr.kind {
+        Luau::Call(..) => true,
+        Luau::Nil | Luau::Bool(_) | Luau::Number(_) | Luau::String(_) | Luau::Name(_) => false,
+        Luau::Interp(parts) => parts
+            .iter()
+            .any(|p| matches!(p, InterpPart::Expr(e) if contains_call(e))),
+        Luau::Field(base, _) | Luau::Unary(_, base) | Luau::Paren(base) => contains_call(base),
+        Luau::Index(a, b) | Luau::Binary(_, a, b) => contains_call(a) || contains_call(b),
+        Luau::IfElse {
+            branches,
+            else_value,
+        } => {
+            contains_call(else_value)
+                || branches
+                    .iter()
+                    .any(|(c, v)| contains_call(c) || contains_call(v))
+        }
+        Luau::Table(items) => items.iter().any(contains_call),
+        Luau::Record(entries) => entries.iter().any(|(_, v)| contains_call(v)),
+    }
+}

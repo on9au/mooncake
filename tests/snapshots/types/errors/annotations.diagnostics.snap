@@ -1,0 +1,77 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/annotations.mc
+---
+error[E0316]: `Array` takes 1 type argument, but 2 were given
+   ╭─[ types/errors/annotations.mc:4:13 ]
+   │
+ 4 │ fn arity(a: Array<Int, Int>, b: Map<String>, c: Array, d: Int<String>) {}
+   │             ───────┬───────  
+   │                    ╰───────── wrong number of type arguments
+   │ 
+   │ Help: write it as `Array<Int>`
+───╯
+error[E0316]: `Map` takes 2 type arguments, but 1 was given
+   ╭─[ types/errors/annotations.mc:4:33 ]
+   │
+ 4 │ fn arity(a: Array<Int, Int>, b: Map<String>, c: Array, d: Int<String>) {}
+   │                                 ─────┬─────  
+   │                                      ╰─────── wrong number of type arguments
+   │ 
+   │ Help: write it as `Map<String, Int>`
+───╯
+error[E0316]: `Array` needs a type argument
+   ╭─[ types/errors/annotations.mc:4:49 ]
+   │
+ 4 │ fn arity(a: Array<Int, Int>, b: Map<String>, c: Array, d: Int<String>) {}
+   │                                                 ──┬──  
+   │                                                   ╰──── wrong number of type arguments
+   │ 
+   │ Help: write it as `Array<Int>`
+───╯
+error[E0316]: `Int` takes no type arguments
+   ╭─[ types/errors/annotations.mc:4:59 ]
+   │
+ 4 │ fn arity(a: Array<Int, Int>, b: Map<String>, c: Array, d: Int<String>) {}
+   │                                                           ─────┬─────  
+   │                                                                ╰─────── wrong number of type arguments
+   │ 
+   │ Help: write it as `Int`
+───╯
+error[E0317]: array elements can't be nullable
+   ╭─[ types/errors/annotations.mc:6:19 ]
+   │
+ 6 │ fn holes(a: Array<Int?>, b: Map<String?, Int>, c: MutMap<String, Int?>) {}
+   │                   ──┬─  
+   │                     ╰─── remove the `?`
+   │ 
+   │ Note: a `nil` in an array leaves a hole that breaks its length, and a map with a `nil` value just doesn't have that key
+───╯
+error[E0317]: map keys and values can't be nullable
+   ╭─[ types/errors/annotations.mc:6:33 ]
+   │
+ 6 │ fn holes(a: Array<Int?>, b: Map<String?, Int>, c: MutMap<String, Int?>) {}
+   │                                 ───┬───  
+   │                                    ╰───── remove the `?`
+   │ 
+   │ Note: a `nil` in an array leaves a hole that breaks its length, and a map with a `nil` value just doesn't have that key
+───╯
+error[E0317]: map keys and values can't be nullable
+   ╭─[ types/errors/annotations.mc:6:66 ]
+   │
+ 6 │ fn holes(a: Array<Int?>, b: Map<String?, Int>, c: MutMap<String, Int?>) {}
+   │                                                                  ──┬─  
+   │                                                                    ╰─── remove the `?`
+   │ 
+   │ Note: a `nil` in an array leaves a hole that breaks its length, and a map with a `nil` value just doesn't have that key
+───╯
+error[E0311]: `Unit` can only be a result type
+   ╭─[ types/errors/annotations.mc:8:12 ]
+   │
+ 8 │ fn unit(a: Unit) -> Unit {}
+   │            ──┬─  
+   │              ╰─── `Unit` has no values to store or pass
+   │ 
+   │ Help: leave the type out, or use a type that has values
+───╯

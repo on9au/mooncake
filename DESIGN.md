@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every v1 question (Q1–Q44) is decided;
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q48) is decided;
 one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -514,8 +514,21 @@ holes break `#`, and a nil map value is just a missing key.
 * **Conditions** must be `Bool`.
 * **Equality.** `==`/`!=` operands must be related. `x == nil` requires `x` nullable. Objects compare
   by reference, primitives by value.
+* **Ordering.** `<`, `<=`, `>` and `>=` compare two numbers, or two strings by byte order as Luau
+  does (Q48).
 * **`+`** works on numbers only. `String + String` is an error that suggests `"${a}${b}"`.
+* **Unary operators.** `-x` keeps `Int` as `Int`; `!` takes only a `Bool` (Q48).
 * **`return`, `break`, `continue`, `panic(…)`** have type `Never`.
+* **Unused values (Q47).** An `if` or `when` in statement position throws its arms' values away,
+  so its arms may have different types. A function without `-> T` whose body ends in a non-`Unit`
+  value is an error that suggests adding the result type or a `;` (it's usually a forgotten
+  `-> T`); so is `return value` in such a function.
+* **`Unit` has no value (Q48).** `let x = f();` where `f` returns `Unit` is an error, and `Unit`
+  can only be written as a result type.
+* **Values that need an annotation (Q48).** `[]`, a bare `nil` and `MutMap()` take their type from
+  the expected type, and are errors without one.
+* **Interpolation (Q48).** `"${x}"` takes `Int`, `Number`, `String` and `Bool` values, or nullable
+  ones; `nil` prints as `nil`.
 * **Immutability.**
   * Assigning to a `let` local, or to a `let` field (anywhere except that field's own initializer),
     is an error.
@@ -1013,16 +1026,35 @@ region, codegen binds it once (`local part = child :: BasePart`) instead of cast
   | mooncake | Luau |
   |---|---|
   | `xs[i]` | `xs[i + 1]` (`xs[0]` folds to `xs[1]`) |
-  | `for (i, x) in xs.enumerate()` | `for i1, x in xs do local i = i1 - 1` (the shift is dropped when `i` is only used to index `xs`) |
+  | `for (i, x) in xs.enumerate()` | `for i1, x in xs do local i = i1 - 1` (the shift is dropped when `xs` is a `let` local and `i` is only used to index it) |
   | `xs.indexOf(v)`, `s.find(…)`, `s.sub(i, j)` | positions shifted by 1 at the boundary |
 
 * **Reads (Q16).** `xs[i]` has type `T?`. Out-of-bounds is a nil that the type system makes you
   handle. `xs.first()` and `xs.last()` are also `T?`, and `for` loops and `enumerate()` cover most
-  uses without indexing at all.
+  uses without indexing at all. So `xs[i] += 1` is an error: `xs[i]` may be nil.
 * **Writes.** `xs[i] = v` works only on `MutArray`, and only for `0 ≤ i ≤ len`, where
   `i == len` appends. Anything else would create a hole, so it's bounds-checked with one `#xs`
-  comparison. A release profile could drop the check later.
-* `xs.len()` becomes `#xs`, and `xs.push(v)` becomes `table.insert(xs, v)`.
+  comparison, which panics with `index 5 out of bounds for length 3` (Q48). A release profile
+  could drop the check later.
+* **`enumerate()`** is only valid as a `for` loop's iterable (Q48).
+* **Ranges** take `Int` bounds (Q48).
+* **Maps.** `m[k]` reads a `V?`, and `m[k] = v` writes on a `MutMap`. `MutMap()` creates an empty
+  map whose key and value types come from the expected type:
+  `let m: MutMap<String, Int> = MutMap();` (Q46). `for (k, v) in m` becomes `for k, v in m do`,
+  in Luau's unspecified order (Q48).
+* **Built-in methods (Q45).** The prelude declares these, Luau-style; each lowers to its own code:
+
+  | Type | Methods |
+  |---|---|
+  | `Number` (and `Int`) | `floor()`, `ceil()`, `round()`, `trunc()` → `Int`; `div(other)` → `Int` (`a // b`); `abs()` |
+  | `String` | `len()` (bytes), `upper()`, `lower()`, `sub(start, end)` (`[start, end)`), `find(needle)` → `Int?` (plain text), `contains(needle)`, `rep(n)`, `split(separator)` → `MutArray<String>` |
+  | `Array<T>` | `len()`, `isEmpty()`, `first()` / `last()` → `T?`, `contains(v)`, `indexOf(v)` → `Int?`, `enumerate()` |
+  | `MutArray<T>` | `push(v)`, `pop()` → `T?`, `insert(i, v)`, `removeAt(i)` → `T?` (`nil` when out of range), `clear()` |
+  | `Map<K, V>` | `containsKey(k)`, `keys()` / `values()` → a fresh `MutArray` |
+  | `MutMap<K, V>` | `remove(k)`, `clear()` |
+
+  For example, `xs.len()` becomes `#xs`, `xs.push(v)` becomes `table.insert(xs, v)`, and
+  `s.find(n)` becomes `string.find(s, n, 1, true)` with the result shifted down by 1.
 
 ### 4.5 Plain classes (no metatable)
 
@@ -1309,10 +1341,11 @@ User classes can't extend engine classes in v1. §10 has the plan for that.
 ### 4.10 Source maps
 
 * **Mapping file.** The Luau printer records `(gen_line, gen_col) → (file, src_line, src_col)` for
-  every node it emits. From the first codegen milestone on, it writes a standard **Source Map v3**
-  file, `foo.luau.map`.
-* **Debug comments.** `--line-comments` additionally emits `-- foo.mc:12` at the end of each
-  statement line.
+  every statement and expression it emits, and `mooncake build` writes them as a standard
+  **Source Map v3** file next to the output, `foo.luau.map`. Columns count UTF-16 code units, as
+  the format expects, and the source path is relative to the map.
+* **Debug comments.** `mooncake build --line-comments` additionally emits `-- foo.mc:12` at the end
+  of each statement's first line.
 * **Later.** `mooncake symbolize` will rewrite Roblox error traces using the map.
 
 ---
@@ -1365,8 +1398,9 @@ extern let workspace: Workspace;
 * **Prelude.** `bindings/prelude.d.mc`, built into the compiler, declares the built-in types as extern
   classes that the compiler knows by name (`Int : Number`, `MutArray<T> : Array<T>`, `Unknown`, …),
   plus `print`, `warn`, `panic(msg: String) -> Never` (which lowers to Luau `error(msg)`), `math`,
-  and the built-in methods on `String`/`Array`/`Map`/`Int`/`Number`. The methods are added as the
-  checker needs them (M4).
+  and the built-in methods on `String`/`Array`/`Map`/`Int`/`Number` (§4.4, Q45). The compiler
+  knows each built-in method by its class and name, and a test checks that every method the
+  prelude declares has a lowering.
 * **Namespaces aren't values.** `math` can only be used as `math.member`; namespace members resolve
   during name resolution, while member access on values waits for the checker.
 * **Throwing APIs (post-v1, with §3.9).** `overrides.toml` tags members whose failures are expected
@@ -1395,10 +1429,10 @@ mooncake/
 ├── crates/
 │   ├── mooncake_span/         # FileId, Span, SourceDb, Diagnostic, ariadne rendering
 │   ├── mooncake_syntax/       # lexer, lossless CST (rowan) + typed AST layer, parser + recovery, tree dump (Q22)
-│   ├── mooncake_sema/         # resolve/, hir, types (TyCtx), check/{expr,stmt,class,impl,when,flow}, exhaust
-│   ├── mooncake_luau/         # lower (HIR → Luau AST), luau_ast, printer + source map, names, repr
-│   ├── mooncake_driver/       # manifest, bindings loading, pipeline, outputs
-│   └── mooncake_cli/          # `mooncake build|check|ast` (bin: mooncake)
+│   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control}; later class, impl, flow
+│   ├── mooncake_luau/         # lower/ (HIR → Luau AST), ast, print, source_map, names
+│   ├── mooncake_driver/       # pipeline (analyze, compile), manifest, build; later bindings loading
+│   └── mooncake_cli/          # `mooncake build|check|explain` (bin: mooncake)
 ├── xtask/                     # gen-bindings
 └── tests/
     ├── harness/               # snapshot + Luau-check harness (§7)
@@ -1417,13 +1451,17 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
 
 * **IR storage.** Arena-allocated IRs with typed index newtypes. Types are interned in a `TyCtx`.
 * **Facts the checker records for lowering.** Static vs dynamic dispatch, needed casts, the class
-  representation and index shifts are decided in sema and stored on the HIR. Lowering stays
-  deterministic and dumb.
+  representation and index shifts are decided in sema and stored next to the HIR, in the
+  checker's `Typeck` tables (expression types, what each call calls, how each loop iterates).
+  Lowering stays deterministic and dumb.
 * **Diagnostics.** Stable codes, multi-label, rendered with ariadne. Tests snapshot a colour-free
-  rendering. Lexer errors use `E0001`–`E0099`, parser errors `E0101`–`E0199` and name-resolution
-  errors `E0201`–`E0299`; warnings use a `W` prefix in the same ranges (`W0101`: redundant
-  parentheses). Every code has a tested
-  explanation (§13.5).
+  rendering. Lexer errors use `E0001`–`E0099`, parser errors `E0101`–`E0199`, name-resolution
+  errors `E0201`–`E0299`, type errors `E0301`–`E0399` and `when`/`is` errors `E0401`–`E0499`;
+  warnings use a `W` prefix in the same ranges (`W0101`: redundant parentheses). Every code has a
+  tested explanation (§13.5).
+* **Features not lowered yet.** Until M8, code generation stops with an "isn't supported yet"
+  error (not a diagnostic code) at the first construct from a later milestone. The checker gives
+  such constructs type `{error}` without a diagnostic, so the rest of the file is still checked.
 * **Dependencies:** `ariadne`, `rowan`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
   `clap`, and `thiserror` for every type that implements `std::error::Error`.
 
@@ -1455,10 +1493,12 @@ defaults.
   `tests/snapshots/<dir>/<stem>.<kind>.snap`. Error cases must produce diagnostics and no output.
 * **Pure and engine cases.** Cases under `tests/cases/engine/` are engine cases; all others are
   pure-language.
-* **Phases per case.** Cases under `tests/cases/lexer/` stop after lexing and snapshot `tokens`, and
-  cases under `tests/cases/parser/` stop after parsing and snapshot their `ast`. Every other case is
-  resolved with the prelude in scope and snapshots its `hir`, in which each name shows what it
-  resolved to. Files ending in `.d.mc` parse as declaration files.
+* **Phases per case.** Cases under `tests/cases/lexer/` stop after lexing and snapshot `tokens`,
+  cases under `tests/cases/parser/` stop after parsing and snapshot their `ast`, and cases under
+  `tests/cases/resolve/` stop after name resolution and snapshot their `hir`, in which each name
+  shows what it resolved to. Every other case runs every phase with the prelude in scope and
+  snapshots the generated `luau`. Such a case must compile, unless it sits in an `errors/`
+  directory, where it must produce an error. Files ending in `.d.mc` parse as declaration files.
 * **Indexing.** Runtime tests cover the 0-based shift: indexing, `enumerate()`, `indexOf`, string
   positions and bounds-checked writes.
 * **Strict type check of the output:**
@@ -1745,6 +1785,10 @@ let path = await pool.solve(req);
 | Q42 | User items can't reuse engine or prelude names, types or values; locals and parameters may shadow them (§3.7) |
 | Q43 | One name per top-level item in a file, whatever its kind (§3.7) |
 | Q44 | The supertrait rule is met by an impl inherited from an ancestor (§3.5) |
+| Q45 | A minimal, Luau-style set of built-in methods on `Number`, `String`, `Array`, `MutArray`, `Map` and `MutMap`; more are added when needed (§4.4) |
+| Q46 | Maps are created with `MutMap()`, whose type arguments come from the expected type; no map literal. Empty arrays are `[]` with an expected type (§4.4) |
+| Q47 | An `if`/`when` statement discards its arms' values; a function without `-> T` whose body ends in a value is an error (§3.3) |
+| Q48 | Smaller M4 defaults: what can be interpolated, string ordering, `Int` range bounds, annotation-less `[]` and `nil` are errors, `Unit` can't be bound, the bounds-check message, `enumerate()` only in `for`, unordered map iteration, `-` keeps `Int`, `!` takes only `Bool` (§3.3, §4.4) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open
@@ -1868,8 +1912,9 @@ them. This part is implemented (T1); the index page and the editor links come la
   * `mooncake doc --error-index` (or an `xtask`) renders every code into one HTML page (T5).
   * The language server sets each diagnostic's `codeDescription` to that page's anchor, so editors
     link the code to its explanation (T2).
-  * When `mooncake build` prints diagnostics (M4), it ends with "for more information, run
-    `mooncake explain E0006`", once for all the codes it reported.
+  * When `mooncake build` or `mooncake check` prints diagnostics, it ends with "For more
+    information about this error, run `mooncake explain E0006`.", once for all the codes it
+    reported. Implemented.
 
 ### 13.6 Proposed order
 

@@ -184,6 +184,12 @@ impl Resolver<'_> {
             mut_array: ty("MutArray"),
             map: ty("Map"),
             mut_map: ty("MutMap"),
+            panic: self
+                .globals
+                .values
+                .get("panic")
+                .copied()
+                .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Fn(_))),
         }
     }
 

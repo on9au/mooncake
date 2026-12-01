@@ -1,0 +1,50 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/control/errors/when.server.mc
+---
+error[E0402]: `when` over `Int` is not exhaustive
+   ╭─[ control/errors/when.server.mc:4:5 ]
+   │
+ 4 │     when n {
+   │     ──┬─  
+   │       ╰─── missing an `else` arm
+   │ 
+   │ Help: a `when` that produces a value needs an arm for every case; add the missing arms
+───╯
+error[E0402]: `when` over `Bool` is not exhaustive
+    ╭─[ control/errors/when.server.mc:11:5 ]
+    │
+ 11 │     when b {
+    │     ──┬─  
+    │       ╰─── missing case: `false`
+    │ 
+    │ Help: a `when` that produces a value needs an arm for every case; add the missing arms
+────╯
+error[E0402]: `when` over `Bool?` is not exhaustive
+    ╭─[ control/errors/when.server.mc:17:5 ]
+    │
+ 17 │     when b {
+    │     ──┬─  
+    │       ╰─── missing case: `nil`
+    │ 
+    │ Help: a `when` that produces a value needs an arm for every case; add the missing arms
+────╯
+error[E0402]: `when` over `Bool` is not exhaustive
+    ╭─[ control/errors/when.server.mc:24:1 ]
+    │
+ 24 │ when ready {
+    │ ──┬─  
+    │   ╰─── missing case: `false`
+    │ 
+    │ Help: add the missing arms
+────╯
+error[E0402]: `when` is not exhaustive
+    ╭─[ control/errors/when.server.mc:28:12 ]
+    │
+ 28 │ let size = when {
+    │            ──┬─  
+    │              ╰─── missing an `else` arm
+    │ 
+    │ Help: a `when` that produces a value needs an arm for every case; add the missing arms
+────╯

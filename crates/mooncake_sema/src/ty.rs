@@ -1,0 +1,358 @@
+//! Types, interned in a [`TyCtx`] (DESIGN.md §3.1, §6.2).
+
+use rustc_hash::FxHashMap;
+
+use crate::hir::{DefId, DefKind, Hir};
+
+/// An interned type. Two equal types always have the same id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TyId(u32);
+
+impl TyId {
+    fn index(self) -> usize {
+        // A u32 always fits in usize on the 32- and 64-bit targets the compiler supports.
+        self.0 as usize
+    }
+}
+
+/// What a type is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TyKind {
+    /// `{error}`: the type of something already reported. It's compatible with every type, so
+    /// it never causes another diagnostic.
+    Error,
+    /// The type of `return`, `break`, `continue` and `panic(…)`; a subtype of every type.
+    Never,
+    /// No value: the result of procedures.
+    Unit,
+    /// The type of the `nil` literal, a subtype of every `T?`.
+    Nil,
+    /// The top type, only written in declaration files.
+    Unknown,
+    Bool,
+    Int,
+    Number,
+    String,
+    /// `T?`. The inner type is never nullable itself.
+    Nullable(TyId),
+    Array(TyId),
+    MutArray(TyId),
+    Map(TyId, TyId),
+    MutMap(TyId, TyId),
+    /// A user or extern class, or an interface.
+    Adt {
+        /// The class or interface.
+        def: DefId,
+        /// Its type arguments.
+        args: Vec<TyId>,
+    },
+    /// A type parameter of an extern class or function.
+    Param(DefId),
+}
+
+/// Owns every type of a compilation.
+#[derive(Debug)]
+pub struct TyCtx {
+    kinds: Vec<TyKind>,
+    ids: FxHashMap<TyKind, TyId>,
+    /// `{error}`.
+    pub error: TyId,
+    /// `Never`.
+    pub never: TyId,
+    /// `Unit`.
+    pub unit: TyId,
+    /// The `nil` literal's type.
+    pub nil: TyId,
+    /// `Unknown`.
+    pub unknown: TyId,
+    /// `Bool`.
+    pub bool: TyId,
+    /// `Int`.
+    pub int: TyId,
+    /// `Number`.
+    pub number: TyId,
+    /// `String`.
+    pub string: TyId,
+}
+
+impl Default for TyCtx {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TyCtx {
+    /// Creates a context holding the primitive types.
+    pub fn new() -> Self {
+        let placeholder = TyId(0);
+        let mut tcx = Self {
+            kinds: Vec::new(),
+            ids: FxHashMap::default(),
+            error: placeholder,
+            never: placeholder,
+            unit: placeholder,
+            nil: placeholder,
+            unknown: placeholder,
+            bool: placeholder,
+            int: placeholder,
+            number: placeholder,
+            string: placeholder,
+        };
+        tcx.error = tcx.intern(TyKind::Error);
+        tcx.never = tcx.intern(TyKind::Never);
+        tcx.unit = tcx.intern(TyKind::Unit);
+        tcx.nil = tcx.intern(TyKind::Nil);
+        tcx.unknown = tcx.intern(TyKind::Unknown);
+        tcx.bool = tcx.intern(TyKind::Bool);
+        tcx.int = tcx.intern(TyKind::Int);
+        tcx.number = tcx.intern(TyKind::Number);
+        tcx.string = tcx.intern(TyKind::String);
+        tcx
+    }
+
+    /// Returns the id of `kind`, adding it if it's new.
+    pub fn intern(&mut self, kind: TyKind) -> TyId {
+        if let Some(&id) = self.ids.get(&kind) {
+            return id;
+        }
+        let id = TyId(u32::try_from(self.kinds.len()).expect("fewer than 2^32 types"));
+        self.kinds.push(kind.clone());
+        self.ids.insert(kind, id);
+        id
+    }
+
+    /// Returns what a type is.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `ty` came from another context.
+    pub fn kind(&self, ty: TyId) -> &TyKind {
+        &self.kinds[ty.index()]
+    }
+
+    /// `ty?`. `T??` is `T?`, `{error}?` is `{error}`, and `Never?` is the type of `nil`.
+    pub fn nullable(&mut self, ty: TyId) -> TyId {
+        match self.kind(ty) {
+            TyKind::Nullable(_) | TyKind::Nil | TyKind::Error | TyKind::Unknown => ty,
+            TyKind::Never => self.nil,
+            _ => self.intern(TyKind::Nullable(ty)),
+        }
+    }
+
+    /// The type without its `?`: `T` for `T?`, and `ty` itself otherwise.
+    pub fn non_null(&self, ty: TyId) -> TyId {
+        match *self.kind(ty) {
+            TyKind::Nullable(inner) => inner,
+            _ => ty,
+        }
+    }
+
+    /// Whether `nil` is a value of the type.
+    pub fn is_nullable(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), TyKind::Nullable(_) | TyKind::Nil)
+    }
+
+    /// Whether the type is `{error}`.
+    pub fn is_error(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), TyKind::Error)
+    }
+
+    /// Whether the type is `Int` or `Number`.
+    pub fn is_numeric(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), TyKind::Int | TyKind::Number)
+    }
+
+    /// Replaces type parameters by the types `subst` maps them to.
+    pub fn subst(&mut self, ty: TyId, subst: &[(DefId, TyId)]) -> TyId {
+        if subst.is_empty() {
+            return ty;
+        }
+        match self.kind(ty).clone() {
+            TyKind::Param(def) => subst
+                .iter()
+                .find(|(param, _)| *param == def)
+                .map_or(ty, |&(_, arg)| arg),
+            TyKind::Nullable(inner) => {
+                let inner = self.subst(inner, subst);
+                self.nullable(inner)
+            }
+            TyKind::Array(elem) => {
+                let elem = self.subst(elem, subst);
+                self.intern(TyKind::Array(elem))
+            }
+            TyKind::MutArray(elem) => {
+                let elem = self.subst(elem, subst);
+                self.intern(TyKind::MutArray(elem))
+            }
+            TyKind::Map(key, value) => {
+                let key = self.subst(key, subst);
+                let value = self.subst(value, subst);
+                self.intern(TyKind::Map(key, value))
+            }
+            TyKind::MutMap(key, value) => {
+                let key = self.subst(key, subst);
+                let value = self.subst(value, subst);
+                self.intern(TyKind::MutMap(key, value))
+            }
+            TyKind::Adt { def, args } => {
+                let args = args.iter().map(|&arg| self.subst(arg, subst)).collect();
+                self.intern(TyKind::Adt { def, args })
+            }
+            _ => ty,
+        }
+    }
+
+    /// Whether every value of `sub` is a value of `sup` (§3.2). `{error}` is compatible both
+    /// ways.
+    pub fn is_subtype(&self, hir: &Hir, sub: TyId, sup: TyId) -> bool {
+        if sub == sup {
+            return true;
+        }
+        match (self.kind(sub), self.kind(sup)) {
+            (TyKind::Error, _) | (_, TyKind::Error) | (TyKind::Never, _) => true,
+            // `Unit` has no value, so it can't be passed where any value is accepted.
+            (TyKind::Unit, _) => false,
+            (_, TyKind::Unknown) => true,
+            (TyKind::Nil, TyKind::Nullable(_)) => true,
+            (TyKind::Nullable(a), TyKind::Nullable(b)) => self.is_subtype(hir, *a, *b),
+            (_, TyKind::Nullable(b)) => self.is_subtype(hir, sub, *b),
+            (TyKind::Int, TyKind::Number) => true,
+            (TyKind::Array(a) | TyKind::MutArray(a), TyKind::Array(b)) => {
+                self.is_subtype(hir, *a, *b)
+            }
+            (TyKind::Map(ka, va) | TyKind::MutMap(ka, va), TyKind::Map(kb, vb)) => {
+                ka == kb && self.is_subtype(hir, *va, *vb)
+            }
+            (TyKind::Adt { def: a, .. }, TyKind::Adt { def: b, .. }) => {
+                let mut current = Some(*a);
+                while let Some(def) = current {
+                    if def == *b {
+                        return true;
+                    }
+                    current = match &hir.def(def).kind {
+                        DefKind::Class(class) => class.base,
+                        _ => None,
+                    };
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// The least upper bound of two types (§3.3), or `None` when there's no unique one.
+    pub fn join(&mut self, hir: &Hir, a: TyId, b: TyId) -> Option<TyId> {
+        if self.is_subtype(hir, a, b) {
+            return Some(b);
+        }
+        if self.is_subtype(hir, b, a) {
+            return Some(a);
+        }
+        if self.is_nullable(a) || self.is_nullable(b) {
+            let joined = match (self.kind(a), self.kind(b)) {
+                (TyKind::Nil, _) => Some(self.non_null(b)),
+                (_, TyKind::Nil) => Some(self.non_null(a)),
+                _ => {
+                    let (a, b) = (self.non_null(a), self.non_null(b));
+                    self.join(hir, a, b)
+                }
+            }?;
+            return Some(self.nullable(joined));
+        }
+        match (self.kind(a).clone(), self.kind(b).clone()) {
+            (TyKind::Array(x) | TyKind::MutArray(x), TyKind::Array(y) | TyKind::MutArray(y)) => {
+                let elem = self.join(hir, x, y)?;
+                Some(self.intern(TyKind::Array(elem)))
+            }
+            (
+                TyKind::Map(ka, va) | TyKind::MutMap(ka, va),
+                TyKind::Map(kb, vb) | TyKind::MutMap(kb, vb),
+            ) if ka == kb => {
+                let value = self.join(hir, va, vb)?;
+                Some(self.intern(TyKind::Map(ka, value)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Renders a type for messages: `Array<Int>`, `String?`, `{error}`.
+    pub fn display(&self, hir: &Hir, ty: TyId) -> String {
+        let show = |ty| self.display(hir, ty);
+        match self.kind(ty) {
+            TyKind::Error => "{error}".to_owned(),
+            TyKind::Never => "Never".to_owned(),
+            TyKind::Unit => "Unit".to_owned(),
+            TyKind::Nil => "nil".to_owned(),
+            TyKind::Unknown => "Unknown".to_owned(),
+            TyKind::Bool => "Bool".to_owned(),
+            TyKind::Int => "Int".to_owned(),
+            TyKind::Number => "Number".to_owned(),
+            TyKind::String => "String".to_owned(),
+            TyKind::Nullable(inner) => format!("{}?", show(*inner)),
+            TyKind::Array(elem) => format!("Array<{}>", show(*elem)),
+            TyKind::MutArray(elem) => format!("MutArray<{}>", show(*elem)),
+            TyKind::Map(key, value) => format!("Map<{}, {}>", show(*key), show(*value)),
+            TyKind::MutMap(key, value) => format!("MutMap<{}, {}>", show(*key), show(*value)),
+            TyKind::Adt { def, args } if args.is_empty() => hir.path(*def),
+            TyKind::Adt { def, args } => {
+                let args: Vec<String> = args.iter().map(|&arg| show(arg)).collect();
+                format!("{}<{}>", hir.path(*def), args.join(", "))
+            }
+            TyKind::Param(def) => hir.def(*def).name.clone(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interning_and_nullable_collapse() {
+        let mut tcx = TyCtx::new();
+        let int_opt = tcx.nullable(tcx.int);
+        assert_eq!(tcx.nullable(int_opt), int_opt);
+        assert_eq!(tcx.intern(TyKind::Nullable(tcx.int)), int_opt);
+        assert_eq!(tcx.nullable(tcx.never), tcx.nil);
+        assert_eq!(tcx.non_null(int_opt), tcx.int);
+    }
+
+    #[test]
+    fn subtyping_follows_the_collection_rules() {
+        let hir = Hir::default();
+        let mut tcx = TyCtx::new();
+        let int = tcx.int;
+        let number = tcx.number;
+        let ints = tcx.intern(TyKind::Array(int));
+        let mut_ints = tcx.intern(TyKind::MutArray(int));
+        let numbers = tcx.intern(TyKind::Array(number));
+        let mut_numbers = tcx.intern(TyKind::MutArray(number));
+        assert!(tcx.is_subtype(&hir, mut_ints, ints));
+        assert!(tcx.is_subtype(&hir, ints, numbers));
+        assert!(tcx.is_subtype(&hir, mut_ints, numbers));
+        assert!(!tcx.is_subtype(&hir, mut_ints, mut_numbers));
+        assert!(!tcx.is_subtype(&hir, ints, mut_ints));
+        let int_opt = tcx.nullable(int);
+        assert!(tcx.is_subtype(&hir, tcx.nil, int_opt));
+        assert!(tcx.is_subtype(&hir, int, int_opt));
+        assert!(!tcx.is_subtype(&hir, int_opt, int));
+        assert!(!tcx.is_subtype(&hir, tcx.unit, tcx.unknown));
+    }
+
+    #[test]
+    fn join_finds_the_least_upper_bound() {
+        let hir = Hir::default();
+        let mut tcx = TyCtx::new();
+        let (int, number, string, nil, never) =
+            (tcx.int, tcx.number, tcx.string, tcx.nil, tcx.never);
+        assert_eq!(tcx.join(&hir, int, number), Some(number));
+        assert_eq!(tcx.join(&hir, never, string), Some(string));
+        let int_opt = tcx.nullable(int);
+        assert_eq!(tcx.join(&hir, nil, int), Some(int_opt));
+        assert_eq!(tcx.join(&hir, int, string), None);
+        let mut_ints = tcx.intern(TyKind::MutArray(int));
+        let mut_numbers = tcx.intern(TyKind::MutArray(number));
+        let numbers = tcx.intern(TyKind::Array(number));
+        assert_eq!(tcx.join(&hir, mut_ints, mut_numbers), Some(numbers));
+    }
+}

@@ -1,0 +1,50 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/inference.server.mc
+---
+error[E0309]: cannot infer the element type of `[]`
+   ╭─[ types/errors/inference.server.mc:3:13 ]
+   │
+ 3 │ let empty = [];
+   │             ─┬  
+   │              ╰── the element type isn't known
+   │ 
+   │ Help: annotate it, for example `let xs: MutArray<Int> = [];`
+───╯
+error[E0309]: cannot infer the type of `nil`
+   ╭─[ types/errors/inference.server.mc:4:15 ]
+   │
+ 4 │ let nothing = nil;
+   │               ─┬─  
+   │                ╰─── this could be any nullable type
+   │ 
+   │ Help: annotate it, for example `let x: Int? = nil;`
+───╯
+error[E0309]: array elements have incompatible types `Int` and `String`
+   ╭─[ types/errors/inference.server.mc:5:17 ]
+   │
+ 5 │ let mixed = [1, "two"];
+   │                 ──┬──  
+   │                   ╰──── this is a `String`
+   │ 
+   │ Help: annotate the array's type
+───╯
+error[E0309]: `if` and `else` have incompatible types `Int` and `String`
+   ╭─[ types/errors/inference.server.mc:6:33 ]
+   │
+ 6 │ let either = if true { 1 } else { "one" };
+   │                                 ────┬────  
+   │                                     ╰────── this is a `String`
+   │ 
+   │ Help: annotate the type you want, for example on a `let`
+───╯
+error[E0309]: cannot infer the key and value types of `MutMap()`
+   ╭─[ types/errors/inference.server.mc:7:11 ]
+   │
+ 7 │ let map = MutMap();
+   │           ────┬───  
+   │               ╰───── the map's type isn't known
+   │ 
+   │ Help: annotate it, for example `let m: MutMap<String, Int> = MutMap();`
+───╯

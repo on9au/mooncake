@@ -1,0 +1,420 @@
+//! Statements: `let`, assignment, `while` and `for` (§4.1, §4.4).
+
+use mooncake_sema::LoopKind;
+use mooncake_sema::hir::{
+    AssignOp, DefKind, ExprId, ExprKind, ForPat, LocalId, Res, StmtId, StmtKind,
+};
+use mooncake_sema::ty::TyKind;
+
+use super::{Block, BodyLowerer, Dest, Result};
+use crate::Unsupported;
+use crate::ast::{BinOp, Expr, ExprKind as Luau, InterpPart, Stmt, StmtKind as LuauStmt, UnOp};
+
+impl BodyLowerer<'_, '_> {
+    pub(crate) fn stmt(&mut self, id: StmtId, out: &mut Block) -> Result<()> {
+        let body = self.body;
+        let stmt = body.stmt(id);
+        let span = Some(stmt.span);
+        match &stmt.kind {
+            StmtKind::Let { local, ty, init } => {
+                self.let_stmt(*local, ty.is_some(), *init, stmt.span, out)
+            }
+            StmtKind::Assign { target, op, value } => {
+                self.assign(*target, *op, *value, stmt.span, out)
+            }
+            StmtKind::While {
+                cond,
+                body: loop_body,
+            } => {
+                let mut pre = Block::default();
+                let cond = self.lower_expr(*cond, &mut pre)?;
+                let mut inner = Block::default();
+                if pre.is_empty() {
+                    self.block_into(*loop_body, &Dest::Discard, &mut inner)?;
+                    out.push(Stmt::new(
+                        LuauStmt::While {
+                            cond,
+                            body: inner.stmts,
+                        },
+                        span,
+                    ));
+                } else {
+                    // The condition needs statements, which must run before every check.
+                    inner.extend(pre);
+                    inner.push(Stmt::new(
+                        LuauStmt::If {
+                            branches: vec![(
+                                Expr::unary(UnOp::Not, cond),
+                                vec![Stmt::new(LuauStmt::Break, None)],
+                            )],
+                            else_body: None,
+                        },
+                        None,
+                    ));
+                    self.block_into(*loop_body, &Dest::Discard, &mut inner)?;
+                    out.push(Stmt::new(
+                        LuauStmt::While {
+                            cond: Expr::new(Luau::Bool(true), None),
+                            body: inner.stmts,
+                        },
+                        span,
+                    ));
+                }
+                Ok(())
+            }
+            StmtKind::For {
+                pat,
+                iterable,
+                body: loop_body,
+            } => self.for_loop(id, pat, *iterable, *loop_body, out),
+            StmtKind::Expr(expr) => self.lower_to(*expr, &Dest::Discard, out),
+        }
+    }
+
+    fn let_stmt(
+        &mut self,
+        local: LocalId,
+        annotated: bool,
+        init: ExprId,
+        span: mooncake_span::Span,
+        out: &mut Block,
+    ) -> Result<()> {
+        let name = self.local_name(local);
+        let ty = self.types.local(local);
+        let init_kind = &self.body.expr(init).kind;
+        // Luau infers most locals, but not an empty table's element type or a nullable that
+        // starts out as `nil`, so those keep the annotation.
+        let needs_type = annotated
+            || self.tcx().is_nullable(ty)
+            || matches!(init_kind, ExprKind::Array(_))
+            || matches!(self.types.call(init), Some(mooncake_sema::CallRes::NewMap));
+        let luau_ty = if needs_type {
+            Some(self.luau_type(ty, span)?)
+        } else {
+            None
+        };
+        if matches!(init_kind, ExprKind::If { .. } | ExprKind::When { .. }) {
+            let mut pre = Block::default();
+            let arms = self.chain(init, &mut pre)?;
+            out.extend(pre);
+            if let Some(value) = self.chain_value(&arms) {
+                self.declare(name, luau_ty, Some(value), span, out);
+                return Ok(());
+            }
+            // The local is declared first and assigned in each arm, unless that would hide an
+            // outer local of the same name that the arms read.
+            if self.declared.get(&name).copied().unwrap_or(0) == 1 {
+                let ty = Some(self.luau_type(ty, span)?);
+                self.declare(name.clone(), ty, None, span, out);
+                self.emit_chain(arms, &Dest::Assign(name), out);
+                return Ok(());
+            }
+            let temp = self.fresh.name("tmp");
+            let ty_for_temp = Some(self.luau_type(ty, span)?);
+            self.declare(temp.clone(), ty_for_temp, None, span, out);
+            self.emit_chain(arms, &Dest::Assign(temp.clone()), out);
+            self.declare(name, luau_ty, Some(Expr::name(temp)), span, out);
+            return Ok(());
+        }
+        let value = self.lower_expr(init, out)?;
+        self.declare(name, luau_ty, Some(value), span, out);
+        Ok(())
+    }
+
+    fn declare(
+        &mut self,
+        name: String,
+        ty: Option<crate::ast::Type>,
+        value: Option<Expr>,
+        span: mooncake_span::Span,
+        out: &mut Block,
+    ) {
+        out.push(Stmt::new(LuauStmt::Local { name, ty, value }, Some(span)));
+    }
+
+    fn assign(
+        &mut self,
+        target: ExprId,
+        op: AssignOp,
+        value: ExprId,
+        span: mooncake_span::Span,
+        out: &mut Block,
+    ) -> Result<()> {
+        let body = self.body;
+        let op = match op {
+            AssignOp::Assign => None,
+            AssignOp::Add => Some(BinOp::Add),
+            AssignOp::Sub => Some(BinOp::Sub),
+            AssignOp::Mul => Some(BinOp::Mul),
+            AssignOp::Div => Some(BinOp::Div),
+            AssignOp::Rem => Some(BinOp::Rem),
+        };
+        let place = match &body.expr(target).kind {
+            ExprKind::Path {
+                res: Res::Local(local),
+                ..
+            } => Expr::name(self.local_name(*local)),
+            ExprKind::Path {
+                res: Res::Def(def), ..
+            } if matches!(self.file.hir.def(*def).kind, DefKind::Global(_)) => {
+                let path = self.file.hir.path(*def);
+                let mut segments = path.split('.');
+                let first = segments.next().unwrap_or_default();
+                segments.fold(Expr::name(first), Expr::field)
+            }
+            ExprKind::Index { base, index } => {
+                return self.assign_index(*base, *index, op, value, span, out);
+            }
+            _ => return Err(Unsupported::new(span, "classes")),
+        };
+        let value = self.lower_expr(value, out)?;
+        let kind = match op {
+            None => LuauStmt::Assign {
+                target: place,
+                value,
+            },
+            Some(op) => LuauStmt::CompoundAssign {
+                op,
+                target: place,
+                value,
+            },
+        };
+        out.push(Stmt::new(kind, Some(span)));
+        Ok(())
+    }
+
+    /// `xs[i] = v` on a `MutArray`, which may only write `0 ≤ i ≤ len` (`len` appends), and
+    /// `m[k] = v` on a `MutMap` (§4.4).
+    fn assign_index(
+        &mut self,
+        base: ExprId,
+        index: ExprId,
+        op: Option<BinOp>,
+        value: ExprId,
+        span: mooncake_span::Span,
+        out: &mut Block,
+    ) -> Result<()> {
+        if op.is_some() {
+            // The checker rejects compound assignment to an element: the element may be nil.
+            return Err(Unsupported::new(span, "compound assignment to an element"));
+        }
+        let is_array = matches!(self.tcx().kind(self.types.expr(base)), TyKind::MutArray(_));
+        let mut values = self.lower_operands(&[base, index, value], out)?.into_iter();
+        let (Some(base), Some(index), Some(value)) = (values.next(), values.next(), values.next())
+        else {
+            return Ok(());
+        };
+        if !is_array {
+            out.push(Stmt::new(
+                LuauStmt::Assign {
+                    target: Expr::index(base, index),
+                    value,
+                },
+                Some(span),
+            ));
+            return Ok(());
+        }
+        let base = self.stabilize(base, out);
+        let index = self.stabilize(index, out);
+        // The value is computed before the bounds check, as the source reads.
+        let value = self.stabilize_effects(value, out);
+        let len = || Expr::unary(UnOp::Len, base.clone());
+        let too_high = Expr::binary(BinOp::Gt, index.clone(), len());
+        let out_of_bounds = match index.as_int() {
+            Some(n) if n >= 0 => too_high,
+            _ => Expr::binary(
+                BinOp::Or,
+                Expr::binary(BinOp::Lt, index.clone(), Expr::number(0)),
+                too_high,
+            ),
+        };
+        let mut parts = match index.as_int() {
+            Some(n) => vec![InterpPart::Text(format!("index {n}"))],
+            None => vec![
+                InterpPart::Text("index ".to_owned()),
+                InterpPart::Expr(index.clone()),
+            ],
+        };
+        parts.push(InterpPart::Text(" out of bounds for length ".to_owned()));
+        parts.push(InterpPart::Expr(len()));
+        let message = Expr::new(Luau::Interp(parts), None);
+        out.push(Stmt::new(
+            LuauStmt::If {
+                branches: vec![(
+                    out_of_bounds,
+                    vec![Stmt::new(
+                        LuauStmt::Call(Expr::call(Expr::name("error"), vec![message])),
+                        None,
+                    )],
+                )],
+                else_body: None,
+            },
+            Some(span),
+        ));
+        out.push(Stmt::new(
+            LuauStmt::Assign {
+                target: Expr::index(base, index.plus(1)),
+                value,
+            },
+            Some(span),
+        ));
+        Ok(())
+    }
+
+    /// Saves a value in a temporary if computing it may have effects, so they happen now.
+    fn stabilize_effects(&mut self, value: Expr, out: &mut Block) -> Expr {
+        match value.kind {
+            Luau::Nil | Luau::Bool(_) | Luau::Number(_) | Luau::String(_) | Luau::Name(_) => value,
+            _ => self.stabilize(value, out),
+        }
+    }
+
+    fn for_loop(
+        &mut self,
+        stmt: StmtId,
+        pat: &ForPat,
+        iterable: ExprId,
+        loop_body: ExprId,
+        out: &mut Block,
+    ) -> Result<()> {
+        let span = self.body.stmt(stmt).span;
+        let locals: Vec<LocalId> = match pat {
+            ForPat::Single(local) => vec![*local],
+            ForPat::Tuple(locals) => locals.clone(),
+            ForPat::Missing => Vec::new(),
+        };
+        let Some(kind) = self.types.loop_kind(stmt) else {
+            return Err(Unsupported::new(span, "this loop"));
+        };
+        let body = self.body;
+        let mut inner = Block::default();
+        let loop_stmt = match kind {
+            LoopKind::Range => {
+                let ExprKind::Range {
+                    start,
+                    end,
+                    inclusive,
+                } = body.expr(iterable).kind
+                else {
+                    return Err(Unsupported::new(span, "this loop"));
+                };
+                let mut bounds = self.lower_operands(&[start, end], out)?.into_iter();
+                let (Some(start), Some(end)) = (bounds.next(), bounds.next()) else {
+                    return Ok(());
+                };
+                let end = if inclusive { end } else { end.plus(-1) };
+                let var = self.loop_var(locals.first().copied());
+                self.block_into(loop_body, &Dest::Discard, &mut inner)?;
+                LuauStmt::NumericFor {
+                    var,
+                    start,
+                    end,
+                    body: inner.stmts,
+                }
+            }
+            LoopKind::Array => {
+                let iterable = self.lower_expr(iterable, out)?;
+                let var = self.loop_var(locals.first().copied());
+                self.block_into(loop_body, &Dest::Discard, &mut inner)?;
+                LuauStmt::GenericFor {
+                    vars: vec!["_".to_owned(), var],
+                    iterable,
+                    body: inner.stmts,
+                }
+            }
+            LoopKind::Map => {
+                let iterable = self.lower_expr(iterable, out)?;
+                let key = self.loop_var(locals.first().copied());
+                let value = self.loop_var(locals.get(1).copied());
+                self.block_into(loop_body, &Dest::Discard, &mut inner)?;
+                LuauStmt::GenericFor {
+                    vars: vec![key, value],
+                    iterable,
+                    body: inner.stmts,
+                }
+            }
+            LoopKind::Enumerate => {
+                let ExprKind::Call { callee, .. } = body.expr(iterable).kind else {
+                    return Err(Unsupported::new(span, "this loop"));
+                };
+                let ExprKind::Field { base, .. } = body.expr(callee).kind else {
+                    return Err(Unsupported::new(span, "this loop"));
+                };
+                let array = self.lower_expr(base, out)?;
+                let position = locals.first().copied();
+                let element = self.loop_var(locals.get(1).copied());
+                let position_var = match position {
+                    Some(position) if self.only_indexes(position, base) => {
+                        if let ExprKind::Path {
+                            res: Res::Local(array_local),
+                            ..
+                        } = body.expr(base).kind
+                        {
+                            self.one_based.insert(position, array_local);
+                        }
+                        self.loop_var(Some(position))
+                    }
+                    Some(position) => {
+                        // Positions are 0-based (Q3): shift Luau's 1-based one.
+                        let name = self.local_name(position);
+                        let raw = self.fresh.name(&format!("{name}1"));
+                        inner.push(Stmt::new(
+                            LuauStmt::Local {
+                                name,
+                                ty: None,
+                                value: Some(Expr::name(raw.clone()).plus(-1)),
+                            },
+                            None,
+                        ));
+                        raw
+                    }
+                    None => "_".to_owned(),
+                };
+                self.block_into(loop_body, &Dest::Discard, &mut inner)?;
+                LuauStmt::GenericFor {
+                    vars: vec![position_var, element],
+                    iterable: array,
+                    body: inner.stmts,
+                }
+            }
+        };
+        out.push(Stmt::new(loop_stmt, Some(span)));
+        Ok(())
+    }
+
+    /// The Luau name of a loop variable, `_` when there's none.
+    fn loop_var(&self, local: Option<LocalId>) -> String {
+        local.map_or_else(|| "_".to_owned(), |local| self.local_name(local))
+    }
+
+    /// Whether every use of the `enumerate()` position `position` indexes the array it
+    /// enumerates, which must be an immutable local; then the position can stay 1-based.
+    fn only_indexes(&self, position: LocalId, array: ExprId) -> bool {
+        let body = self.body;
+        let ExprKind::Path {
+            res: Res::Local(array_local),
+            ..
+        } = body.expr(array).kind
+        else {
+            return false;
+        };
+        if body.local(array_local).mutable {
+            return false;
+        }
+        let is_position = |e: ExprId| matches!(body.expr(e).kind, ExprKind::Path { res: Res::Local(l), .. } if l == position);
+        let mut uses = 0;
+        let mut index_uses = 0;
+        for (id, expr) in body.exprs() {
+            if is_position(id) {
+                uses += 1;
+            }
+            if let ExprKind::Index { base, index } = expr.kind
+                && is_position(index)
+                && matches!(body.expr(base).kind, ExprKind::Path { res: Res::Local(l), .. } if l == array_local)
+            {
+                index_uses += 1;
+            }
+        }
+        uses == index_uses
+    }
+}

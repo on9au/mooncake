@@ -125,7 +125,7 @@ impl Hir {
     }
 }
 
-/// The built-in types, declared by the prelude and known to the compiler by name.
+/// The built-in types and functions, declared by the prelude and known to the compiler by name.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LangItems {
     pub int: Option<DefId>,
@@ -140,6 +140,8 @@ pub struct LangItems {
     pub mut_array: Option<DefId>,
     pub map: Option<DefId>,
     pub mut_map: Option<DefId>,
+    /// The `panic` function, which lowers to Luau `error`.
+    pub panic: Option<DefId>,
 }
 
 /// How a file takes part in the program.
@@ -582,6 +584,32 @@ impl Body {
     /// Panics if `id` belongs to another body.
     pub fn stmt(&self, id: StmtId) -> &Stmt {
         &self.stmts[id.index()]
+    }
+
+    /// Every local with its id, in creation order.
+    pub fn locals(&self) -> impl Iterator<Item = (LocalId, &Local)> {
+        self.locals
+            .iter()
+            .enumerate()
+            .map(|(index, local)| (LocalId::new(index), local))
+    }
+
+    /// Every expression with its id, in creation order.
+    pub fn exprs(&self) -> impl Iterator<Item = (ExprId, &Expr)> {
+        self.exprs
+            .iter()
+            .enumerate()
+            .map(|(index, expr)| (ExprId::new(index), expr))
+    }
+
+    /// The number of expressions, so side tables can be indexed by [`ExprId`].
+    pub fn expr_count(&self) -> usize {
+        self.exprs.len()
+    }
+
+    /// The number of locals, so side tables can be indexed by [`LocalId`].
+    pub fn local_count(&self) -> usize {
+        self.locals.len()
     }
 
     pub(crate) fn add_local(&mut self, local: Local) -> LocalId {

@@ -1,0 +1,96 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/mismatches.server.mc
+---
+error[E0302]: mismatched types: expected `Int`, found `String`
+   ╭─[ types/errors/mismatches.server.mc:5:14 ]
+   │
+ 5 │ let n: Int = "one";
+   │              ──┬──  
+   │                ╰──── expected `Int`, found `String`
+───╯
+error[E0301]: value of type `Int?` may be nil
+   ╭─[ types/errors/mismatches.server.mc:6:18 ]
+   │
+ 6 │ let first: Int = xs[0];
+   │                  ──┬──  
+   │                    ╰──── expected `Int`, but this may be nil
+   │ 
+   │ Help: handle the `nil` case before using the value
+───╯
+error[E0302]: mismatched types: expected `Int`, found `Number`
+   ╭─[ types/errors/mismatches.server.mc:7:18 ]
+   │
+ 7 │ let ratio: Int = 1.5;
+   │                  ─┬─  
+   │                   ╰─── expected `Int`, found `Number`
+   │ 
+   │ Help: convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor division, use `a.div(b)`
+───╯
+error[E0302]: expected `String`, found `nil`
+   ╭─[ types/errors/mismatches.server.mc:8:20 ]
+   │
+ 8 │ let none: String = nil;
+   │                    ─┬─  
+   │                     ╰─── `String` can't be nil
+   │ 
+   │ Help: use `String?` to allow `nil`
+───╯
+error[E0302]: mismatched types: expected `Int`, found `Number`
+   ╭─[ types/errors/mismatches.server.mc:9:17 ]
+   │
+ 9 │ let half: Int = 7 / 2;
+   │                 ──┬──  
+   │                   ╰──── expected `Int`, found `Number`
+   │ 
+   │ Help: convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor division, use `a.div(b)`
+───╯
+error[E0310]: `noResult` has no result type, but its body ends in a value
+    ╭─[ types/errors/mismatches.server.mc:12:5 ]
+    │
+ 12 │     x + 1
+    │     ──┬──  
+    │       ╰──── this is an `Int`
+    │ 
+    │ Help: add the result type (`-> Int`), or end the expression with `;` to discard it
+────╯
+error[E0310]: `returnsValue` has no result type, so `return` can't take a value
+    ╭─[ types/errors/mismatches.server.mc:17:16 ]
+    │
+ 17 │         return x;
+    │                ┬  
+    │                ╰── this is an `Int`
+    │ 
+    │ Help: add the result type: `-> Int`
+────╯
+error[E0311]: `return` needs a value of type `Int`
+    ╭─[ types/errors/mismatches.server.mc:23:9 ]
+    │
+ 23 │         return;
+    │         ───┬──  
+    │            ╰──── this returns no value
+────╯
+error[E0311]: expected a value of type `Int`, but this block has none
+    ╭─[ types/errors/mismatches.server.mc:29:1 ]
+    │
+ 29 │ }
+    │ ┬  
+    │ ╰── the block ends without a value
+    │ 
+    │ Help: end it with an expression of type `Int` (without a `;`), or `return` one
+────╯
+error[E0302]: a condition must be a `Bool`, found `Int`
+    ╭─[ types/errors/mismatches.server.mc:32:8 ]
+    │
+ 32 │     if x { 1 } else { 2 }
+    │        ┬  
+    │        ╰── this is an `Int`
+────╯
+error[E0302]: mismatched types: expected `Int`, found `String`
+    ╭─[ types/errors/mismatches.server.mc:36:14 ]
+    │
+ 36 │     noResult("two");
+    │              ──┬──  
+    │                ╰──── expected `Int`, found `String`
+────╯

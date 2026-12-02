@@ -43,25 +43,27 @@ pub const DECLARATIONS: [(&str, &str); 3] = [
     ("engine.d.mc", include_str!("../../../bindings/engine.d.mc")),
 ];
 
-/// Declaration files added to a [`SourceDb`] and parsed once, to be shared by every file
-/// compiled against them.
+/// Declaration files added to a [`SourceDb`], parsed and resolved once, to be shared by every
+/// file compiled against them.
 #[derive(Debug, Clone)]
 pub struct Declarations {
     parses: Vec<Parse>,
+    resolved: mooncake_sema::ResolvedDeclarations,
 }
 
 impl Declarations {
-    /// Parses declaration files already in `db`.
+    /// Parses and resolves declaration files already in `db`.
     ///
     /// # Panics
     ///
     /// Panics if a file came from a different database.
-    pub fn parse(db: &SourceDb, files: &[FileId]) -> Self {
-        let parses = files
+    pub fn new(db: &SourceDb, files: &[FileId]) -> Self {
+        let parses: Vec<Parse> = files
             .iter()
             .map(|&id| mooncake_syntax::parse(db, id, FileKind::Declaration))
             .collect();
-        Self { parses }
+        let resolved = mooncake_sema::resolve_declarations(db, &parses);
+        Self { parses, resolved }
     }
 
     /// Whether `file` is one of the declaration files.
@@ -70,7 +72,7 @@ impl Declarations {
     }
 }
 
-/// Adds the built-in declaration files to `db` and parses them.
+/// Adds the built-in declaration files to `db`, then parses and resolves them.
 pub fn add_declarations(db: &mut SourceDb) -> Declarations {
     let files: Vec<FileId> = DECLARATIONS
         .iter()
@@ -79,7 +81,7 @@ pub fn add_declarations(db: &mut SourceDb) -> Declarations {
                 .expect("the declaration files are far smaller than the file size limit")
         })
         .collect();
-    Declarations::parse(db, &files)
+    Declarations::new(db, &files)
 }
 
 /// The result of running every phase that exists over one file.
@@ -108,17 +110,14 @@ pub fn resolve(
     file: FileId,
 ) -> mooncake_sema::Resolved {
     let kind = FileKind::from_file_name(db.name(file));
-    let parses: Vec<Parse> = declarations
+    let parse = mooncake_syntax::parse(db, file, kind);
+    let mut diagnostics: Vec<Diagnostic> = declarations
         .parses
         .iter()
-        .cloned()
-        .chain([mooncake_syntax::parse(db, file, kind)])
-        .collect();
-    let mut diagnostics: Vec<Diagnostic> = parses
-        .iter()
+        .chain([&parse])
         .flat_map(|parse| parse.diagnostics().iter().cloned())
         .collect();
-    let resolved = mooncake_sema::resolve(db, &parses);
+    let resolved = mooncake_sema::resolve(db, &declarations.resolved, &[parse]);
     diagnostics.extend(resolved.diagnostics);
     sort(&mut diagnostics);
     mooncake_sema::Resolved {

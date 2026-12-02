@@ -66,7 +66,9 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   compiler knows the types by name (`hir.lang`) and each method by class and name
   (`mooncake_sema::Builtin`); a driver test fails if a prelude method has no lowering.
   `bindings/datatypes.d.mc` and the generated `bindings/engine.d.mc` are built in too
-  (`DECLARATIONS`); `add_declarations` adds and parses all three once, as a `Declarations`.
+  (`DECLARATIONS`); `add_declarations` adds, parses and resolves all three once, as a
+  `Declarations`, and each file is resolved against a copy of that state
+  (`mooncake_sema::ResolvedDeclarations`).
 - **The driver** has `resolve` (up to name resolution), `analyze` (up to type checking),
   `compile` (Luau for one file, when it has no errors) and `build` (every `.mc` file under the
   manifest's source directory). `Project::discover` finds `mooncake.toml` by walking up.

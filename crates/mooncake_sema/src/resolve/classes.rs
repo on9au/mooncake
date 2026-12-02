@@ -12,29 +12,30 @@ use crate::codes::{
 use crate::hir::{ClassModifier, DefId, DefKind, Origin, TypeRef};
 
 impl Resolver<'_> {
-    pub(super) fn check_classes(&mut self) {
-        let classes: Vec<DefId> = self
-            .hir
-            .defs()
-            .filter(|(_, def)| matches!(def.kind, DefKind::Class(_)))
-            .map(|(id, _)| id)
-            .collect();
+    /// Checks the classes, interfaces and impl blocks from `first_new` on. Earlier definitions
+    /// were checked when they were resolved, and none of them can refer to a later one.
+    pub(super) fn check_classes(&mut self, first_new: usize) {
+        let new_defs = |kind: fn(&DefKind) -> bool| -> Vec<DefId> {
+            self.hir
+                .defs()
+                .skip(first_new)
+                .filter(|(_, def)| kind(&def.kind))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        let classes = new_defs(|kind| matches!(kind, DefKind::Class(_)));
+        let interfaces = new_defs(|kind| matches!(kind, DefKind::Interface(_)));
+        let impls = new_defs(|kind| matches!(kind, DefKind::Impl(_)));
         for &class in &classes {
             self.check_superclass(class);
         }
         for &class in &classes {
             self.break_class_cycle(class);
         }
-        let interfaces: Vec<DefId> = self
-            .hir
-            .defs()
-            .filter(|(_, def)| matches!(def.kind, DefKind::Interface(_)))
-            .map(|(id, _)| id)
-            .collect();
         for &interface in &interfaces {
             self.break_interface_cycle(interface);
         }
-        self.check_impls();
+        self.check_impls(impls);
     }
 
     /// Validates a class's superclass and records it as the class's base.
@@ -233,14 +234,7 @@ impl Resolver<'_> {
         chain
     }
 
-    fn check_impls(&mut self) {
-        let impls: Vec<DefId> = self
-            .hir
-            .defs()
-            .filter(|(_, def)| matches!(def.kind, DefKind::Impl(_)))
-            .map(|(id, _)| id)
-            .collect();
-
+    fn check_impls(&mut self, impls: Vec<DefId>) {
         // `(interface, class)` pairs with the span of the impl header, for the supertrait rule.
         let mut interface_impls: Vec<(DefId, DefId, Span)> = Vec::new();
         let mut seen: FxHashMap<(DefId, DefId), Span> = FxHashMap::default();

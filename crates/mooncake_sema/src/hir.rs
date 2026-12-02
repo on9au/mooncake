@@ -43,7 +43,7 @@ index_type! {
 }
 
 /// The resolved program: every definition and body from the declaration and source files.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Hir {
     defs: Vec<Def>,
     bodies: Vec<Body>,
@@ -178,7 +178,7 @@ impl FileRole {
 }
 
 /// One resolved file.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FileHir {
     /// The file.
     pub file: FileId,

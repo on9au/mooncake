@@ -26,52 +26,49 @@ use crate::hir::{DefId, DefKind, FileRole, Hir, LangItems, TypeRef};
 pub struct Resolved {
     /// The program.
     pub hir: Hir,
-    /// Resolution errors, ordered by file and position. Syntax errors aren't included.
+    /// Resolution errors, the declaration files' included, ordered by file and position. Syntax
+    /// errors aren't included.
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Resolves every name in `parses`.
-///
-/// Declaration files (`.d.mc`) declare names that every file sees. Each `.mc` file sees those and
-/// its own items; files don't see each other's items, because imports don't exist yet.
+/// Declaration files resolved once, so every source file can be resolved against them without
+/// resolving them again.
+#[derive(Debug, Clone, Default)]
+pub struct ResolvedDeclarations {
+    hir: Hir,
+    globals: Scope,
+    namespaces: FxHashMap<DefId, Scope>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+/// Resolves declaration files (`.d.mc`), whose names every source file sees.
 ///
 /// # Panics
 ///
 /// Panics if a parse came from a different database.
-pub fn resolve(db: &SourceDb, parses: &[Parse]) -> Resolved {
-    let mut resolver = Resolver {
-        db,
-        hir: Hir::default(),
-        diagnostics: Vec::new(),
-        globals: Scope::default(),
-        namespaces: FxHashMap::default(),
-        file_items: FxHashMap::default(),
-        script_lets: FxHashMap::default(),
-        pending: Vec::new(),
-    };
-    let files: Vec<(FileId, FileRole, ast::SourceFile)> = parses
-        .iter()
-        .filter_map(|parse| {
-            let role = FileRole::from_file_name(db.name(parse.file()));
-            ast::SourceFile::cast(parse.syntax()).map(|root| (parse.file(), role, root))
-        })
-        .collect();
-
-    for (file, role, root) in &files {
-        if *role == FileRole::Declaration {
-            resolver.collect_declarations(*file, root);
-        }
+pub fn resolve_declarations(db: &SourceDb, parses: &[Parse]) -> ResolvedDeclarations {
+    let mut resolver = Resolver::new(db, ResolvedDeclarations::default());
+    resolver.run(parses);
+    ResolvedDeclarations {
+        hir: resolver.hir,
+        globals: resolver.globals,
+        namespaces: resolver.namespaces,
+        diagnostics: resolver.diagnostics,
     }
-    resolver.hir.lang = resolver.lang_items();
-    for (file, role, root) in &files {
-        if *role != FileRole::Declaration {
-            resolver.collect_source(*file, *role, root);
-        }
-    }
-    resolver.resolve_signatures();
-    resolver.lower_bodies();
-    resolver.check_classes();
+}
 
+/// Resolves every name in `parses`, with `declarations` in scope.
+///
+/// Declaration files declare names that every file sees, and `parses` may include more of them.
+/// Each `.mc` file sees those and its own items; files don't see each other's items, because
+/// imports don't exist yet.
+///
+/// # Panics
+///
+/// Panics if a parse came from a different database than `declarations`.
+pub fn resolve(db: &SourceDb, declarations: &ResolvedDeclarations, parses: &[Parse]) -> Resolved {
+    let mut resolver = Resolver::new(db, declarations.clone());
+    resolver.run(parses);
     let mut diagnostics = resolver.diagnostics;
     diagnostics.sort_by_key(|d| (d.span().file(), d.span().start(), d.span().end()));
     Resolved {
@@ -81,7 +78,7 @@ pub fn resolve(db: &SourceDb, parses: &[Parse]) -> Resolved {
 }
 
 /// Names visible in one place, in the two namespaces of §3.7.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Scope {
     values: FxHashMap<String, DefId>,
     types: FxHashMap<String, DefId>,
@@ -157,6 +154,51 @@ struct Resolver<'db> {
     /// The names of each `.mc` file's top-level `let`s, for the hint when an item uses one (Q41).
     script_lets: FxHashMap<FileId, FxHashSet<String>>,
     pending: Vec<Pending>,
+}
+
+impl<'db> Resolver<'db> {
+    /// A resolver that continues from already resolved declaration files.
+    fn new(db: &'db SourceDb, declarations: ResolvedDeclarations) -> Self {
+        Self {
+            db,
+            hir: declarations.hir,
+            diagnostics: declarations.diagnostics,
+            globals: declarations.globals,
+            namespaces: declarations.namespaces,
+            file_items: FxHashMap::default(),
+            script_lets: FxHashMap::default(),
+            pending: Vec::new(),
+        }
+    }
+
+    /// Resolves `parses` on top of what is already resolved. Declaration files are collected
+    /// first, so every file sees their names regardless of order. Names already declared can't
+    /// see the new ones, so the passes only revisit what `parses` adds.
+    fn run(&mut self, parses: &[Parse]) {
+        let first_new = self.hir.defs().count();
+        let files: Vec<(FileId, FileRole, ast::SourceFile)> = parses
+            .iter()
+            .filter_map(|parse| {
+                let role = FileRole::from_file_name(self.db.name(parse.file()));
+                ast::SourceFile::cast(parse.syntax()).map(|root| (parse.file(), role, root))
+            })
+            .collect();
+
+        for (file, role, root) in &files {
+            if *role == FileRole::Declaration {
+                self.collect_declarations(*file, root);
+            }
+        }
+        self.hir.lang = self.lang_items();
+        for (file, role, root) in &files {
+            if *role != FileRole::Declaration {
+                self.collect_source(*file, *role, root);
+            }
+        }
+        self.resolve_signatures();
+        self.lower_bodies();
+        self.check_classes(first_new);
+    }
 }
 
 impl Resolver<'_> {

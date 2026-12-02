@@ -628,6 +628,9 @@ impl BodyChecker<'_, '_> {
                 subst,
             })
         });
+        if let Some(method) = &found {
+            self.types.member_refs.insert(name_span, method.def);
+        }
         match found {
             Some(method) if recv != inner => {
                 self.report_nullable(recv, base_span);

@@ -52,7 +52,18 @@ impl BodyChecker<'_, '_> {
         })
     }
 
-    fn member(&mut self, owner: DefId, name: &str) -> Option<Member> {
+    /// What `name` means on `owner`, recorded for the name at `name_span`.
+    fn member(&mut self, owner: DefId, name: &str, name_span: Span) -> Option<Member> {
+        let member = self.user_member(owner, name)?;
+        let def = match &member {
+            Member::Field(def) | Member::Assoc(def) => *def,
+            Member::Method(method) => method.imp.unwrap_or(method.intro),
+        };
+        self.types.member_refs.insert(name_span, def);
+        Some(member)
+    }
+
+    fn user_member(&mut self, owner: DefId, name: &str) -> Option<Member> {
         if let DefKind::Interface(_) = self.cx.hir.def(owner).kind {
             let intro = self.cx.interfaces.get(&owner)?.get(name).copied()?;
             return Some(Member::Method(Method {
@@ -185,7 +196,7 @@ impl BodyChecker<'_, '_> {
         let span = self.span(access.id);
         let class_name = self.cx.hir.def(class).name.clone();
         let name = access.name;
-        match self.member(class, name) {
+        match self.member(class, name, access.name_span) {
             Some(Member::Assoc(def)) => {
                 let Some(sig) = self.cx.sig(def) else {
                     self.infer_args(args);
@@ -245,7 +256,7 @@ impl BodyChecker<'_, '_> {
             return error;
         };
         let name = access.name;
-        let method = match self.member(base, name) {
+        let method = match self.member(base, name, access.name_span) {
             Some(Member::Method(method)) => method,
             _ => {
                 self.infer_args(args);
@@ -313,7 +324,7 @@ impl BodyChecker<'_, '_> {
     ) -> TyId {
         let error = self.cx.tcx.error;
         let name = access.name;
-        match self.member(owner, name) {
+        match self.member(owner, name, access.name_span) {
             Some(Member::Method(method)) => {
                 let dispatch = self.dispatch(owner, &method);
                 let Some(ret) = self.method_args(&method, access, args) else {
@@ -402,7 +413,7 @@ impl BodyChecker<'_, '_> {
     pub(super) fn object_field(&mut self, owner: DefId, access: Access<'_>) -> TyId {
         let error = self.cx.tcx.error;
         let name = access.name;
-        match self.member(owner, name) {
+        match self.member(owner, name, access.name_span) {
             Some(Member::Field(field)) => {
                 self.types.fields.insert(access.id, field);
                 let declared = self.field_type(field);
@@ -479,7 +490,7 @@ impl BodyChecker<'_, '_> {
             return error;
         };
         let name = access.name;
-        let Some(Member::Field(field)) = self.member(owner, name) else {
+        let Some(Member::Field(field)) = self.member(owner, name, access.name_span) else {
             self.object_field(owner, access);
             return error;
         };

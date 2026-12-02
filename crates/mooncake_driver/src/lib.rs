@@ -70,6 +70,11 @@ impl Declarations {
     pub fn contains(&self, file: FileId) -> bool {
         self.parses.iter().any(|parse| parse.file() == file)
     }
+
+    /// The parse of one of the declaration files.
+    pub fn parse(&self, file: FileId) -> Option<&Parse> {
+        self.parses.iter().find(|parse| parse.file() == file)
+    }
 }
 
 /// Adds the built-in declaration files to `db`, then parses and resolves them.

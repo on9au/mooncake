@@ -66,17 +66,46 @@ impl SourceDb {
             });
         }
         let id = u32::try_from(self.files.len()).expect("fewer than 2^32 source files");
-        let line_starts = std::iter::once(0)
-            .chain(text.match_indices('\n').map(|(at, _)| {
-                u32::try_from(at + 1).expect("the length check keeps offsets within u32")
-            }))
-            .collect();
+        let line_starts = line_starts(&text);
         self.files.push(SourceFile {
             name,
             text,
             line_starts,
         });
         Ok(FileId(id))
+    }
+
+    /// Replaces a file's text, as an editor does on every change. Spans into the old text are
+    /// meaningless afterwards.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FileTooLargeError`] if `text` is longer than `u32::MAX` bytes; the file keeps
+    /// its old text.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `file` came from a different database.
+    pub fn set_text(
+        &mut self,
+        file: FileId,
+        text: impl Into<String>,
+    ) -> Result<(), FileTooLargeError> {
+        let text = text.into();
+        if u32::try_from(text.len()).is_err() {
+            return Err(FileTooLargeError {
+                name: self.name(file).to_owned(),
+                len: text.len(),
+            });
+        }
+        let line_starts = line_starts(&text);
+        let entry = self
+            .files
+            .get_mut(file.index())
+            .unwrap_or_else(|| panic!("{file:?} does not belong to this SourceDb"));
+        entry.text = text;
+        entry.line_starts = line_starts;
+        Ok(())
     }
 
     /// Returns the display name the file was added with.
@@ -119,6 +148,34 @@ impl SourceDb {
         }
     }
 
+    /// Converts a line and UTF-16 column back into a byte offset, the inverse of
+    /// [`SourceDb::line_col`]. A column inside a surrogate pair counts as the character's start;
+    /// columns past the line's end count as its end, and lines past the end as the file's end.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `file` came from a different database.
+    pub fn offset(&self, file: FileId, at: LineCol) -> u32 {
+        let file = self.file(file);
+        let Some(&start) = file.line_starts.get(at.line as usize) else {
+            return u32::try_from(file.text.len()).expect("the length check keeps offsets in u32");
+        };
+        let line = &file.text[start as usize..];
+        let line = line.split_inclusive('\n').next().unwrap_or("");
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let mut units = 0;
+        let mut bytes = line.len();
+        for (at_byte, c) in line.char_indices() {
+            units += c.len_utf16();
+            if units > at.col as usize {
+                bytes = at_byte;
+                break;
+            }
+        }
+        start + u32::try_from(bytes).expect("the length check keeps offsets in u32")
+    }
+
     /// Returns the ids of all files, in the order they were added.
     pub fn files(&self) -> impl ExactSizeIterator<Item = FileId> + use<> {
         let count = u32::try_from(self.files.len()).expect("fewer than 2^32 source files");
@@ -130,6 +187,15 @@ impl SourceDb {
             .get(file.index())
             .unwrap_or_else(|| panic!("{file:?} does not belong to this SourceDb"))
     }
+}
+
+/// The byte offset where each line of `text` starts. `text` fits in `u32`.
+fn line_starts(text: &str) -> Vec<u32> {
+    std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(at, _)| {
+            u32::try_from(at + 1).expect("the length check keeps offsets within u32")
+        }))
+        .collect()
 }
 
 /// A source file is too long for its offsets to fit in a [`Span`](crate::Span).
@@ -179,6 +245,29 @@ mod tests {
         assert_eq!(at(10), (1, 4));
         assert_eq!(at(12), (2, 0));
         assert_eq!(at(99), (2, 0));
+    }
+
+    #[test]
+    fn offset_inverts_line_col() {
+        let mut db = SourceDb::new();
+        let file = db.add("a.mc", "ab\r\nh\u{e9}\u{1F600}x\n").unwrap();
+        for offset in [0, 1, 2, 4, 5, 7, 11, 12, 13] {
+            assert_eq!(db.offset(file, db.line_col(file, offset)), offset);
+        }
+        let at = |line, col| db.offset(file, LineCol { line, col });
+        // Inside the surrogate pair, past the line's end (before `\r\n`), past the last line.
+        assert_eq!(at(1, 3), 7);
+        assert_eq!(at(0, 99), 2);
+        assert_eq!(at(9, 0), 13);
+    }
+
+    #[test]
+    fn set_text_replaces_text_and_lines() {
+        let mut db = SourceDb::new();
+        let file = db.add("a.mc", "one").unwrap();
+        db.set_text(file, "a\nb").unwrap();
+        assert_eq!(db.text(file), "a\nb");
+        assert_eq!(db.line_col(file, 2), LineCol { line: 1, col: 0 });
     }
 
     #[test]

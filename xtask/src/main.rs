@@ -4,6 +4,8 @@
 //!   `bindings/engine.d.mc` from the Roblox API dump and luau-lsp's Roblox definitions
 //!   (DESIGN.md §5). They default to `$MOONCAKE_API_DUMP` and `$MOONCAKE_ROBLOX_DEFS`, which the
 //!   dev shell pins, and the classes to every class the definitions declare.
+//! * `gen-editors` regenerates the editor files derived from the compiler, such as the Neovim
+//!   syntax file (DESIGN.md §13.2).
 
 mod bindings;
 mod luau_defs;
@@ -28,12 +30,13 @@ fn run(args: &[String]) -> Result<(), String> {
     };
     match task.as_str() {
         "gen-bindings" => gen_bindings(rest),
+        "gen-editors" => gen_editors(rest),
         _ => Err(usage()),
     }
 }
 
 fn usage() -> String {
-    "usage: cargo xtask gen-bindings [--dump <path>] [--defs <path>] [--classes <A,B,…>]".to_owned()
+    "usage: cargo xtask gen-bindings [--dump <path>] [--defs <path>] [--classes <A,B,…>]\n       cargo xtask gen-editors".to_owned()
 }
 
 /// A path from a flag, or else from an environment variable the dev shell sets.
@@ -80,5 +83,24 @@ fn gen_bindings(args: &[String]) -> Result<(), String> {
     let out_path = bindings_dir.join("engine.d.mc");
     std::fs::write(&out_path, output).map_err(|err| format!("{}: {err}", out_path.display()))?;
     println!("wrote {}", out_path.display());
+    Ok(())
+}
+
+/// Writes the editor files generated from the compiler (DESIGN.md §13.2).
+fn gen_editors(args: &[String]) -> Result<(), String> {
+    if !args.is_empty() {
+        return Err(usage());
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("xtask has no parent directory")?
+        .to_owned();
+    let path = root.join(mooncake_lsp::editors::VIM_SYNTAX_PATH);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    }
+    std::fs::write(&path, mooncake_lsp::editors::vim_syntax())
+        .map_err(|err| format!("{}: {err}", path.display()))?;
+    println!("wrote {}", path.display());
     Ok(())
 }

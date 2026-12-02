@@ -122,6 +122,7 @@ pub struct BodyTypes {
     upcasts: FxHashSet<ExprId>,
     non_null_members: FxHashSet<ExprId>,
     type_tests: FxHashMap<TestSite, TypeTest>,
+    member_refs: FxHashMap<Span, DefId>,
 }
 
 impl BodyTypes {
@@ -184,6 +185,13 @@ impl BodyTypes {
     /// the smart cast that narrowed it there (§4.3).
     pub fn cast(&self, expr: ExprId) -> Option<TyId> {
         self.casts.get(&expr).copied()
+    }
+
+    /// The definition each member name (`name` in `x.name`, `C.name` or `super.name`) refers
+    /// to, by the name's span: a field, property, method or associated function. Names that
+    /// didn't resolve are missing.
+    pub fn member_refs(&self) -> impl Iterator<Item = (Span, DefId)> + '_ {
+        self.member_refs.iter().map(|(&span, &def)| (span, def))
     }
 
     /// Whether the `when` arm with this body can never run, because earlier arms cover it.

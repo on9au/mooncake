@@ -1,0 +1,139 @@
+*mooncake.txt*  mooncake language support
+
+mooncake compiles to strict Roblox Luau. This plugin adds the `mooncake`
+filetype, highlighting, and the mooncake-lsp language server.
+
+                                      Type |gO| to see the table of contents.
+
+==============================================================================
+REQUIREMENTS                                           *mooncake-requirements*
+
+- Neovim 0.11 or later, for |vim.lsp.enable()|. On older versions the
+  filetype and highlighting still work, but the server isn't started.
+- `mooncake-lsp` on $PATH. Install it from a checkout of the mooncake
+  repository with `nix profile install .` or
+  `cargo install --path crates/mooncake_lsp`, and check it with
+  `mooncake-lsp --version`.
+
+==============================================================================
+WHAT IT SETS UP                                            *mooncake-features*
+
+Filetype ~
+Every `.mc` file is `mooncake`: modules, `.server.mc` and `.client.mc`
+scripts, and `.d.mc` declaration files.
+
+Buffer options ~
+'commentstring' is `// %s`, so |gc| comments lines. 'comments' knows `///` and
+`//`, and 'suffixesadd' has `.mc`.
+
+Highlighting ~
+A syntax file highlights keywords, strings with interpolation, numbers,
+comments and attributes before the server starts or without it. Its keyword
+lists are generated from the compiler. Once the server runs, semantic tokens
+refine it; see |mooncake-highlight|.
+
+Language server ~
+`vim.lsp.enable('mooncake')` starts mooncake-lsp in mooncake buffers. The
+project root is the nearest directory with a `mooncake.toml`, or else a
+`.git`. The server reads `[contexts]` from `mooncake.toml`, so modules are
+checked as server, client or shared code the way `mooncake build` checks
+them. The server checks one file at a time.
+
+==============================================================================
+CONFIGURATION                                                *mooncake-config*
+
+                                                             *g:mooncake_lsp*
+Set to |v:false| before the plugin loads to start the server yourself: >lua
+    vim.g.mooncake_lsp = false
+<
+The command and root markers are the defaults of the `mooncake` config, so
+|vim.lsp.config()| can change them: >lua
+    vim.lsp.config('mooncake', {
+      cmd = { '/path/to/mooncake-lsp' },
+      root_markers = { 'mooncake.toml' },
+    })
+<
+==============================================================================
+USING THE SERVER                                              *mooncake-usage*
+
+With the server attached, Neovim's default mappings (|lsp-defaults|) work:
+
+  |K|              Hover: the signature, the type at this point after a
+                 smart cast, and the doc comment.
+  |CTRL-]|         Go to definition, including into the built-in bindings.
+  |grr|            Find references.
+  |gO|             Document outline.
+  |i_CTRL-X_CTRL-O|  Completion.
+  |]d| |[d|          Next and previous diagnostic.
+
+Going to a definition in the built-in bindings (`print`, `Part`, `Vector3`)
+opens a copy of the declaration file written to `~/.cache/mooncake/` (or
+`$XDG_CACHE_HOME/mooncake/`). The copies are for reading; the server doesn't
+analyze them.
+
+                                                         *mooncake-completion*
+Completion as you type, triggered on `.` too: >lua
+    vim.api.nvim_create_autocmd('LspAttach', {
+      callback = function(args)
+        local client = vim.lsp.get_client_by_id(args.data.client_id)
+        if client and client.name == 'mooncake' then
+          vim.lsp.completion.enable(true, client.id, args.buf,
+            { autotrigger = true })
+        end
+      end,
+    })
+<
+Completion plugins work through their LSP sources too.
+
+                                                *mooncake-document-highlight*
+To highlight every occurrence of the name under the cursor: >lua
+    vim.api.nvim_create_autocmd({ 'CursorHold', 'CursorHoldI' }, {
+      pattern = '*.mc',
+      callback = vim.lsp.buf.document_highlight,
+    })
+    vim.api.nvim_create_autocmd('CursorMoved', {
+      pattern = '*.mc',
+      callback = vim.lsp.buf.clear_references,
+    })
+<
+==============================================================================
+HIGHLIGHT GROUPS                                          *mooncake-highlight*
+
+Semantic tokens use the standard |lsp-semantic-highlight| groups,
+`@lsp.type.<type>` and `@lsp.mod.<modifier>`, which link to tree-sitter
+groups such as `@type` and `@function` by default.
+
+Types: `namespace`, `class`, `enum`, `interface`, `typeParameter`,
+`parameter`, `variable`, `property`, `enumMember`, `function`, `method`,
+`keyword`, `comment`, `string`, `number`, `operator`, `decorator`.
+
+Modifiers:
+  `declaration`     Where the name is declared.
+  `static`          A static member or associated function.
+  `deprecated`      Marked `@deprecated`.
+  `defaultLibrary`  From the built-in bindings: the prelude and Roblox API.
+  `documentation`   A `///` doc comment.
+  `mutable`         A `let mut` local or field.
+
+For example: >lua
+    vim.api.nvim_set_hl(0, '@lsp.mod.mutable', { underline = true })
+<
+The syntax file's groups are mooncakeKeyword, mooncakeModifier,
+mooncakeConditional, mooncakeRepeat, mooncakeStatement, mooncakeConstant,
+mooncakeSelf, mooncakeString, mooncakeEscape, mooncakeShortInterp,
+mooncakeInterpDelim, mooncakeNumber, mooncakeLineComment, mooncakeDocComment,
+mooncakeBlockComment, mooncakeTodo, mooncakeAttribute, mooncakeType and
+mooncakeFunction.
+
+==============================================================================
+TROUBLESHOOTING                                     *mooncake-troubleshooting*
+
+- `:checkhealth vim.lsp` shows whether the config is enabled and the server
+  attached.
+- If the server doesn't start, run `mooncake-lsp --version` in the shell
+  Neovim was started from.
+- `:lua vim.lsp.log.set_level('debug')`, then
+  `:lua vim.cmd.edit(vim.lsp.log.get_filename())`, shows the messages
+  exchanged with the server.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

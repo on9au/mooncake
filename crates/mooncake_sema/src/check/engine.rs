@@ -41,8 +41,17 @@ impl BodyChecker<'_, '_> {
             .any(|a| a.name == "service")
     }
 
+    /// The member `access` names on a class or its superclasses, `static` ones or the others,
+    /// recorded for the name.
+    fn find_member(&mut self, class: DefId, access: &Access<'_>, statics: bool) -> Option<Member> {
+        let member = self.engine_member(class, access.name, statics)?;
+        let (Member::Field(def) | Member::Method(def)) = member;
+        self.types.member_refs.insert(access.name_span, def);
+        Some(member)
+    }
+
     /// The members named `name` of a class and its superclasses, `static` ones or the others.
-    fn find_member(&self, class: DefId, name: &str, statics: bool) -> Option<Member> {
+    fn engine_member(&self, class: DefId, name: &str, statics: bool) -> Option<Member> {
         let hir = self.cx.hir;
         let mut current = Some(class);
         let mut depth = 0;
@@ -172,7 +181,7 @@ impl BodyChecker<'_, '_> {
     /// `x.P` or `x?.P` on an engine object whose class is `class`.
     pub(super) fn engine_field(&mut self, class: DefId, access: Access<'_>) -> TyId {
         let error = self.cx.tcx.error;
-        match self.find_member(class, access.name, false) {
+        match self.find_member(class, &access, false) {
             Some(Member::Field(field)) => {
                 self.types.fields.insert(access.id, field);
                 if !self.check_engine_use(field, access.name_span) {
@@ -209,7 +218,7 @@ impl BodyChecker<'_, '_> {
     /// `C.member` on an engine class or enum: a static property or enum item.
     pub(super) fn engine_static_field(&mut self, class: DefId, access: Access<'_>) -> TyId {
         let error = self.cx.tcx.error;
-        match self.find_member(class, access.name, true) {
+        match self.find_member(class, &access, true) {
             Some(Member::Field(field)) => {
                 self.types.fields.insert(access.id, field);
                 if !self.check_engine_use(field, access.name_span) {
@@ -240,7 +249,7 @@ impl BodyChecker<'_, '_> {
     /// The type an assignment `x.P = v` stores, for an engine object.
     pub(super) fn assign_engine_field(&mut self, class: DefId, access: Access<'_>) -> TyId {
         let error = self.cx.tcx.error;
-        let Some(Member::Field(field)) = self.find_member(class, access.name, false) else {
+        let Some(Member::Field(field)) = self.find_member(class, &access, false) else {
             return self.engine_field(class, access);
         };
         self.types.fields.insert(access.id, field);
@@ -275,7 +284,7 @@ impl BodyChecker<'_, '_> {
         type_args: &[crate::hir::TypeRef],
     ) -> TyId {
         let error = self.cx.tcx.error;
-        let method = match self.find_member(class, access.name, false) {
+        let method = match self.find_member(class, &access, false) {
             Some(Member::Method(method)) => method,
             Some(Member::Field(field)) => {
                 self.infer_args(args);
@@ -355,7 +364,7 @@ impl BodyChecker<'_, '_> {
         args: &[ExprId],
     ) -> TyId {
         let error = self.cx.tcx.error;
-        let Some(Member::Method(function)) = self.find_member(class, access.name, true) else {
+        let Some(Member::Method(function)) = self.find_member(class, &access, true) else {
             self.infer_args(args);
             self.no_engine_member(class, access, true);
             return error;

@@ -105,8 +105,19 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   without a `return` (`inline_callback`). Events are `Signal<…>` properties: `bindings.rs` reads
   their types from the definitions, and `libraries.d.mc` declares `Signal` and `Connection` with
   `@luau_name`.
-- Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
-  others aren't scheduled, so ask before starting one.
+- **Tooling (DESIGN.md §13).** T1 (error-code registry, `mooncake explain`) is done. So are the
+  language server (T2 and T6, `crates/mooncake_lsp`), the Neovim plugin (`editors/neovim`) and
+  the flake's packages, apps, checks and overlay (T4). The VS Code extension, the tree-sitter
+  grammar and `mooncake doc` aren't scheduled, so ask before starting one.
+- **The language server.** `World` (`world.rs`) holds the declaration files, resolved once, and each
+  open document's latest analysis (`compile_in`, so unsupported features are reported too).
+  Queries take and return byte offsets and spans; only `server.rs` converts to LSP positions
+  (`SourceDb::line_col` and `offset`, UTF-16 columns). `index.rs` lists every name in the file
+  and its `Target` (a `DefId` or a body's local); member names come from the checker's
+  `BodyTypes::member_refs`, so a new way of resolving a member must record it there. Completion
+  (`completion.rs`) analyzes a scratch copy with a placeholder name at the cursor. Files the
+  editors ship that describe the compiler are generated (`editors.rs`, `cargo xtask
+  gen-editors`), and a test fails when the committed copy is stale.
 - Cases under `tests/cases/lexer/` snapshot `tokens`, cases under `tests/cases/parser/` snapshot
   `ast`, and cases under `tests/cases/resolve/` snapshot `hir`; each stops at its phase. All other
   cases compile through every phase and snapshot `luau`; they must compile unless they're in an
@@ -154,8 +165,12 @@ cargo run -p mooncake_cli -- build                   # compile the project in th
 cargo run -p mooncake_cli -- check                   # report errors without writing output
 cargo run -p mooncake_cli -- explain E0006            # print a diagnostic code's explanation
 cargo xtask gen-bindings                             # regenerate bindings/engine.d.mc
+cargo xtask gen-editors                              # regenerate editors/neovim/syntax/mooncake.vim
+nix build                                            # the mooncake and mooncake-lsp binaries
+nix flake check                                      # fmt, clippy and tests in the Nix sandbox
 MOONCAKE_FUZZ_ROUNDS=300000 cargo test --release -p mooncake_syntax   # longer randomized run
 MOONCAKE_FUZZ_ROUNDS=100000 cargo test --release -p mooncake_driver   # same, whole pipeline
+MOONCAKE_FUZZ_ROUNDS=5000 cargo test --release -p mooncake_lsp        # every editor feature at random offsets
 luau-analyze --mode=strict out.luau                 # new solver (default)
 luau-analyze --mode=strict --solver=old out.luau
 luau out.luau                                       # run generated code
@@ -185,13 +200,22 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
 - **Randomized tests.** The lexer and parser each have one: arbitrary input must not panic, and the
   tokens or tree must reproduce the input exactly. `mooncake_driver` has two over the whole
   pipeline: arbitrary token soup must not panic in any phase, and programs built from well-formed
-  statements must lower whenever they type-check. `MOONCAKE_FUZZ_ROUNDS` sets the number of
-  rounds; run a long release-mode pass after changing the grammar, resolution, the checker or
-  lowering. With `MOONCAKE_FUZZ_DEBUG` set, the parser and driver tests print each input, so the
-  last one printed before a failure is the culprit.
+  statements must lower whenever they type-check. `mooncake_lsp` has one that runs every editor
+  feature at random offsets of token soup. `MOONCAKE_FUZZ_ROUNDS` sets the number of rounds; run
+  a long release-mode pass after changing the grammar, resolution, the checker or lowering. With
+  `MOONCAKE_FUZZ_DEBUG` set, the parser, driver and server tests print each input, so the last
+  one printed before a failure is the culprit.
 - **Explanation examples.** `tests/harness/explanations.rs` compiles every `mooncake` block in
   `codes/*.md` and checks the codes it claims (DESIGN.md §13.5). It also fails if a registered code
   isn't produced by any case.
+- **Language server tests.** `crates/mooncake_lsp/src/tests.rs` runs each feature on a small
+  document, with `$0` marking the cursor, against inline insta snapshots;
+  `crates/mooncake_lsp/tests/protocol.rs` drives the server over an in-memory connection. To try
+  the server in a real editor, put `target/debug` on `PATH` and run
+  `nvim --clean --headless --cmd "set rtp^=$PWD/editors/neovim" -c "luafile script.lua" file.mc`,
+  where the script waits for `vim.lsp.get_clients` and calls `vim.lsp.buf_request_sync`.
+  Headless Neovim doesn't redraw, so check highlighting by requesting
+  `textDocument/semanticTokens/full`, not with `vim.inspect_pos`.
 - **Fixtures with backslashes.** Write files containing escapes such as `\u{1F600}` with a file-editing
   tool, and check the bytes with `od -c`. zsh's `echo` interprets escapes, and agent shell tooling
   has been seen to turn an unbraced `\uXXXX` into the character itself.

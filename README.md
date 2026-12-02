@@ -30,9 +30,31 @@ The first post-v1 milestone, M9, is done too: lambdas (`|x| x * 2`), function ty
 (`fn(Player) yields`), named functions as values, `map`/`filter`/`fold` and the other
 higher-order collection methods, and engine events (`part.Touched.Connect(|hit| …)`).
 
-Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
-packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from
-the compiler itself.
+Editor support (DESIGN.md §13) has started with a language server, `mooncake-lsp`. It reports
+diagnostics as you type and provides semantic highlighting, hover with types and doc comments, go
+to definition (into the built-in bindings too), find references, the document outline and
+completion. There's a Neovim plugin for it, and the Nix flake packages both. Still planned: a VS
+Code extension, a tree-sitter grammar, `mooncake doc` for docs.rs-style API docs, and an
+error-code index page.
+
+## Editor setup
+
+Install `mooncake` and `mooncake-lsp` from the flake (`nix profile install .` in a checkout, or
+`packages.default` or `overlays.default` in a NixOS or home-manager configuration), or with
+`cargo install --path crates/mooncake_cli` and `cargo install --path crates/mooncake_lsp`.
+
+For Neovim 0.11 or later, add `editors/neovim` to the runtime path. The flake packages it as
+`mooncake-nvim` for `programs.neovim.plugins`. With lazy.nvim:
+
+```lua
+{ dir = '/path/to/mooncake/editors/neovim' }
+```
+
+The plugin sets up the `mooncake` filetype for `.mc` files, highlighting that works without the
+server, and `vim.lsp.enable('mooncake')`, which starts `mooncake-lsp` from `PATH`. Set
+`vim.g.mooncake_lsp = false` to start the server yourself.
+[editors/neovim/README.md](editors/neovim/README.md) has the details, including completion as you
+type and highlight groups; inside Neovim, see `:help mooncake`.
 
 ## Example
 

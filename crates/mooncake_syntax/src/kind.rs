@@ -362,6 +362,46 @@ impl SyntaxKind {
         (Self::FnKw as u16..=Self::NamespaceKw as u16).contains(&(self as u16))
     }
 
+    /// Every keyword's spelling, in kind order. The last, `namespace`, is contextual: the lexer
+    /// produces an identifier, which the parser relabels.
+    pub const KEYWORDS: [&'static str; 35] = [
+        "fn",
+        "let",
+        "mut",
+        "pub",
+        "class",
+        "interface",
+        "impl",
+        "open",
+        "abstract",
+        "sealed",
+        "final",
+        "init",
+        "self",
+        "super",
+        "if",
+        "else",
+        "when",
+        "is",
+        "specialize",
+        "await",
+        "yields",
+        "while",
+        "for",
+        "in",
+        "return",
+        "break",
+        "continue",
+        "nil",
+        "true",
+        "false",
+        "extern",
+        "static",
+        "constructor",
+        "operator",
+        "namespace",
+    ];
+
     /// Returns the keyword spelled `word`, if it is one.
     pub fn from_keyword(word: &str) -> Option<Self> {
         let kind = match word {
@@ -537,6 +577,21 @@ pub fn is_reserved(word: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn keywords_list_every_keyword_kind_in_order() {
+        let kinds: Vec<SyntaxKind> = SyntaxKind::ALL
+            .iter()
+            .copied()
+            .filter(|kind| kind.is_keyword())
+            .collect();
+        assert_eq!(kinds.len(), SyntaxKind::KEYWORDS.len());
+        let (contextual, plain) = SyntaxKind::KEYWORDS.split_last().unwrap();
+        for (word, kind) in plain.iter().zip(&kinds) {
+            assert_eq!(SyntaxKind::from_keyword(word), Some(*kind), "{word}");
+        }
+        assert_eq!(*contextual, "namespace");
+        assert_eq!(SyntaxKind::from_keyword(contextual), None);
+    }
     #[test]
     fn raw_values_round_trip() {
         for (raw, &kind) in SyntaxKind::ALL.iter().enumerate() {

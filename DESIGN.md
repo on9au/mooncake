@@ -1714,7 +1714,7 @@ mooncake/
 ├── Cargo.toml                 # [workspace] + test-only root package `mooncake_tests`
 ├── clippy.toml                # allows `unwrap` in tests
 ├── .githooks/pre-commit       # `cargo fmt --check`; the dev shell sets core.hooksPath
-├── flake.nix                  # dev shell: Rust, luau, luau-lsp, cargo-insta, pinned Roblox defs + API dump
+├── flake.nix                  # dev shell (Rust, luau, luau-lsp, cargo-insta, pinned Roblox defs + API dump), packages, checks
 ├── DESIGN.md
 ├── bindings/
 │   ├── prelude.d.mc
@@ -1727,8 +1727,10 @@ mooncake/
 │   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control,flow,nullable,classes,members}
 │   ├── mooncake_luau/         # lower/ (HIR → Luau AST: exprs, classes, objects, …), ast, print, source_map, names
 │   ├── mooncake_driver/       # pipeline (analyze, compile), manifest, build; later bindings loading
-│   └── mooncake_cli/          # `mooncake build|check|explain` (bin: mooncake)
-├── xtask/                     # gen-bindings
+│   ├── mooncake_cli/          # `mooncake build|check|explain` (bin: mooncake)
+│   └── mooncake_lsp/          # language server (bin: mooncake-lsp): world, index, features, server; editors (generated files)
+├── editors/neovim/            # Neovim plugin: ftdetect, ftplugin, lsp config, generated syntax/mooncake.vim
+├── xtask/                     # gen-bindings, gen-editors
 └── tests/
     ├── harness/               # snapshot + Luau-check harness (§7)
     ├── cases/                 # **/*.mc; engine cases under cases/engine/
@@ -2120,11 +2122,12 @@ These don't block v1, but each must be decided before the milestone named.
 
 ---
 
-## 13. Tooling plans (not yet scheduled)
+## 13. Tooling
 
-This section records how the editor support, packaging and generated documentation should work, so
-that the compiler is built in a way that supports them. Only T1, the error-code registry (§13.5),
-is implemented. The rest of the order proposed in §13.6 gets re-planned before it starts.
+This section records how the editor support, packaging and generated documentation work, or should
+work, so that the compiler is built in a way that supports them. T1 (the error-code registry,
+§13.5), T2 without the VS Code extension, T6, the Neovim plugin and T4's compiler packages are
+implemented; §13.6 has the order. Each remaining task gets re-planned before it starts.
 
 One rule runs through all of it: **anything that describes the compiler is generated from the
 compiler.** Keyword lists for highlighters, the error-code index and API docs all come from the
@@ -2136,55 +2139,79 @@ source that defines them, with a test that fails when a generated file is stale.
   the synchronous crates rust-analyzer uses. The compiler is synchronous, so there's no need for an
   async runtime.
 * **It reuses the pipeline.** The lexer and parser already recover from every error and keep the
-  whole file (§2, Q22), so the server can work on code that doesn't compile.
-* **Features, in order:**
-  1. Diagnostics on open and on change.
-  2. Semantic tokens: highlighting from the real token kinds, including contextual keywords
-     (`namespace`) and string interpolation.
-  3. Document symbols (the outline).
-  4. Go to definition, find references and hover, once name resolution and types exist (M3, M4).
-  5. Completion, then code actions for the fix-its diagnostics already carry (`fun` → `fn`, a
-     missing `await`).
-  6. Formatting, once a formatter exists. The lossless tree keeps comments, so a formatter can
-     work on it directly.
-* **Changes the compiler needs first:**
-  * `SourceDb` is append-only today. The server needs to replace a file's text.
-  * LSP positions count UTF-16 code units, while spans are byte offsets, so `SourceDb` needs a line
-    index that converts between them.
-  * Re-checking a whole file on every change is fine at first, because Roblox scripts are small. An
-    incremental query layer (for example `salsa`) waits until profiling shows it's needed.
+  whole file (§2, Q22), so the server can work on code that doesn't compile. Each change runs the
+  whole pipeline on the file, lowering included, so features code generation doesn't support yet
+  are reported too. Roblox scripts are small: a release build checks wobbly-tower's three files,
+  declaration files included, in under 30 ms. An incremental query layer (for example `salsa`)
+  waits until profiling shows it's needed.
+* **Implemented features:** diagnostics on open and on change (notes and help appended to the
+  message, secondary labels as related information); semantic tokens; document symbols; go to
+  definition, find references, document highlights and hover; completion.
+* **Still to come:** code actions for the fix-its diagnostics already carry (`fun` → `fn`, a missing
+  `await`), then formatting once a formatter exists. The lossless tree keeps comments, so a
+  formatter can work on it directly.
+* **How it's built.**
+  * `World` holds a `SourceDb` with the declaration files, resolved once, and each open document
+    with its latest analysis. `SourceDb::set_text` replaces a document's text, and
+    `SourceDb::offset` converts LSP positions (UTF-16 columns) back to byte offsets. Every query
+    works in byte offsets; only `server.rs` sees LSP types.
+  * The server applies changes as they arrive but analyzes only when the message queue is empty or
+    a request needs the result, so a burst of typing costs one analysis.
+  * The index (`index.rs`) lists every name in the file and what it refers to: a definition or a
+    local of a body. Names resolved by the resolver come from the HIR; member names (`x.name`) come
+    from `BodyTypes::member_refs`, which the checker fills wherever it resolves a field, property,
+    method or associated function. Definition, references, highlights, hover and semantic tokens
+    all read the index.
+  * Hover shows a signature rendered as mooncake source, the type at that point when a smart cast
+    narrows a local, and the definition's `///` comment, read from the syntax tree of the
+    document or of the declaration file that declares it.
+  * Completion inserts a placeholder name at the cursor and analyzes that copy, so an unfinished
+    `x.` parses as a member access whose receiver the checker types. After `.` it lists the
+    receiver's members (static ones on a class or namespace path); elsewhere, the locals in scope,
+    the file's items, the declaration files' globals and the keywords.
+  * Go to definition into a built-in declaration file writes the declaration files to
+    `$XDG_CACHE_HOME/mooncake/declarations-<version>-<hash>/` (or `~/.cache`, or the temp
+    directory) and points there. Opening one of those copies doesn't analyze it.
 
-### 13.2 Syntax highlighting: VS Code and Neovim
+### 13.2 Syntax highlighting: Neovim first, then VS Code
 
-* **The server is the source of truth.** With the server running, both editors highlight from
-  semantic tokens, so highlighting can't disagree with the compiler.
+* **The server is the source of truth.** With the server running, editors highlight from
+  semantic tokens, so highlighting can't disagree with the compiler. Names are classified by what
+  they resolve to (class, enum, method, property, parameter, …), with modifiers for declarations,
+  `static`, `@deprecated`, `let mut` and definitions from the built-in declaration files.
 * **A static grammar covers the rest**: before the server starts, without it, and on GitHub.
-  * **VS Code:** an extension in `editors/vscode/` with a TextMate grammar, language
+  * **Neovim (implemented):** a plugin in `editors/neovim/` registers the `mooncake` filetype,
+    sets comment options, ships a regex syntax file as the fallback and a help file (`:help
+    mooncake`; `editors/neovim/README.md` has the same), and enables the server with
+    `vim.lsp.enable('mooncake')` (Neovim 0.11 or later, `lsp/mooncake.lua`).
+  * **VS Code (later):** an extension in `editors/vscode/` with a TextMate grammar, language
     configuration (comments, brackets, auto-closing) and a client that starts `mooncake-lsp`.
-  * **Neovim:** a tree-sitter grammar in `editors/tree-sitter-mooncake/` with highlight, fold and
-    indent queries, plus a small plugin in `editors/neovim/` that registers the filetype and the
-    server.
-* **No hand-kept keyword lists.** An `xtask` writes the keyword and punctuation lists into the
-  TextMate grammar and the tree-sitter highlight queries from `SyntaxKind`. A test fails if the
-  committed files differ from what it would write.
-* **Corpus tests.** The tree-sitter grammar is tested against the `.mc` files in `tests/cases`
-  that have no diagnostics, so it accepts everything the real parser accepts.
+  * **tree-sitter (later):** a grammar in `editors/tree-sitter-mooncake/` with highlight, fold and
+    indent queries, for Neovim, GitHub and other editors.
+  * The VS Code extension and the tree-sitter grammar wait until M10 to M12 have settled the
+    syntax, because both copy the grammar and would have to follow every change.
+* **No hand-kept keyword lists.** `cargo xtask gen-editors` writes the keyword lists from
+  `SyntaxKind::KEYWORDS` (into `editors/neovim/syntax/mooncake.vim` now, the TextMate grammar and
+  tree-sitter queries later), and a test fails if a committed file differs from what it would
+  write. Completion offers keywords from the same list.
+* **Corpus tests.** The tree-sitter grammar, when it exists, is tested against the `.mc` files in
+  `tests/cases` that have no diagnostics, so it accepts everything the real parser accepts.
 
 ### 13.3 Nix flake outputs
 
-The flake currently provides only the dev shell. It should also make mooncake easy to install and
-to develop editor support for, on NixOS and with home-manager:
+Besides the dev shell, the flake makes mooncake easy to install on NixOS and with home-manager:
 
-* **`packages`:** `mooncake` (the CLI, also `default`) and `mooncake-lsp`, built from `Cargo.lock`
-  with `rustPlatform.buildRustPackage`. Also `vscode-extension`, built with
-  `vscode-utils.buildVscodeExtension` so it can go in `programs.vscode.extensions`, and
-  `neovim-plugin`, built with `vimUtils.buildVimPlugin` with the compiled tree-sitter grammar, for
-  `programs.neovim.plugins`.
+* **`packages`:** `mooncake` (also `default`), with both binaries, `mooncake` and `mooncake-lsp`,
+  built from `Cargo.lock` with `rustPlatform.buildRustPackage`; and `mooncake-nvim`, the Neovim
+  plugin, built with `vimUtils.buildVimPlugin` for `programs.neovim.plugins`. Later, a
+  `vscode-extension` built with `vscode-utils.buildVscodeExtension`, and the compiled tree-sitter
+  grammar in the Neovim plugin.
 * **`apps`:** `nix run .#mooncake` and `nix run .#mooncake-lsp`.
-* **`checks`:** `cargo fmt --check`, clippy and `cargo test`, run by `nix flake check`. This is also
-  the obvious body for CI once there is CI.
-* **`overlays.default`**, so the packages can be added to a NixOS or home-manager configuration.
-* **Dev shell additions** for editor work: `nodejs` and `vsce` for the extension, and the
+* **`checks`:** `cargo fmt --check`, clippy and `cargo test` (with `luau`, `luau-lsp` and the Roblox
+  definitions, so the Luau checks run), run by `nix flake check`. This is also the obvious body for
+  CI once there is CI.
+* **`overlays.default`** adds `mooncake` and `vimPlugins.mooncake-nvim`.
+* **Dev shell additions** for later editor work: `nodejs` and `vsce` for the extension, and the
   `tree-sitter` CLI.
 
 ### 13.4 Generated documentation: `mooncake doc`
@@ -2230,18 +2257,22 @@ them. This part is implemented (T1); the index page and the editor links come la
     offline. Implemented.
   * `mooncake doc --error-index` (or an `xtask`) renders every code into one HTML page (T5).
   * The language server sets each diagnostic's `codeDescription` to that page's anchor, so editors
-    link the code to its explanation (T2).
+    link the code to its explanation, once the page exists (T5).
   * When `mooncake build` or `mooncake check` prints diagnostics, it ends with "For more
     information about this error, run `mooncake explain E0006`.", once for all the codes it
     reported. Implemented.
 
-### 13.6 Proposed order
+### 13.6 Order
 
-| # | Task | Needs |
+After M9 the order changed: the user works in Neovim, so the server came with a Neovim plugin
+instead of the VS Code extension, and the static grammars that copy the syntax wait until M10 to
+M12 have settled it.
+
+| # | Task | Status |
 |---|---|---|
-| T1 | Error code registry, explanations for the existing codes, `mooncake explain` (§13.5). **Done.** | nothing |
-| T2 | Language server with diagnostics and semantic tokens; VS Code extension with its TextMate grammar (§13.1, §13.2) | `mooncake build` (M4) for useful diagnostics beyond syntax |
-| T3 | tree-sitter grammar and the Neovim plugin (§13.2) | T2 |
-| T4 | Flake `packages`, `apps`, `checks` and overlay (§13.3) | T2 and T3 for the editor packages; the CLI package can come first |
-| T5 | `mooncake doc` and the error index page (§13.4, §13.5) | type checking (M4 onward) for signatures |
-| T6 | Definition, references, hover and completion in the server (§13.1) | M3 and M4 |
+| T1 | Error code registry, explanations for the existing codes, `mooncake explain` (§13.5) | **Done** |
+| T2 | Language server with diagnostics and semantic tokens (§13.1); the Neovim plugin with its generated syntax file (§13.2) | **Done**; the VS Code extension and its TextMate grammar wait |
+| T3 | tree-sitter grammar (§13.2) | After M10 to M12 |
+| T4 | Flake `packages`, `apps`, `checks` and overlay (§13.3) | **Done** for the compiler, the server and the Neovim plugin; the VS Code package waits for the extension |
+| T5 | `mooncake doc` and the error index page (§13.4, §13.5) | Not scheduled |
+| T6 | Definition, references, hover and completion in the server (§13.1) | **Done**; code actions and formatting are next |

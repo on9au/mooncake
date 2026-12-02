@@ -119,6 +119,14 @@ impl Hir {
         &self.bodies[id.index()]
     }
 
+    /// Every body with its id, in creation order.
+    pub fn bodies(&self) -> impl Iterator<Item = (BodyId, &Body)> {
+        self.bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| (BodyId::new(index), body))
+    }
+
     /// Every definition with its id, in creation order.
     pub fn defs(&self) -> impl Iterator<Item = (DefId, &Def)> {
         self.frozen
@@ -690,6 +698,14 @@ impl Body {
             .iter()
             .enumerate()
             .map(|(index, expr)| (ExprId::new(index), expr))
+    }
+
+    /// Every statement with its id, in creation order.
+    pub fn stmts(&self) -> impl Iterator<Item = (StmtId, &Stmt)> {
+        self.stmts
+            .iter()
+            .enumerate()
+            .map(|(index, stmt)| (StmtId::new(index), stmt))
     }
 
     /// Visits `root` and everything inside it, parents before children and in source order.

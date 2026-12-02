@@ -757,7 +757,7 @@ impl<'a> Context<'a> {
             LuauType::Union(parts) => parts.iter().collect(),
             other => vec![other],
         };
-        let has_nil = parts.iter().any(|p| is_nil(p));
+        let has_nil = parts.iter().any(is_nil);
         parts.retain(|p| !is_nil(p));
         let optional = optional || has_nil;
         let mut mapped: Vec<String> = Vec::new();

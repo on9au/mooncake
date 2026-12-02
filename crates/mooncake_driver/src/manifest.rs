@@ -5,6 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+
+use crate::Context;
 use thiserror::Error;
 
 /// The manifest's file name.
@@ -59,6 +61,23 @@ pub struct Contexts {
     pub client: Vec<PathBuf>,
     /// Directories of modules both sides use.
     pub shared: Vec<PathBuf>,
+}
+
+impl Contexts {
+    /// The context a module at `rel_src`, relative to the project root, is mapped to, by the
+    /// directory it's in (Q31). The deepest matching directory wins.
+    pub fn context_of(&self, rel_src: &Path) -> Option<Context> {
+        [
+            (&self.server, Context::Server),
+            (&self.client, Context::Client),
+            (&self.shared, Context::Shared),
+        ]
+        .into_iter()
+        .flat_map(|(dirs, context)| dirs.iter().map(move |dir| (dir, context)))
+        .filter(|(dir, _)| rel_src.starts_with(dir))
+        .max_by_key(|(dir, _)| dir.components().count())
+        .map(|(_, context)| context)
+    }
 }
 
 impl Manifest {

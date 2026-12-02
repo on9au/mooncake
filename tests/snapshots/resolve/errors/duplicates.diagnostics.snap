@@ -68,19 +68,28 @@ error[E0204]: `String` is already a class from the prelude
     │ 
     │ Help: choose another name
 ────╯
-error[E0208]: `__secret` starts with `__`, which is reserved
-    ╭─[ resolve/errors/duplicates.mc:22:4 ]
+error[E0204]: `Roblox` is already a namespace from `engine.d.mc`
+    ╭─[ resolve/errors/duplicates.mc:22:7 ]
     │
- 22 │ fn __secret() {}
+ 22 │ class Roblox;
+    │       ───┬──  
+    │          ╰──── this name is taken
+    │ 
+    │ Help: choose another name
+────╯
+error[E0208]: `__secret` starts with `__`, which is reserved
+    ╭─[ resolve/errors/duplicates.mc:26:4 ]
+    │
+ 26 │ fn __secret() {}
     │    ────┬───  
     │        ╰───── names starting with `__` are reserved for the compiler
     │ 
     │ Help: rename it
 ────╯
 error[E0208]: `__tmp` starts with `__`, which is reserved
-    ╭─[ resolve/errors/duplicates.mc:25:9 ]
+    ╭─[ resolve/errors/duplicates.mc:29:9 ]
     │
- 25 │     let __tmp = 1;
+ 29 │     let __tmp = 1;
     │         ──┬──  
     │           ╰──── names starting with `__` are reserved for the compiler
     │ 

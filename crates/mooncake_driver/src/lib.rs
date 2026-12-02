@@ -33,14 +33,14 @@ pub fn explain(code: &str) -> Option<&'static CodeDoc> {
 }
 
 /// The declaration files built into the compiler, by the names diagnostics show: the prelude
-/// (DESIGN.md §5), the hand-written Roblox data types and the generated engine bindings.
+/// (DESIGN.md §5), the generated engine bindings and the hand-written Roblox libraries.
 pub const DECLARATIONS: [(&str, &str); 3] = [
     (PRELUDE_NAME, PRELUDE),
-    (
-        "datatypes.d.mc",
-        include_str!("../../../bindings/datatypes.d.mc"),
-    ),
     ("engine.d.mc", include_str!("../../../bindings/engine.d.mc")),
+    (
+        "libraries.d.mc",
+        include_str!("../../../bindings/libraries.d.mc"),
+    ),
 ];
 
 /// Declaration files added to a [`SourceDb`], parsed and resolved once, to be shared by every
@@ -400,7 +400,8 @@ mod tests {
                       sealed class Po : Sh();\n\
                       class Sq(pub let s: Int) : Po();\n\
                       impl Sh for Sq { fn area(self) -> Int { self.s * self.s } }\n\
-                      let mut sh: Sh? = Ci(2);\nlet t: Sh = Sq(3);\n";
+                      let mut sh: Sh? = Ci(2);\nlet t: Sh = Sq(3);\n\
+                      let LIMIT = [10, 20];\nfn lim() -> Int { LIMIT[0] ?: 0 }\n";
         let fragments = [
             "let a = 1;",
             "b += a;",
@@ -456,6 +457,11 @@ mod tests {
             "let mt = when Enum.Material.Neon { Enum.Material.Neon => 1, else => 2 };",
             "let ds = workspace.descendantsOf::<Part>(); print(ds.len());",
             "let fc = await workspace.waitForChild::<Model>(\"m\"); print(fc.firstChildOf::<Part>());",
+            "nm!!; b += nm;",
+            "print(ns!!.len(), xs.first()!! + lim());",
+            "let cf = CFrame(Vector3(a, b, 0)) * CFrame.Angles(0, 1, 0); print(cf.Position);",
+            "let bc = BrickColor(\"Bright red\"); let bn = BrickColor(a); print(bc.Name, bn.Number);",
+            "print(Roblox.Vector3.zero, Roblox.workspace.Name, Roblox.Enum.Material.Neon);",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()
@@ -562,5 +568,29 @@ mod tests {
         ] {
             assert!(def.is_some(), "the prelude doesn't declare `{name}`");
         }
+    }
+
+    /// Compiling a file skips checks on the declaration files resolved ahead of time, so they're
+    /// checked here as an ordinary program.
+    #[test]
+    fn the_declaration_files_check_cleanly() {
+        let mut db = SourceDb::new();
+        let parses: Vec<Parse> = DECLARATIONS
+            .iter()
+            .map(|&(name, text)| {
+                let file = db.add(name, text).unwrap();
+                mooncake_syntax::parse(&db, file, FileKind::Declaration)
+            })
+            .collect();
+        let resolved = mooncake_sema::resolve(&db, &Default::default(), &parses);
+        let checked = mooncake_sema::check(&resolved.hir, &[]);
+        let rendered: Vec<String> = parses
+            .iter()
+            .flat_map(|parse| parse.diagnostics().iter())
+            .chain(&resolved.diagnostics)
+            .chain(&checked.diagnostics)
+            .map(|d| d.render(&db, mooncake_span::ColorChoice::Never))
+            .collect();
+        assert!(rendered.is_empty(), "{}", rendered.join("\n"));
     }
 }

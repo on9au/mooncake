@@ -111,3 +111,16 @@ error[E0302]: mismatched types: expected `Int`, found `Number`
     │ 
     │ Help: convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor division, use `a.div(b)`
 ────╯
+error[E0308]: cannot assign to the script constant `LIMIT`
+    ╭─[ types/errors/assignments.server.mc:27:5 ]
+    │
+ 25 │ let LIMIT = 3;
+    │     ──┬──  
+    │       ╰──── declared here
+    │ 
+ 27 │     LIMIT = 4;
+    │     ──┬──  
+    │       ╰──── assigned here
+    │ 
+    │ Help: functions and classes can read a script's constant `let`s but not change them
+────╯

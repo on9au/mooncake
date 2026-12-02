@@ -1,7 +1,7 @@
 # mooncake — Design (v1)
 
 Status: **design complete, approved for implementation.** Every v1 question (Q1–Q61) is decided;
-one post-v1 question is open (O1). See [§12](#12-decisions).
+later decisions continue from Q62, and one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
 compiles to idiomatic Luau that passes `--!strict`. The compiler is written in Rust.
@@ -33,8 +33,8 @@ compiles to idiomatic Luau that passes `--!strict`. The compiler is written in R
 ## Tour
 
 These examples use the decided syntax: semicolons, `let`/`let mut`, `nil`, explicit `self`, `pub`,
-and impl blocks. Indexes are always 0-based (§4.4). Every engine member used here is in the v1
-binding allowlist (§5).
+and impl blocks. Indexes are always 0-based (§4.4). Every engine member used here is in the
+generated bindings (§5).
 
 ### Functions, locals, expressions
 
@@ -363,7 +363,7 @@ Primary      = Literal | Path | "self" | "nil" | "(" Expr ")" | ArrayLit
              | "return" [ Expr ] | "break" | "continue"
              | "super" "." Ident "(" [ Args ] ")" ;
 Postfix      = Primary { "." Ident [ TypeArgs ] | "?." Ident [ TypeArgs ] | "(" [ Args ] ")" | "[" Expr "]"
-                       | "?" } ;                                  (* `?`: Result propagation, post-v1 *)
+                       | "?" | "!!" } ;                           (* `?`: Result propagation, post-v1; `!!`: Q62 *)
 TypeArgs     = "::" "<" Type { "," Type } ">" ;                   (* turbofish (Q20); v1: built-in intrinsics only *)
 Prefix       = { "-" | "!" | "await" } Postfix ;                 (* `await` must prefix a call; postfix `?` binds tighter *)
 Args         = Expr { "," Expr } [ "," ] ;
@@ -402,7 +402,7 @@ ExtParam     = [ ".." ] Ident ":" Type [ "=" [ "-" ] Literal ] ; (* "..": variad
 
 | Level | Operators | Assoc |
 |---|---|---|
-| postfix | `.` `?.` `()` `[]` | left |
+| postfix | `.` `?.` `()` `[]` `!!` | left |
 | prefix | `-` `!` | — |
 | multiplicative | `*` `/` `%` | left |
 | additive | `+` `-` | left |
@@ -548,7 +548,12 @@ Operators:
 * `a ?: b`: if `a` is non-nil the result is `a`, otherwise `b`. With `a: A?` and `b: B`, the result is
   `LUB(A, B)`. If `b` is `Never` the result is `A`. `b` is only evaluated when `a` is nil.
 * `?.` or `?:` on a value that can't be nil is a warning (W0301, Q50).
-* No `!!` (Q8). Use `?: panic("…")` or `?: return`.
+* `a!!` (Q62): `a` without its nil, panicking with a message naming `a` when it is nil. On a
+  local or a `let` field of one it also narrows that place to non-nil for the rest of the block, as
+  `a ?: panic("…")` does. `!!` on a value that can't be nil is W0301. A single `!` after a value
+  is an error (E0122), and `!` directly before `is` is always `!is`. `await f()!!` waits for the
+  call and then checks its result. Once `Result` exists (M11), `!!` will also panic on an `Err`.
+  `?: panic("…")` and `?: return` remain for a custom message or a non-panicking exit.
 
 **Smart casts.** The checker runs a flow-sensitive pass over each function body and tracks
 `Map<VarId, NarrowedType>`.
@@ -574,7 +579,7 @@ sees the left's true facts, and the right side of `||` its false facts.
   `x` is an `Int`. Assigning `nil` only forgets earlier facts.
 * **Flow into the rest of the block.** If a branch's type is `Never`, the opposite facts continue
   after it. That covers `if x == nil { return; }` and `let p = x ?: return;` (which also narrows
-  `x`).
+  `x`), and `x!!`.
 * **Join points** take the intersection of facts.
 * **Loops.** On loop entry, facts are dropped for variables assigned in the loop. After a `while`
   loop with no `break` out of it, the condition's false facts hold (Q52):
@@ -702,9 +707,18 @@ allocation (§4.6).
 * **Script locals stay out of items (Q41).** A script's top-level `let`s are locals of the script
   body: later top-level statements see them, but functions, methods and field initializers don't.
   Otherwise a function called before the `let` runs would read nil.
-* **No reusing engine or prelude names (Q42).** A user item with the same name as an engine or
-  prelude type *or value* (`print`, `math`, `workspace`) is an error. Locals and parameters may
-  shadow them.
+  The exception is a constant (Q63): an immutable `let` that is the only top-level `let` of its
+  name, isn't named like an item, and is set to a literal, a string without interpolation, a
+  negated number, or an array of those. Items see it, and codegen defines the ones they read
+  above the items, so a function called early still finds the value. Items can't assign to it.
+* **Prelude names are reserved, engine names can be shadowed (Q42, Q64).** A user item with the
+  same name as a prelude type *or value* (`print`, `math`, `String`), or named `Roblox`, is an
+  error. The engine bindings are declared in the `@global` namespace `Roblox`, so every engine
+  class, data type, enum and global is reachable both as `Roblox.Part`, `Roblox.Enum.Material` or
+  `Roblox.workspace` and without the prefix. A file's own item may take an engine name: in that
+  file the name means the item, and `Roblox.` reaches the engine's. Codegen renames such an item in
+  the output (`Part_`), so generated code that names the engine's still reaches it. Locals and
+  parameters may shadow any of these names.
 * **One name per item (Q43).** Every top-level item in a file needs its own name, whatever its kind:
   `class Point` and `fn Point` can't coexist, because a class name is also used as a value
   (`Point(1, 2)`, `Point.origin()`). The type/value split only matters for engine names such as
@@ -1051,6 +1065,7 @@ total += limit
 | `a?.f ?: b`, `f` can't be nil | `if a ~= nil then a.f else b` |
 | `a ?: { stmts; v }` | `local tmp: T` / `if a ~= nil then tmp = a else stmts; tmp = v end` |
 | `let p = x ?: return;` | `if x == nil then return end` / `local p = x` (tests `x` so Luau refines it too) |
+| `x!!` | `if x == nil then error("`x` was nil") end`, then `x` (anything but a local or a field of one is saved in a temporary first) |
 
 A call or default that needs statements runs them inside the `if`, so it's still only evaluated
 when needed.
@@ -1445,60 +1460,86 @@ User classes can't extend engine classes in v1. §10 has the plan for that.
 
 ```
 API-Dump.json (MaximumADHD/Roblox-Client-Tracker, pinned by the flake as $MOONCAKE_API_DUMP)
-    + bindings/overrides.toml (nullability, renames, skips, contexts)
-    + bindings/datatypes.d.mc (hand-written: Vector3, Color3, CFrame…)
-        │  cargo xtask gen-bindings [--dump <path>] [--classes <allowlist>]   (--dump defaults to $MOONCAKE_API_DUMP)
+    + globalTypes.None.d.luau (luau-lsp's Roblox definitions, pinned as $MOONCAKE_ROBLOX_DEFS)
+    + bindings/overrides.toml (nullability, hidden members, skips, contexts, signatures)
+        │  cargo xtask gen-bindings [--dump <path>] [--defs <path>] [--classes <A,B,…>]
         ▼
-bindings/engine.d.mc   (generated, committed, header records dump version + hash)
+bindings/engine.d.mc     (generated, committed; the header records both inputs' hashes)
+bindings/libraries.d.mc  (hand-written: the `task` library)
 ```
 
 ```rust
-// Generated from API-Dump version-<hash>. Do not edit.
-extern class Instance {
-    @thread_safety(ReadSafe) let mut Name: String;
-    @thread_safety(ReadSafe) let mut Parent: Instance?;
-    @thread_safety(ReadSafe) let ClassName: String;
-    @thread_safety(Safe) fn FindFirstChild(name: String, recursive: Bool = false) -> Instance?;
-    @hidden @thread_safety(Safe) fn IsA(className: String) -> Bool;      // use `is` / typed lookups
-    @thread_safety(Unsafe) fn Destroy();
-    @yields @thread_safety(Unsafe) fn WaitForChild(name: String) -> Instance;
+// Generated by `cargo xtask gen-bindings` … Do not edit.
+@global extern namespace Roblox {
+    class Vector3 {
+        constructor(x: Number? = nil, y: Number? = nil, z: Number? = nil);
+        let Magnitude: Number;
+        fn Dot(other: Vector3) -> Number;
+        operator *(other: Vector3) -> Vector3;
+        operator *(other: Number) -> Vector3;
+        static let zero: Vector3;
+    }
+    class Instance {
+        @thread_safety(ReadSafe) let mut Name: String;
+        @thread_safety(ReadSafe) let mut Parent: Instance?;
+        @thread_safety(Safe) fn FindFirstChild(name: String, recursive: Bool = false) -> Instance?;
+        @hidden @thread_safety(Safe) fn IsA(className: String) -> Bool;      // use `is` / typed lookups
+        @yields @thread_safety(Unsafe) fn WaitForChild(childName: String) -> Instance;
+    }
+    @creatable class Part : FormFactorPart { … }
+    @service class Players : Instance { … }
+    namespace Enum { class Material { static let Neon: Material; … } … }
+    let workspace: Workspace;
 }
-@creatable extern class Part : FormFactorPart { … }
-@service extern class Players : Instance { … }
-extern let workspace: Workspace;
 ```
 
+* **The `Roblox` namespace (Q64).** Everything the bindings declare is in the `@global` namespace
+  `Roblox`: reachable as `Roblox.Part` and also as `Part`, and a file's own items may shadow those
+  names (§3.7). A namespace may be declared again, in the same declaration file or another, and
+  the declarations add to one namespace; `libraries.d.mc` adds `task` to `Roblox` this way.
+* **Classes.** Every class in the dump that luau-lsp's definitions also declare, so generated Luau
+  only names types Luau knows (`--classes` narrows the list, with ancestors, for experiments). The
+  dump's root class, `Object` (`ClassName`, `IsA`), is folded into `Instance`. Their members come
+  from the dump.
+* **Data types** (`Vector3`, `CFrame`, `UDim2`, `BrickColor`, `TweenInfo`, …) come from the
+  definitions: every `declare extern type` that extends nothing, except the enum and event
+  machinery and `Content` (a `String`). A type's `declare X: { … }` table gives its constructors
+  (`new`) and statics, and its metamethods give operators (`__add` is `+`, `__unm` is unary `-`).
+  `number` maps to `Number`, a union of string literals to `String`, `{ T }` to `Array<T>`, and
+  trailing optional parameters get `= nil`.
+* **Overloads (Q65).** Declaration files may declare several functions or constructors with the
+  same name. The generator emits one form per Luau overload (`CFrame.new` has six) and one per
+  member of a union-typed parameter (`__mul(self, other: Vector3 | number)` becomes two
+  operators). A call checks its arguments and picks the first form whose arity and parameter types
+  accept them; when none does, it reports E0325 and lists the forms. User code can't overload.
 * **Attributes kept on every member:** ThreadSafety, `@yields`, `@deprecated` and `@security(...)`.
   v1 only acts on `@deprecated`, as a warning. Members with non-`None` security are omitted.
 * **Nullability.** By default, every property and method return of a **Class** type is nullable.
-  `overrides.toml` marks the known non-null ones.
+  `overrides.toml` marks the known non-null ones. Data-type members follow the definitions'
+  own optionality.
 * **Stringly APIs** (`IsA`, `GetService`, `Instance.new`, `FindFirstChildWhichIsA`, …) are
   `@hidden`. They're reachable only through the typed sugar in §4.8.
 * **Execution context.** `overrides.toml` tags classes and members `@context(server)` or
   `@context(client)`. The API dump doesn't record this, so the list is maintained by hand. v1
   enforces it (§3.10, M8).
-* **v1 allowlist.** It covers these classes and their ancestors: `Instance`, `PVInstance`,
-  `BasePart`, `FormFactorPart`, `Part`, `Model`, `Workspace` (+`WorldRoot`), `Players`, `Player`,
-  `DataModel`/`ServiceProvider`, `LuaSourceContainer`. It also covers the enums those members
-  reference. The dump's root class, `Object` (`ClassName`, `IsA`), is folded into `Instance`.
 * **Skipped members.** A member is skipped, and listed in a comment at the end of its class, when
   its type isn't bound (events and callbacks until function types exist, tuples, several results,
-  classes outside the allowlist, data types not in `datatypes.d.mc`), when it needs a security
-  level, when the dump tags it `NotScriptable`, or when its name is a mooncake keyword. The dump's
-  `Hidden` tag only hides a member from Studio's property window, so it's kept.
+  records, unions in results), when it needs a security level, when the dump tags it
+  `NotScriptable`, or when its name is a mooncake keyword or reserved word. The dump's `Hidden`
+  tag only hides a member from Studio's property window, so it's kept.
 * **Parameter defaults** that are literals of the parameter's type stay defaults (`= false`).
   Other defaults (enum items, `{}`, `0, 0, 0`) make the parameter nullable with `= nil`, so callers
   may still leave it out.
 * **Enums** are classes in `namespace Enum`, each item a `static let` of the enum's type.
 * **Typed lookups** (§4.8) are declared on `Instance` as `@intrinsic fn findChild<T>(…) -> T?`
   and so on, from `overrides.toml`; the compiler lowers each one itself.
-* **`overrides.toml`** lists the allowlist (`classes`), `not_creatable` classes, `non_null` and
-  `hidden` members, members to `skip`, server and client `context`s, hand-written `signatures` for
-  members the dump describes badly (`Players.GetPlayers` returns players, `WaitForChild` without
-  its timeout never returns nil), `extra` members per class, and `globals` (`workspace`, `game`).
-* **Data types** are hand-written, as a minimal subset, in `datatypes.d.mc`: `Vector3`, `CFrame`
-  and `Color3`, with their operators. The same file declares the `task` library's `wait`.
-* **The generated file** starts with the FNV-1a hash of the dump it came from.
+* **`overrides.toml`** lists `not_creatable` classes, `non_null` and `hidden` members, members to
+  `skip`, server and client `context`s, hand-written `signatures` for members the dump describes
+  badly (`Players.GetPlayers` returns players, `WaitForChild` without its timeout never returns
+  nil), `extra` members per class, and `globals` (`workspace`, `game`).
+* **Compile time.** The declaration files are parsed and resolved once per process. Their
+  definitions are then frozen and shared by every file's HIR; the checker computes their
+  signatures only when a call needs them.
 * **Prelude.** `bindings/prelude.d.mc`, built into the compiler, declares the built-in types as extern
   classes that the compiler knows by name (`Int : Number`, `MutArray<T> : Array<T>`, `Unknown`, …),
   plus `print`, `warn`, `panic(msg: String) -> Never` (which lowers to Luau `error(msg)`), `math`,
@@ -1527,8 +1568,8 @@ mooncake/
 ├── DESIGN.md
 ├── bindings/
 │   ├── prelude.d.mc
-│   ├── datatypes.d.mc
 │   ├── engine.d.mc            # generated
+│   ├── libraries.d.mc
 │   └── overrides.toml
 ├── crates/
 │   ├── mooncake_span/         # FileId, Span, SourceDb, Diagnostic, ariadne rendering
@@ -1853,7 +1894,7 @@ let path = await pool.solve(req);
 | Q5 | `nil` |
 | Q6 | Top-level statements only in `.server.mc`/`.client.mc` |
 | Q7 | Lambdas/function types not in v1; they're M9 |
-| Q8 | No `!!` |
+| Q8 | ~~No `!!`~~ Replaced by Q62. |
 | Q9 | Explicit `self`: a parameter, and `self.x` for field access. Field initializers can't see other fields. |
 | Q10 | Two-phase construction |
 | Q11 | File-private by default, `pub` to export |
@@ -1886,8 +1927,8 @@ let path = await pool.solve(req);
 | Q38 | Type parameters `<T, …>` on extern classes and functions, in declaration files only (§2) |
 | Q39 | In `when` and `specialize`, the last expression arm's comma is optional (§2) |
 | Q40 | Variadic parameters are written `..args: T` (§2) |
-| Q41 | A script's top-level `let`s aren't visible inside items (§3.7) |
-| Q42 | User items can't reuse engine or prelude names, types or values; locals and parameters may shadow them (§3.7) |
+| Q41 | A script's top-level `let`s aren't visible inside items (§3.7), except constants (Q63) |
+| Q42 | User items can't reuse prelude names, types or values; locals and parameters may shadow them. Engine names: see Q64 (§3.7) |
 | Q43 | One name per top-level item in a file, whatever its kind (§3.7) |
 | Q44 | The supertrait rule is met by an impl inherited from an ancestor (§3.5) |
 | Q45 | A minimal, Luau-style set of built-in methods on `Number`, `String`, `Array`, `MutArray`, `Map` and `MutMap`; more are added when needed (§4.4) |
@@ -1907,6 +1948,10 @@ let path = await pool.solve(req);
 | Q59 | The `// FAST PATH:` comment is the first line of the run of `//` lines directly above the line holding `specialize`; its reason may continue on the next lines (§3.8.1) |
 | Q60 | Constructing an object never yields: field initializers and `init` blocks can't `await` (§3.11) |
 | Q61 | `yields` is part of a method's signature: interface, `open` and `abstract` methods declare it and overrides match it exactly; private final methods infer it (§3.11) |
+| Q62 | Postfix `a!!` panics when `a` is nil and narrows a place to non-nil afterwards; it will also panic on an `Err` once `Result` exists (§3.4) |
+| Q63 | Items see a script's immutable top-level `let`s set to a constant (literals, strings without interpolation, negated numbers, arrays of those); codegen defines the ones items read above the items (§3.7) |
+| Q64 | Engine bindings live in the `@global` namespace `Roblox`: reachable as `Roblox.X` and unqualified; a file's items may shadow engine names, and codegen renames them in the output (§3.7) |
+| Q65 | Declaration files may overload functions and constructors; a call picks the first form whose arity and parameter types accept its arguments, else E0325 (§5) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open
@@ -1997,7 +2042,7 @@ Like rustdoc and docs.rs, the documentation of mooncake code comes from the code
 * **Output.** Static HTML: a page per module and per class, with its impl blocks grouped by header
   (inherent methods, interface implementations, overrides), which matches how §3.5 already sorts
   methods. Plus a client-side search index.
-* **The engine reference.** Running it over `prelude.d.mc`, `datatypes.d.mc` and the generated
+* **The engine reference.** Running it over `prelude.d.mc`, `libraries.d.mc` and the generated
   `engine.d.mc` gives a reference for exactly the API mooncake exposes, including the typed sugar
   (`findChild::<T>`) that Roblox's own docs don't describe.
 * **Doc tests (later).** Code blocks in doc comments compile as test cases, as in rustdoc.

@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use case::{Case, CaseKind};
 use luau::{Outcome, Solver};
-use mooncake_driver::{CompileError, LowerOptions};
+use mooncake_driver::{CompileError, Declarations, LowerOptions};
 use mooncake_span::{ColorChoice, Diagnostic, Severity, SourceDb};
 use mooncake_syntax::FileKind;
 
@@ -45,16 +45,15 @@ struct Outputs {
 /// and snapshot their HIR. The rest run every phase with the prelude in scope and snapshot the
 /// generated Luau. Every case gets a `diagnostics` snapshot, empty when the case is clean, so a
 /// new error in a case that used to compile shows up as a diff.
-fn compile(case: &Case) -> Outputs {
-    let mut db = SourceDb::new();
-    let decls = mooncake_driver::add_declarations(&mut db);
+fn compile(case: &Case, db: &mut SourceDb, decls: &Declarations) -> Outputs {
     let file = db
         .add(case.name(), case.source.as_str())
         .unwrap_or_else(|err| panic!("{err}"));
+    let db = &*db;
     let render = |diagnostics: &[Diagnostic]| -> String {
         diagnostics
             .iter()
-            .map(|d| d.render(&db, ColorChoice::Never))
+            .map(|d| d.render(db, ColorChoice::Never))
             .collect()
     };
     let codes = |diagnostics: &[Diagnostic]| -> Vec<String> {
@@ -65,10 +64,10 @@ fn compile(case: &Case) -> Outputs {
     };
 
     if case.rel_path.starts_with("lexer") {
-        let lexed = mooncake_syntax::lex(&db, file);
+        let lexed = mooncake_syntax::lex(db, file);
         return Outputs {
             snapshots: vec![
-                ("tokens", mooncake_syntax::dump_tokens(&db, &lexed.tokens)),
+                ("tokens", mooncake_syntax::dump_tokens(db, &lexed.tokens)),
                 ("diagnostics", render(&lexed.diagnostics)),
             ],
             luau: None,
@@ -78,7 +77,7 @@ fn compile(case: &Case) -> Outputs {
     }
 
     if case.rel_path.starts_with("parser") {
-        let parse = mooncake_syntax::parse(&db, file, FileKind::from_file_name(&case.name()));
+        let parse = mooncake_syntax::parse(db, file, FileKind::from_file_name(&case.name()));
         return Outputs {
             snapshots: vec![
                 ("ast", mooncake_syntax::dump_tree(&parse.syntax())),
@@ -91,10 +90,10 @@ fn compile(case: &Case) -> Outputs {
     }
 
     if case.rel_path.starts_with("resolve") {
-        let resolved = mooncake_driver::resolve(&db, &decls, file);
+        let resolved = mooncake_driver::resolve(db, decls, file);
         return Outputs {
             snapshots: vec![
-                ("hir", mooncake_sema::dump_file(&db, &resolved.hir, file)),
+                ("hir", mooncake_sema::dump_file(db, &resolved.hir, file)),
                 ("diagnostics", render(&resolved.diagnostics)),
             ],
             luau: None,
@@ -103,7 +102,7 @@ fn compile(case: &Case) -> Outputs {
         };
     }
 
-    let compiled = mooncake_driver::compile(&db, &decls, file, LowerOptions::default());
+    let compiled = mooncake_driver::compile(db, decls, file, LowerOptions::default());
     let diagnostics = &compiled.analysis.diagnostics;
     let mut outputs = Outputs {
         snapshots: vec![("diagnostics", render(diagnostics))],
@@ -135,8 +134,11 @@ fn cases() {
     let mut failed_cases = 0;
     let mut report = String::new();
     let mut produced = BTreeSet::new();
+    // One database for every case, so the declaration files are parsed and resolved once.
+    let mut db = SourceDb::new();
+    let decls = mooncake_driver::add_declarations(&mut db);
     for case in &cases {
-        let outputs = compile(case);
+        let outputs = compile(case, &mut db, &decls);
         produced.extend(outputs.codes.iter().cloned());
         let failures = check_case(case, &outputs);
         if !failures.is_empty() {

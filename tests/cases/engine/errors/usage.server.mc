@@ -13,7 +13,7 @@ fn deprecated(inst: Instance) {
 fn construction() {
     let p = Player();
     let s = Players();
-    let v = Vector3(1, 2);
+    let v = CFrame(1, 2);
 }
 
 fn lookups(inst: Instance) {

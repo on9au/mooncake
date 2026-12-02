@@ -46,12 +46,24 @@ error[E0307]: `Players` can't be constructed
     │ 
     │ Help: `Players` is a service: use it by name, as in `Players.…`
 ────╯
-error[E0306]: `Vector3` takes 3 arguments, but 2 were given
+error[E0325]: no form of `CFrame` takes (Int, Int)
     ╭─[ engine/errors/usage.server.mc:16:13 ]
     │
- 16 │     let v = Vector3(1, 2);
-    │             ──────┬──────  
-    │                   ╰──────── expected 3 arguments
+ 16 │     let v = CFrame(1, 2);
+    │             ──────┬─────  
+    │                   ╰─────── no form fits these arguments
+    │ 
+    │ Note 1: `CFrame()`
+    │ 
+    │ Note 2: `CFrame(Vector3)`
+    │ 
+    │ Note 3: `CFrame(Vector3, Vector3)`
+    │ 
+    │ Note 4: `CFrame(Number, Number, Number)`
+    │ 
+    │ Note 5: `CFrame(Number, Number, Number, Number, Number, Number, Number)`
+    │ 
+    │ Note 6: `CFrame(Number, Number, Number, Number, Number, Number, Number, Number, Number, Number, Number, Number)`
 ────╯
 error[E0324]: `findChild` looks for engine objects, but `String` isn't one
     ╭─[ engine/errors/usage.server.mc:20:30 ]

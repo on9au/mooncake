@@ -75,6 +75,26 @@ impl BodyChecker<'_, '_> {
         }
     }
 
+    /// `a!!`: `a` without its nil, panicking when it is nil. A place on the left is non-nil from
+    /// here on, as after `a ?: panic(…)`.
+    pub(super) fn non_null(&mut self, inner: ExprId) -> TyId {
+        let a = self.expr(inner, Expect::Infer);
+        if self.is_error(a) || self.is_never(a) {
+            return a;
+        }
+        self.warn_never_nil(a, self.span(inner), "!!");
+        let non_null = self.cx.tcx.non_null(a);
+        if self.cx.tcx.is_nullable(a)
+            && let Some((place, declared)) = self.place_of(inner)
+        {
+            // Lowering tests a local by name before an `error`, so Luau sees that; a field is
+            // copied first.
+            let visible = matches!(place, Place::Local(_));
+            self.narrow(place, declared, non_null, visible);
+        }
+        non_null
+    }
+
     /// Warns that `?:` or `?.` is applied to a value that's never nil (Q50).
     pub(super) fn warn_never_nil(&mut self, ty: TyId, span: Span, operator: &str) {
         if self.cx.tcx.is_nullable(ty) {
@@ -83,6 +103,7 @@ impl BodyChecker<'_, '_> {
         let shown = self.show(ty);
         let help = match operator {
             "?." => "use `.` instead",
+            "!!" => "remove `!!`",
             _ => "remove `?:` and its right side",
         };
         self.error(

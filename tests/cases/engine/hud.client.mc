@@ -31,3 +31,14 @@ if hat is BasePart {
 }
 print(describe(hat));
 await task.wait();
+
+// `await f()!!` waits for the call, then checks its result.
+fn findHat(model: Model) yields -> BasePart? {
+    await task.wait();
+    model.findChild::<BasePart>("Hat")
+}
+
+if character != nil {
+    let hatPart = await findHat(character)!!;
+    hatPart.Transparency = 1;
+}

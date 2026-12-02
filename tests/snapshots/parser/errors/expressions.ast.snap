@@ -3,8 +3,8 @@ source: tests/harness/main.rs
 expression: text
 input_file: tests/cases/parser/errors/expressions.mc
 ---
-SourceFile@0..327
-  FnDecl@0..326
+SourceFile@0..369
+  FnDecl@0..368
     FnKw@0..2 "fn"
     Whitespace@2..3 " "
     Name@3..4
@@ -13,7 +13,7 @@ SourceFile@0..327
       LParen@4..5 "("
       RParen@5..6 ")"
     Whitespace@6..7 " "
-    Block@7..326
+    Block@7..368
       LBrace@7..8 "{"
       Whitespace@8..13 "\n    "
       LetStmt@13..26
@@ -293,6 +293,48 @@ SourceFile@0..327
         Literal@322..323
           Int@322..323 "1"
         Semi@323..324 ";"
-      Whitespace@324..325 "\n"
-      RBrace@325..326 "}"
-  Whitespace@326..327 "\n"
+      Whitespace@324..329 "\n    "
+      LetStmt@329..346
+        LetKw@329..332 "let"
+        Whitespace@332..333 " "
+        Name@333..334
+          Ident@333..334 "n"
+        Whitespace@334..335 " "
+        Eq@335..336 "="
+        Whitespace@336..337 " "
+        CallExpr@337..345
+          FieldExpr@337..343
+            NonNullExpr@337..339
+              NameRef@337..338
+                Ident@337..338 "m"
+              Bang@338..339 "!"
+            Dot@339..340 "."
+            NameRef@340..343
+              Ident@340..343 "abs"
+          ArgList@343..345
+            LParen@343..344 "("
+            RParen@344..345 ")"
+        Semi@345..346 ";"
+      Whitespace@346..351 "\n    "
+      LetStmt@351..366
+        LetKw@351..354 "let"
+        Whitespace@354..355 " "
+        Name@355..356
+          Ident@355..356 "o"
+        Whitespace@356..357 " "
+        Eq@357..358 "="
+        Whitespace@358..359 " "
+        BinExpr@359..365
+          NonNullExpr@359..361
+            NameRef@359..360
+              Ident@359..360 "m"
+            Bang@360..361 "!"
+          Whitespace@361..362 " "
+          Plus@362..363 "+"
+          Whitespace@363..364 " "
+          Literal@364..365
+            Int@364..365 "1"
+        Semi@365..366 ";"
+      Whitespace@366..367 "\n"
+      RBrace@367..368 "}"
+  Whitespace@368..369 "\n"

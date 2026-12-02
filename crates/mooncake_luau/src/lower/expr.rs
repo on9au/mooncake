@@ -280,6 +280,10 @@ impl BodyLowerer<'_, '_> {
                     }
                     _ => return unsupported("this value"),
                 },
+                Res::ScriptConst { script, local } => {
+                    let name = &self.file.hir.body(*script).local(*local).name;
+                    Expr::name(self.file.names.luau(name))
+                }
                 Res::Error => return unsupported("invalid code"),
             },
             ExprKind::Call { callee, args } => self.call(expr, *callee, args, out)?,
@@ -323,6 +327,7 @@ impl BodyLowerer<'_, '_> {
             }
             // Luau threads are coroutines: waiting needs no code of its own (§3.11).
             ExprKind::Await(inner) => return self.lower_expr(*inner, out),
+            ExprKind::NonNull(inner) => return self.non_null(expr, *inner, out),
             ExprKind::Try(_) => return unsupported("`?` operators"),
             ExprKind::Range { .. } | ExprKind::Missing => return unsupported("invalid code"),
         };

@@ -3,6 +3,8 @@
 use mooncake_span::{Diagnostic, FileId, Span};
 use mooncake_syntax::SyntaxKind;
 use mooncake_syntax::ast::{self, AstNode};
+use std::sync::Arc;
+
 use rustc_hash::FxHashSet;
 
 use super::{FnContext, Pending, Resolver, Scope, name_of, node_span};
@@ -37,6 +39,7 @@ impl Resolver<'_> {
             role: FileRole::Declaration,
             items,
             script: None,
+            script_consts: Vec::new(),
         });
     }
 
@@ -51,6 +54,21 @@ impl Resolver<'_> {
         chain: &[DefId],
     ) -> Option<DefId> {
         let header_span = node_span(file, node.syntax());
+        // A namespace declared again, in this file or another, adds to the first declaration.
+        if let ast::Extern::ExternNamespace(ns) = &node
+            && let Some((name, _)) = name_of(ns.name(), file)
+            && let Some(existing) = self.namespace_named(&name, parent)
+        {
+            if parent.is_none() && is_global(ns) {
+                self.mark_global(existing);
+            }
+            let mut inner_chain = chain.to_vec();
+            inner_chain.push(existing);
+            for member in ns.members() {
+                self.collect_extern(file, member, Some(existing), &inner_chain);
+            }
+            return Some(existing);
+        }
         let (name, kind, namespaces) = match &node {
             ast::Extern::ExternClass(class) => (
                 class.name(),
@@ -108,6 +126,7 @@ impl Resolver<'_> {
                 DefKind::Namespace(NamespaceDef {
                     members: Vec::new(),
                     attrs: Vec::new(),
+                    global: false,
                 }),
                 Namespaces::Both,
             ),
@@ -167,13 +186,16 @@ impl Resolver<'_> {
                 if let DefKind::Class(c) = &mut self.hir.def_mut(def).kind {
                     c.type_params = params;
                 }
-                self.namespaces.insert(def, Scope::default());
+                Arc::make_mut(&mut self.namespaces).insert(def, Scope::default());
                 for member in class.members() {
                     self.collect_extern(file, member, Some(def), &inner_chain);
                 }
             }
             ast::Extern::ExternNamespace(ns) => {
-                self.namespaces.insert(def, Scope::default());
+                if parent.is_none() && is_global(ns) {
+                    self.mark_global(def);
+                }
+                Arc::make_mut(&mut self.namespaces).insert(def, Scope::default());
                 for member in ns.members() {
                     self.collect_extern(file, member, Some(def), &inner_chain);
                 }
@@ -237,7 +259,9 @@ impl Resolver<'_> {
     ) {
         let scope = match parent {
             None => &mut self.globals,
-            Some(parent) => self.namespaces.entry(parent).or_default(),
+            Some(parent) => Arc::make_mut(&mut self.namespaces)
+                .entry(parent)
+                .or_default(),
         };
         let mut previous = None;
         if namespaces != Namespaces::Values {
@@ -247,6 +271,14 @@ impl Resolver<'_> {
             previous = previous.or(scope.values.get(name).copied());
         }
         if let Some(previous) = previous {
+            // Declaration files may give a function several forms (Q65).
+            if let (DefKind::Fn(first), DefKind::Fn(form)) =
+                (&self.hir.def(previous).kind, &self.hir.def(def).kind)
+                && first.is_static == form.is_static
+            {
+                self.hir.add_overload(previous, def);
+                return;
+            }
             let first = self.hir.def(previous).span;
             self.duplicate(name, span, first, "declaration");
             return;
@@ -256,6 +288,29 @@ impl Resolver<'_> {
         }
         if namespaces != Namespaces::Types {
             scope.values.insert(name.to_owned(), def);
+        }
+    }
+
+    /// The namespace already declared as `name` in the scope `parent` declares into.
+    fn namespace_named(&self, name: &str, parent: Option<DefId>) -> Option<DefId> {
+        let scope = match parent {
+            None => Some(&self.globals),
+            Some(parent) => self.namespaces.get(&parent),
+        }?;
+        scope
+            .types
+            .get(name)
+            .copied()
+            .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Namespace(_)))
+    }
+
+    /// Makes a top-level namespace `@global`: its members are reachable without its name.
+    fn mark_global(&mut self, namespace: DefId) {
+        if let DefKind::Namespace(ns) = &mut self.hir.def_mut(namespace).kind {
+            ns.global = true;
+        }
+        if !self.global_namespaces.contains(&namespace) {
+            self.global_namespaces.push(namespace);
         }
     }
 
@@ -309,6 +364,7 @@ impl Resolver<'_> {
             role,
             items,
             script: None,
+            script_consts: Vec::new(),
         });
     }
 
@@ -594,4 +650,10 @@ fn visibility(is_pub: bool) -> Visibility {
 
 fn is_class(hir: &crate::hir::Hir, def: Option<DefId>) -> bool {
     def.is_some_and(|def| matches!(hir.def(def).kind, DefKind::Class(_)))
+}
+
+/// Whether a namespace is marked `@global`.
+fn is_global(ns: &ast::ExternNamespace) -> bool {
+    ns.attrs()
+        .any(|attr| attr.name().is_some_and(|name| name.text() == "global"))
 }

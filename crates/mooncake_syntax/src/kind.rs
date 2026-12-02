@@ -308,6 +308,8 @@ syntax_kinds! {
     IndexExpr,
     /// `expr?`, which propagates an error `Result`.
     TryExpr,
+    /// `expr!!`, which panics when the value is nil.
+    NonNullExpr,
     /// `::<T, U>` turbofish type arguments.
     TypeArgList,
     /// `-x` or `!x`.
@@ -494,7 +496,7 @@ impl SyntaxKind {
 }
 
 /// Words reserved for future features (DESIGN.md §1). Using one as a name is an error.
-pub(crate) fn is_reserved(word: &str) -> bool {
+pub fn is_reserved(word: &str) -> bool {
     matches!(
         word,
         "scope"

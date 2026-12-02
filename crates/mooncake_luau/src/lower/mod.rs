@@ -14,12 +14,12 @@ mod stmt;
 mod type_test;
 
 use mooncake_sema::hir::{
-    Body, BodyId, BodyRoot, DefId, DefKind, ExprKind, FileRole, Hir, LocalId, Origin, Res,
+    Body, BodyId, BodyRoot, DefId, DefKind, ExprKind, FileRole, Hir, LocalId, Origin, Res, StmtId,
     Visibility,
 };
 use mooncake_sema::ty::{TyCtx, TyId, TyKind};
 use mooncake_sema::{BodyTypes, Typeck};
-use mooncake_span::{FileId, Span};
+use mooncake_span::{FileId, SourceDb, Span};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
@@ -33,7 +33,12 @@ use classes::{base_first, class_bodies};
 type Result<T> = std::result::Result<T, Unsupported>;
 
 /// Lowers the items and script of one file to top-level Luau statements.
-pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec<Stmt>> {
+pub(crate) fn lower_file(
+    db: &SourceDb,
+    hir: &Hir,
+    typeck: &Typeck,
+    file: FileId,
+) -> Result<Vec<Stmt>> {
     let Some(entry) = hir.files().iter().find(|f| f.file == file) else {
         return Ok(Vec::new());
     };
@@ -60,24 +65,39 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
 
     // Every name declared in the file, members and locals included, so renames can't collide.
     let mut user_names: Vec<&str> = hir
-        .defs()
+        .new_defs()
         .filter(|(_, def)| def.span.file() == file)
         .map(|(_, def)| def.name.as_str())
         .collect();
-    let class_bodies = classes.iter().flat_map(|&class| class_bodies(hir, class));
+    let ctor_bodies = classes.iter().flat_map(|&class| class_bodies(hir, class));
     for body in functions
         .iter()
         .map(|&(_, body)| body)
         .chain(entry.script)
-        .chain(class_bodies)
+        .chain(ctor_bodies)
     {
         let body = hir.body(body);
         user_names.extend(body.locals().map(|(_, local)| local.name.as_str()));
     }
+    // The engine's global names, the members of the declaration files' `@global` namespaces,
+    // which user names may shadow (Q64).
+    let engine: FxHashSet<&str> = hir
+        .files()
+        .iter()
+        .filter(|f| f.role == FileRole::Declaration)
+        .flat_map(|f| &f.items)
+        .filter_map(|&item| match &hir.def(item).kind {
+            DefKind::Namespace(ns) if ns.global => Some(&ns.members),
+            _ => None,
+        })
+        .flatten()
+        .map(|&member| hir.def(member).name.as_str())
+        .collect();
     let lowerer = FileLowerer {
+        db,
         hir,
         typeck,
-        names: Names::new(user_names),
+        names: Names::new(user_names, &engine),
         services: RefCell::default(),
     };
 
@@ -110,6 +130,43 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
     for &class in &classes {
         out.extend(lowerer.class_table(class));
     }
+    // The script's constant `let`s that the items read (Q63) are defined before the items.
+    // They're constants, so that doesn't change what they hold.
+    let read: FxHashSet<LocalId> = functions
+        .iter()
+        .map(|&(_, body)| body)
+        .chain(classes.iter().flat_map(|&class| class_bodies(hir, class)))
+        .flat_map(|body| hir.body(body).exprs())
+        .filter_map(|(_, expr)| match expr.kind {
+            ExprKind::Path {
+                res: Res::ScriptConst { local, .. },
+                ..
+            } => Some(local),
+            _ => None,
+        })
+        .collect();
+    let mut hoisted: Vec<StmtId> = Vec::new();
+    if let Some(script) = entry.script {
+        let body = hir.body(script);
+        hoisted = entry
+            .script_consts
+            .iter()
+            .copied()
+            .filter(|&stmt| {
+                matches!(body.stmt(stmt).kind, mooncake_sema::hir::StmtKind::Let { local, .. } if read.contains(&local))
+            })
+            .collect();
+        if let Some(&first) = hoisted.first() {
+            let types = lowerer.types(script, body.stmt(first).span)?;
+            let mut cx = BodyLowerer::new(&lowerer, body, types);
+            let mut block = Block::default();
+            for &stmt in &hoisted {
+                cx.stmt(stmt, &mut block)?;
+            }
+            out.extend(block.stmts);
+        }
+    }
+    let hoisted: FxHashSet<StmtId> = hoisted.into_iter().collect();
     for &(def, _) in &functions {
         if forward.contains(&def) {
             let Signature { params, ret } = lowerer.signature(def)?;
@@ -140,13 +197,14 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
     for class in base_first(hir, &classes) {
         out.extend(lowerer.class_definitions(class)?);
     }
-    // Items can't see a script's locals (Q41), so the script runs after every function is
-    // defined.
+    // Items only see the script's constants (Q63), defined above them, so the rest of the script
+    // runs after every function is defined.
     if let Some(script) = entry.script {
         let body = hir.body(script);
         if let BodyRoot::Block(root) = body.root {
             let types = lowerer.types(script, body.expr(root).span)?;
             let mut cx = BodyLowerer::new(&lowerer, body, types);
+            cx.hoisted = hoisted;
             let mut block = Block::default();
             cx.block_into(root, &Dest::Discard, &mut block)?;
             out.extend(block.stmts);
@@ -181,6 +239,8 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
 
 /// Lowering state shared by every body of one file.
 pub(crate) struct FileLowerer<'a> {
+    /// The sources, for messages that quote them.
+    pub(crate) db: &'a SourceDb,
     pub(crate) hir: &'a Hir,
     pub(crate) typeck: &'a Typeck,
     pub(crate) names: Names,
@@ -339,6 +399,8 @@ pub(crate) struct BodyLowerer<'l, 'a> {
     pub(crate) declared: FxHashMap<String, usize>,
     /// Parameters that stand for other expressions: a base constructor's parameters while its
     /// field initializers are lowered into a subclass's constructor.
+    /// The script's constant `let`s, which are defined above the items instead (Q63).
+    pub(crate) hoisted: FxHashSet<StmtId>,
     pub(crate) param_exprs: FxHashMap<LocalId, Expr>,
 }
 
@@ -371,6 +433,7 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
             one_based: FxHashMap::default(),
             declared,
             param_exprs: FxHashMap::default(),
+            hoisted: FxHashSet::default(),
         }
     }
 

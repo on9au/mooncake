@@ -1,10 +1,12 @@
 //! Development tasks, run with `cargo xtask <task>`.
 //!
-//! * `gen-bindings [--dump <path>] [--classes <A,B,…>]` regenerates `bindings/engine.d.mc` from the
-//!   Roblox API dump (DESIGN.md §5). The dump defaults to `$MOONCAKE_API_DUMP`, which the dev shell
-//!   pins, and the classes to the `classes` list in `bindings/overrides.toml`.
+//! * `gen-bindings [--dump <path>] [--defs <path>] [--classes <A,B,…>]` regenerates
+//!   `bindings/engine.d.mc` from the Roblox API dump and luau-lsp's Roblox definitions
+//!   (DESIGN.md §5). They default to `$MOONCAKE_API_DUMP` and `$MOONCAKE_ROBLOX_DEFS`, which the
+//!   dev shell pins, and the classes to every class the definitions declare.
 
 mod bindings;
+mod luau_defs;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -31,27 +33,35 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask gen-bindings [--dump <path>] [--classes <A,B,…>]".to_owned()
+    "usage: cargo xtask gen-bindings [--dump <path>] [--defs <path>] [--classes <A,B,…>]".to_owned()
+}
+
+/// A path from a flag, or else from an environment variable the dev shell sets.
+fn path_or_env(given: Option<PathBuf>, flag: &str, var: &str) -> Result<PathBuf, String> {
+    match given {
+        Some(path) => Ok(path),
+        None => std::env::var_os(var)
+            .map(PathBuf::from)
+            .ok_or_else(|| format!("no {flag} given and ${var} isn't set (run in `nix develop`)")),
+    }
 }
 
 fn gen_bindings(args: &[String]) -> Result<(), String> {
     let mut dump: Option<PathBuf> = None;
+    let mut defs: Option<PathBuf> = None;
     let mut classes: Option<Vec<String>> = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let value = rest.next().ok_or_else(usage)?;
         match arg.as_str() {
             "--dump" => dump = Some(PathBuf::from(value)),
+            "--defs" => defs = Some(PathBuf::from(value)),
             "--classes" => classes = Some(value.split(',').map(str::to_owned).collect()),
             _ => return Err(usage()),
         }
     }
-    let dump = match dump {
-        Some(dump) => dump,
-        None => std::env::var_os("MOONCAKE_API_DUMP")
-            .map(PathBuf::from)
-            .ok_or("no --dump given and $MOONCAKE_API_DUMP isn't set (run in `nix develop`)")?,
-    };
+    let dump = path_or_env(dump, "--dump", "MOONCAKE_API_DUMP")?;
+    let defs = path_or_env(defs, "--defs", "MOONCAKE_ROBLOX_DEFS")?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or("xtask has no parent directory")?
@@ -63,7 +73,7 @@ fn gen_bindings(args: &[String]) -> Result<(), String> {
     let input = bindings::Input {
         dump: read(&dump)?,
         overrides: read(&bindings_dir.join("overrides.toml"))?,
-        datatypes: read(&bindings_dir.join("datatypes.d.mc"))?,
+        defs: read(&defs)?,
         classes,
     };
     let output = bindings::generate(&input).map_err(|err| err.to_string())?;

@@ -21,7 +21,7 @@ impl Checker<'_> {
     /// Records which functions yield, and reports bodies that await without declaring it.
     pub(super) fn collect_yields(&mut self) {
         let hir = self.hir;
-        for (id, def) in hir.defs() {
+        for (id, def) in hir.new_defs() {
             let DefKind::Fn(f) = &def.kind else {
                 continue;
             };
@@ -101,7 +101,12 @@ impl BodyChecker<'_, '_> {
                 ),
             );
         }
-        if !matches!(self.body.expr(inner).kind, ExprKind::Call { .. }) {
+        // `await f()!!` waits for the call, then checks its result.
+        let call = match self.body.expr(inner).kind {
+            ExprKind::NonNull(call) => call,
+            _ => inner,
+        };
+        if !matches!(self.body.expr(call).kind, ExprKind::Call { .. }) {
             let ty = self.expr(inner, expect);
             let inner_span = self.span(inner);
             self.error(
@@ -115,9 +120,9 @@ impl BodyChecker<'_, '_> {
             );
             return ty;
         }
-        self.awaited.insert(inner);
+        self.awaited.insert(call);
         let ty = self.expr(inner, expect);
-        if !self.yielding_calls.contains(&inner) && !self.is_error(ty) {
+        if !self.yielding_calls.contains(&call) && !self.is_error(ty) {
             let keyword = Span::new(span.file(), span.start()..span.start() + 5);
             self.error(
                 Diagnostic::warning(NEEDLESS_AWAIT, keyword, "this call doesn't yield")
@@ -148,6 +153,8 @@ impl BodyChecker<'_, '_> {
 
     /// Whether a function or method yields.
     pub(super) fn fn_yields(&self, def: DefId) -> bool {
-        self.cx.yields.contains(&def)
+        // Declared `yields`, which covers the declaration files, or inferred from the body.
+        matches!(&self.cx.hir.def(def).kind, DefKind::Fn(f) if f.yields)
+            || self.cx.yields.contains(&def)
     }
 }

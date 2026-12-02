@@ -136,3 +136,21 @@ error[E0105]: unexpected `)`
     │     ┬  
     │     ╰── this closing delimiter has no matching opening one
 ────╯
+error[E0122]: a single `!` can't follow a value
+    ╭─[ parser/errors/expressions.mc:19:14 ]
+    │
+ 19 │     let n = m!.abs();
+    │              ┬  
+    │              ╰── expected `!!`
+    │ 
+    │ Help: to panic when the value is nil, write `!!`
+────╯
+error[E0122]: a single `!` can't follow a value
+    ╭─[ parser/errors/expressions.mc:20:14 ]
+    │
+ 20 │     let o = m! + 1;
+    │              ┬  
+    │              ╰── expected `!!`
+    │ 
+    │ Help: to panic when the value is nil, write `!!`
+────╯

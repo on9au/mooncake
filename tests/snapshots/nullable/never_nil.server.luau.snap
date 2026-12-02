@@ -21,4 +21,5 @@ local n = 3
 local a = n
 local s = "moon"
 local l: number? = if s ~= nil then #s else nil
-print(a, l, size("ab"), size(nil))
+local t = s
+print(a, l, size("ab"), size(nil), t)

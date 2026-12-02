@@ -16,4 +16,6 @@ fn f() {
     let l = "${a b} after";
     ) ;
     let m = 1;
+    let n = m!.abs();
+    let o = m! + 1;
 }

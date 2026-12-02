@@ -6,6 +6,10 @@
 //! errors leave `Missing` expressions and `Error` types and resolutions behind; the checker treats
 //! them as `{error}` and reports nothing more about them.
 
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
+
 use mooncake_span::{FileId, Span};
 
 /// Declares an index newtype into one of the HIR's arenas.
@@ -45,21 +49,65 @@ index_type! {
 /// The resolved program: every definition and body from the declaration and source files.
 #[derive(Debug, Clone, Default)]
 pub struct Hir {
+    /// Definitions resolved ahead of time, such as the declaration files', shared by every copy
+    /// of this `Hir`; [`Hir::freeze`] moves definitions here. Their ids come first.
+    frozen: Arc<Vec<Def>>,
     defs: Vec<Def>,
     bodies: Vec<Body>,
     files: Vec<FileHir>,
+    /// Declaration-file functions with several forms, keyed by the first form: every form, in
+    /// declaration order.
+    overloads: FxHashMap<DefId, Vec<DefId>>,
     /// The built-in types the prelude declares.
     pub lang: LangItems,
 }
 
 impl Hir {
+    /// The forms of a function: itself, or every overload declared with its name (only
+    /// declaration files declare overloads).
+    pub fn overloads(&self, def: DefId) -> Vec<DefId> {
+        self.overloads
+            .get(&def)
+            .cloned()
+            .unwrap_or_else(|| vec![def])
+    }
+
+    /// Records `form` as another form of the function `first`.
+    pub(crate) fn add_overload(&mut self, first: DefId, form: DefId) {
+        self.overloads
+            .entry(first)
+            .or_insert_with(|| vec![first])
+            .push(form);
+    }
+
     /// Returns a definition.
     ///
     /// # Panics
     ///
     /// Panics if `id` belongs to another `Hir`.
     pub fn def(&self, id: DefId) -> &Def {
-        &self.defs[id.index()]
+        match id.index().checked_sub(self.frozen.len()) {
+            None => &self.frozen[id.index()],
+            Some(index) => &self.defs[index],
+        }
+    }
+
+    /// Makes the definitions so far shared and immutable, so copies of this `Hir` are cheap.
+    /// Later definitions get ids after them.
+    pub(crate) fn freeze(&mut self) {
+        let mut frozen = std::mem::take(&mut self.frozen);
+        Arc::make_mut(&mut frozen).append(&mut self.defs);
+        self.frozen = frozen;
+    }
+
+    /// The definitions added after the last [`Hir::freeze`]: a source file's own, when the
+    /// declaration files were resolved ahead of time.
+    pub fn new_defs(&self) -> impl Iterator<Item = (DefId, &Def)> {
+        let start = self.frozen.len();
+        self.defs
+            .iter()
+            .enumerate()
+            .map(move |(index, def)| (DefId::new(start + index), def))
     }
 
     /// Returns a body.
@@ -73,8 +121,9 @@ impl Hir {
 
     /// Every definition with its id, in creation order.
     pub fn defs(&self) -> impl Iterator<Item = (DefId, &Def)> {
-        self.defs
+        self.frozen
             .iter()
+            .chain(&self.defs)
             .enumerate()
             .map(|(index, def)| (DefId::new(index), def))
     }
@@ -93,6 +142,7 @@ impl Hir {
             return def.name.clone();
         };
         let prefix = match &self.def(parent).kind {
+            DefKind::Namespace(ns) if ns.global => return def.name.clone(),
             DefKind::Impl(imp) => match imp.target {
                 Some(target) => self.path(target),
                 None => return def.name.clone(),
@@ -102,13 +152,25 @@ impl Hir {
         format!("{prefix}.{}", def.name)
     }
 
+    /// Whether a definition is at the top level of its declaration file, or directly in an
+    /// `@global` namespace.
+    pub fn is_top_level(&self, id: DefId) -> bool {
+        self.def(id).parent.is_none_or(
+            |parent| matches!(&self.def(parent).kind, DefKind::Namespace(ns) if ns.global),
+        )
+    }
+
+    /// A definition to change. Changing a frozen one copies the frozen definitions first.
     pub(crate) fn def_mut(&mut self, id: DefId) -> &mut Def {
-        &mut self.defs[id.index()]
+        match id.index().checked_sub(self.frozen.len()) {
+            None => &mut Arc::make_mut(&mut self.frozen)[id.index()],
+            Some(index) => &mut self.defs[index],
+        }
     }
 
     pub(crate) fn add_def(&mut self, def: Def) -> DefId {
         self.defs.push(def);
-        DefId::new(self.defs.len() - 1)
+        DefId::new(self.frozen.len() + self.defs.len() - 1)
     }
 
     pub(crate) fn add_body(&mut self, body: Body) -> BodyId {
@@ -189,6 +251,9 @@ pub struct FileHir {
     /// The top-level statements, as one block. Modules have one too when they wrongly contain
     /// statements, so the statements are still resolved.
     pub script: Option<BodyId>,
+    /// The script's top-level `let`s that its items can read (Q63): immutable, bound once and
+    /// set to a constant. Codegen defines them above the items.
+    pub script_consts: Vec<StmtId>,
 }
 
 /// An item or member.
@@ -446,6 +511,9 @@ pub struct GlobalDef {
 pub struct NamespaceDef {
     /// The members, in source order.
     pub members: Vec<DefId>,
+    /// Whether it's `@global`: its members are also reachable without the namespace's name, and
+    /// a file's own items may shadow them. Paths leave it out.
+    pub global: bool,
     /// The attributes.
     pub attrs: Vec<Attr>,
 }
@@ -636,6 +704,7 @@ impl Body {
                 expr(*index, visit);
             }
             ExprKind::Try(inner)
+            | ExprKind::NonNull(inner)
             | ExprKind::Await(inner)
             | ExprKind::Unary { expr: inner, .. }
             | ExprKind::Is { expr: inner, .. } => expr(*inner, visit),
@@ -822,6 +891,13 @@ pub enum Res {
     Local(LocalId),
     /// An item or member: a function, class (constructor or static access), global, ….
     Def(DefId),
+    /// A constant top-level `let` of the file's script, read from one of its items (Q63).
+    ScriptConst {
+        /// The script body.
+        script: BodyId,
+        /// The `let`'s local in it.
+        local: LocalId,
+    },
     /// The name failed to resolve, which has been reported.
     Error,
 }
@@ -875,6 +951,8 @@ pub enum ExprKind {
     },
     /// `expr?`.
     Try(ExprId),
+    /// `expr!!`.
+    NonNull(ExprId),
     /// `-x` or `!x`.
     Unary {
         /// The operator.

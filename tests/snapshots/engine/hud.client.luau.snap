@@ -27,6 +27,12 @@ local function describe(inst: Instance?): string
 		else "something else"
 end
 
+local function findHat(model: Model): BasePart?
+	task.wait()
+	local tmp = model:FindFirstChild("Hat")
+	return if tmp ~= nil and tmp:IsA("BasePart") then tmp :: BasePart else nil
+end
+
 local me = Players.LocalPlayer
 print(me.Name, me.UserId)
 local character: Model? = me.Character
@@ -41,3 +47,11 @@ if hat ~= nil and hat:IsA("BasePart") then
 end
 print(describe(hat))
 task.wait()
+if character ~= nil then
+	local tmp = findHat(character)
+	if tmp == nil then
+		error("`findHat(character)` was nil")
+	end
+	local hatPart = tmp
+	hatPart.Transparency = 1
+end

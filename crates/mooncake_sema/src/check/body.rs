@@ -12,8 +12,8 @@ use crate::codes::{
     NOT_ITERABLE, NULLABLE_ELEMENT, VALUE_IN_UNIT_FN,
 };
 use crate::hir::{
-    AssignOp, BinaryOp, Body, DefKind, ExprId, ExprKind, ForPat, Literal, LocalId, LocalKind, Res,
-    StmtId, StmtKind, StrPart, UnaryOp,
+    AssignOp, BinaryOp, Body, BodyId, DefKind, ExprId, ExprKind, ForPat, Literal, LocalId,
+    LocalKind, Res, StmtId, StmtKind, StrPart, UnaryOp,
 };
 use crate::ty::{TyId, TyKind};
 
@@ -387,6 +387,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             ExprKind::Call { callee, args } => self.call(id, *callee, args, expect),
             ExprKind::Index { base, index } => self.index(*base, *index),
             ExprKind::Await(inner) => self.await_expr(id, *inner, expect),
+            ExprKind::NonNull(inner) => self.non_null(*inner),
             ExprKind::Try(inner) => {
                 self.expr(*inner, Expect::Infer);
                 self.cx.tcx.error
@@ -451,11 +452,21 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         }
     }
 
+    /// A constant `let` of the script, read from an item: its declared or inferred type. The
+    /// script is checked before the items, so the type is known.
+    fn script_const(&self, script: BodyId, local: LocalId) -> TyId {
+        self.cx
+            .bodies
+            .get(&script)
+            .map_or(self.cx.tcx.error, |types| types.local(local))
+    }
+
     /// A name used as a value.
     fn path(&mut self, id: ExprId, res: Res, span: Span) -> TyId {
         let def = match res {
             Res::Local(local) => return self.read_local(id, local),
             Res::Error => return self.cx.tcx.error,
+            Res::ScriptConst { script, local } => return self.script_const(script, local),
             Res::Def(def) => def,
         };
         let name = self.cx.hir.path(def);
@@ -1094,6 +1105,26 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                     );
                 }
                 self.types.local(*local)
+            }
+            ExprKind::Path {
+                res: Res::ScriptConst { script, local },
+                ..
+            } => {
+                let local_def = self.cx.hir.body(*script).local(*local);
+                self.error(
+                    Diagnostic::error(
+                        INVALID_ASSIGNMENT,
+                        span,
+                        format!("cannot assign to the script constant `{}`", local_def.name),
+                    )
+                    .with_label(span, "assigned here")
+                    .with_label(local_def.span, "declared here")
+                    .with_help(
+                        "functions and classes can read a script's constant `let`s but not change \
+                         them",
+                    ),
+                );
+                error
             }
             ExprKind::Path {
                 res: Res::Def(def), ..

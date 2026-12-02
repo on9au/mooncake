@@ -11,7 +11,9 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::body::{BodyChecker, Expect};
-use crate::hir::{BinaryOp, DefKind, ExprId, ExprKind, LocalId, Node, Res, StmtKind, UnaryOp};
+use crate::hir::{
+    BinaryOp, DefKind, ExprId, ExprKind, LocalId, Node, Res, StmtKind, TypeRef, UnaryOp,
+};
 use crate::ty::TyId;
 
 /// Something that can be smart-cast (§3.4): a local, `self`, or a `let` field of one of those.
@@ -476,7 +478,8 @@ impl BodyChecker<'_, '_> {
                 | ExprKind::Return(_)
                 | ExprKind::Break
                 | ExprKind::Continue
-                | ExprKind::Field { safe: true, .. } => true,
+                | ExprKind::Field { safe: true, .. }
+                | ExprKind::NonNull(_) => true,
                 ExprKind::Binary {
                     op: BinaryOp::Elvis,
                     ..
@@ -501,11 +504,14 @@ impl BodyChecker<'_, '_> {
                     ExprKind::Path {
                         res: Res::Def(def), ..
                     } => {
-                        self.cx
-                            .sigs
-                            .get(def)
-                            .is_some_and(|sig| sig.ret == self.cx.tcx.never)
-                            && Some(*def) != hir.lang.panic
+                        let returns_never = match &hir.def(*def).kind {
+                            DefKind::Fn(f) => matches!(
+                                f.ret,
+                                Some(TypeRef::Path { def: ret, .. }) if Some(ret) == hir.lang.never
+                            ),
+                            _ => false,
+                        };
+                        returns_never && Some(*def) != hir.lang.panic
                     }
                     _ => false,
                 },

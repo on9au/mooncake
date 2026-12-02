@@ -13,10 +13,12 @@ impl Counter {
     fn bump(self) { count += 1; }          // fields are reached through `self`
 }
 
-let banner = "hi";
+let mut banner = "hi";
+let size = banner.len();
 
 fn show() {
-    print(banner);                         // a script's `let`s aren't visible in items
+    print(banner);                         // a script's `let mut`s aren't visible in items
+    print(size);                           // nor its `let`s set to a computed value
     print(missing);
     let g = Greeter;
     let m = math;

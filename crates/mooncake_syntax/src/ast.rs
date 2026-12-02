@@ -196,6 +196,8 @@ nodes! {
     IndexExpr,
     /// `expr?`.
     TryExpr,
+    /// `expr!!`.
+    NonNullExpr,
     /// `::<T>` after a method name.
     TypeArgList,
     /// `-x` or `!x`.
@@ -274,6 +276,7 @@ node_enum! {
         CallExpr,
         IndexExpr,
         TryExpr,
+        NonNullExpr,
         PrefixExpr,
         AwaitExpr,
         BinExpr,
@@ -1217,6 +1220,13 @@ impl IndexExpr {
 }
 
 impl TryExpr {
+    /// The operand.
+    pub fn expr(&self) -> Option<Expr> {
+        child(&self.0)
+    }
+}
+
+impl NonNullExpr {
     /// The operand.
     pub fn expr(&self) -> Option<Expr> {
         child(&self.0)

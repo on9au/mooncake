@@ -56,7 +56,7 @@ pub fn lower(
     file: FileId,
     options: LowerOptions,
 ) -> Result<LuauFile, Unsupported> {
-    let stmts = lower::lower_file(hir, typeck, file)?;
+    let stmts = lower::lower_file(db, hir, typeck, file)?;
     let name = db.name(file);
     let comment_name = options
         .line_comments

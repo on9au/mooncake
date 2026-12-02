@@ -19,6 +19,10 @@ fn print() {}
 
 class String;
 
+class Roblox;
+
+class Workspace;
+
 fn __secret() {}
 
 fn locals() {

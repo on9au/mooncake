@@ -22,3 +22,7 @@ xs[0] += 1;
 total = 2.5;
 let mut count: Int = 0;
 count = 2.5;
+let LIMIT = 3;
+fn raise() {
+    LIMIT = 4;
+}

@@ -377,7 +377,16 @@ impl BodyChecker<'_, '_> {
         args: &[ExprId],
         subst: &[(DefId, TyId)],
     ) -> TyId {
-        let Some(sig) = self.cx.sigs.get(&function).cloned() else {
+        let span = self.span(id);
+        let forms = self.cx.hir.overloads(function);
+        let Some((function, typed)) = self.pick_overload(&forms, args, name, span) else {
+            return self.cx.tcx.error;
+        };
+        // The call resolves to the chosen form.
+        if let Some(CallRes::Engine(def) | CallRes::Fn(def)) = self.types.calls.get_mut(&id) {
+            *def = function;
+        }
+        let Some(sig) = self.cx.sig(function) else {
             self.infer_args(args);
             return self.cx.tcx.error;
         };
@@ -386,8 +395,15 @@ impl BodyChecker<'_, '_> {
             .iter()
             .map(|&ty| self.cx.tcx.subst(ty, subst))
             .collect();
-        let span = self.span(id);
-        self.check_args(name, &params, sig.required, sig.variadic, args, span);
+        self.check_args_typed(
+            name,
+            &params,
+            sig.required,
+            sig.variadic,
+            args,
+            typed.as_deref(),
+            span,
+        );
         if self.fn_yields(function) {
             self.yielding_call(id, name);
         }
@@ -457,15 +473,16 @@ impl BodyChecker<'_, '_> {
             self.types.calls.insert(id, CallRes::Create(class));
             return ty;
         }
-        let constructor = match &hir.def(class).kind {
+        let constructors: Vec<DefId> = match &hir.def(class).kind {
             DefKind::Class(c) => c
                 .members
                 .iter()
                 .copied()
-                .find(|&m| matches!(hir.def(m).kind, DefKind::Constructor(_))),
-            _ => None,
+                .filter(|&m| matches!(hir.def(m).kind, DefKind::Constructor(_)))
+                .collect(),
+            _ => Vec::new(),
         };
-        let Some(constructor) = constructor else {
+        if constructors.is_empty() {
             self.infer_args(args);
             let help = if self.is_service(class) {
                 format!("`{name}` is a service: use it by name, as in `{name}.…`")
@@ -478,21 +495,33 @@ impl BodyChecker<'_, '_> {
                     .with_help(help),
             );
             return self.cx.tcx.error;
-        };
+        }
         self.check_engine_use(class, span);
-        if let Some(sig) = self.cx.sigs.get(&constructor).cloned() {
-            self.check_args(&name, &sig.params, sig.required, sig.variadic, args, span);
-        } else {
+        self.types.calls.insert(id, CallRes::Construct(class));
+        let Some((constructor, typed)) = self.pick_overload(&constructors, args, &name, span)
+        else {
+            return ty;
+        };
+        if let Some(sig) = self.cx.sig(constructor) {
+            self.check_args_typed(
+                &name,
+                &sig.params,
+                sig.required,
+                sig.variadic,
+                args,
+                typed.as_deref(),
+                span,
+            );
+        } else if typed.is_none() {
             self.infer_args(args);
         }
-        self.types.calls.insert(id, CallRes::Construct(class));
         ty
     }
 
     // ---- operators ------------------------------------------------------------------------
 
     /// The result of `a op b` when `a` is a data type with a matching `operator`.
-    pub(super) fn engine_binary(&self, op: BinaryOp, a: TyId, b: TyId) -> Option<TyId> {
+    pub(super) fn engine_binary(&mut self, op: BinaryOp, a: TyId, b: TyId) -> Option<TyId> {
         let wanted = match op {
             BinaryOp::Add => Operator::Add,
             BinaryOp::Sub => Operator::Sub,
@@ -502,8 +531,9 @@ impl BodyChecker<'_, '_> {
             _ => return None,
         };
         let class = self.engine_class(a)?;
-        self.operators(class, wanted).find_map(|op_def| {
-            let sig = self.cx.sigs.get(&op_def)?;
+        let operators: Vec<DefId> = self.operators(class, wanted).collect();
+        operators.into_iter().find_map(|op_def| {
+            let sig = self.cx.sig(op_def)?;
             let [param] = sig.params.as_slice() else {
                 return None;
             };
@@ -515,10 +545,11 @@ impl BodyChecker<'_, '_> {
     }
 
     /// The result of `-a` when `a` is a data type with a negation `operator -()`.
-    pub(super) fn engine_negate(&self, a: TyId) -> Option<TyId> {
+    pub(super) fn engine_negate(&mut self, a: TyId) -> Option<TyId> {
         let class = self.engine_class(a)?;
-        self.operators(class, Operator::Sub).find_map(|op_def| {
-            let sig = self.cx.sigs.get(&op_def)?;
+        let operators: Vec<DefId> = self.operators(class, Operator::Sub).collect();
+        operators.into_iter().find_map(|op_def| {
+            let sig = self.cx.sig(op_def)?;
             sig.params.is_empty().then_some(sig.ret)
         })
     }
@@ -543,7 +574,7 @@ impl BodyChecker<'_, '_> {
         let parent = hir.def(class).parent?;
         (matches!(hir.def(parent).kind, DefKind::Namespace(_))
             && hir.def(parent).name == "Enum"
-            && hir.def(parent).parent.is_none())
+            && hir.is_top_level(parent))
         .then_some(class)
     }
 

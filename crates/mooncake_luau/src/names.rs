@@ -76,8 +76,13 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    /// Builds the map from every user-written name in the file.
-    pub(crate) fn new<'a>(user_names: impl IntoIterator<Item = &'a str>) -> Self {
+    /// Builds the map from every user-written name in the file. `engine` holds the engine's
+    /// global names, such as `Part` and `Vector3`: a user name that shadows one is renamed, so
+    /// generated code that refers to the engine's still reaches it.
+    pub(crate) fn new<'a>(
+        user_names: impl IntoIterator<Item = &'a str>,
+        engine: &FxHashSet<&str>,
+    ) -> Self {
         let mut names = Self::default();
         let user_names: Vec<&str> = user_names.into_iter().collect();
         names.used.extend(user_names.iter().map(|&n| n.to_owned()));
@@ -86,7 +91,7 @@ impl Names {
             if names.renamed.contains_key(name) {
                 continue;
             }
-            if KEYWORDS.contains(&name) || RESERVED.contains(&name) {
+            if KEYWORDS.contains(&name) || RESERVED.contains(&name) || engine.contains(name) {
                 let mut candidate = format!("{name}_");
                 while names.used.contains(&candidate) {
                     candidate.push('_');
@@ -154,7 +159,7 @@ mod tests {
 
     #[test]
     fn collisions_are_renamed_deterministically() {
-        let names = Names::new(["end", "end_", "table", "x", "_"]);
+        let names = Names::new(["end", "end_", "table", "x", "_"], &FxHashSet::default());
         assert_eq!(names.luau("end"), "end__");
         assert_eq!(names.luau("end_"), "end_");
         assert_eq!(names.luau("table"), "table_");
@@ -164,7 +169,7 @@ mod tests {
 
     #[test]
     fn temporaries_avoid_user_names() {
-        let names = Names::new(["tmp"]);
+        let names = Names::new(["tmp"], &FxHashSet::default());
         let mut fresh = names.fresh();
         assert_eq!(fresh.name("tmp"), "tmp2");
         assert_eq!(fresh.name("tmp"), "tmp3");
@@ -173,7 +178,7 @@ mod tests {
 
     #[test]
     fn members_are_renamed_only_for_keywords() {
-        let names = Names::new(["next"]);
+        let names = Names::new(["next"], &FxHashSet::default());
         assert_eq!(names.member("end"), "end_");
         assert_eq!(names.member("next"), "next");
         assert_eq!(names.luau("next"), "next_");

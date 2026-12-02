@@ -439,6 +439,10 @@ impl Dumper<'_> {
             } => {
                 let target = match res {
                     Res::Local(local) => format!("local {}", Self::local(body, *local)),
+                    Res::ScriptConst { script, local } => {
+                        let script = self.hir.body(*script);
+                        format!("script const {}", Self::local(script, *local))
+                    }
                     Res::Def(def) => self.def_ref(*def),
                     Res::Error => "error".to_owned(),
                 };
@@ -473,6 +477,10 @@ impl Dumper<'_> {
             }
             ExprKind::Try(expr) => {
                 self.line(depth, "try");
+                self.expr(body, *expr, depth + 1);
+            }
+            ExprKind::NonNull(expr) => {
+                self.line(depth, "non-null");
                 self.expr(body, *expr, depth + 1);
             }
             ExprKind::Unary { op, expr } => {

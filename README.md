@@ -23,8 +23,8 @@ compiles functions, locals, `Int`/`Number`, strings, control flow (`if`, `when`,
 maps, null safety (`T?`, `?.`, `?:` and smart casts), classes with impl blocks, interfaces and
 inheritance, sealed classes with exhaustive `when`, `is` and `specialize`, and Roblox engine code
 (instances, services, data types, enums, typed lookups, server/client contexts and `await`) to
-strict Luau with source maps, through `mooncake build`. The engine bindings cover a first set of
-classes, generated from the Roblox API dump.
+strict Luau with source maps, through `mooncake build`. The engine bindings cover every class and
+data type luau-lsp knows, generated from the Roblox API dump and luau-lsp's definitions.
 
 Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
 packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from

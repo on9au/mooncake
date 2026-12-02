@@ -18,6 +18,7 @@ impl BodyLowerer<'_, '_> {
         let stmt = body.stmt(id);
         let span = Some(stmt.span);
         match &stmt.kind {
+            StmtKind::Let { .. } if self.hoisted.contains(&id) => Ok(()),
             StmtKind::Let { local, ty, init } => {
                 self.let_stmt(*local, ty.is_some(), *init, stmt.span, out)
             }

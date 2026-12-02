@@ -7,7 +7,7 @@ use super::{delimited, stmts, types};
 use crate::SyntaxKind::{self, *};
 use crate::parser::{
     ASSIGNMENT_IN_ARM, CHAINED_COMPARISON, EXPECTED_EXPRESSION, KEYWORD_INTERPOLATION, Parser,
-    RANGE_OUTSIDE_FOR, REDUNDANT_PARENS, SPECIALIZE_ELSE,
+    RANGE_OUTSIDE_FOR, REDUNDANT_PARENS, SINGLE_POSTFIX_BANG, SPECIALIZE_ELSE,
 };
 
 /// Whether `..`/`..=` may appear: only directly in a `for … in`.
@@ -45,30 +45,33 @@ fn infix_op(p: &mut Parser<'_>) -> Option<(u8, Assoc, SyntaxKind)> {
 }
 
 /// Kinds that can start an expression.
+const EXPR_START: &[SyntaxKind] = &[
+    Int,
+    Number,
+    TrueKw,
+    FalseKw,
+    NilKw,
+    StrStart,
+    Ident,
+    SelfKw,
+    SuperKw,
+    LParen,
+    LBracket,
+    LBrace,
+    IfKw,
+    WhenKw,
+    SpecializeKw,
+    ReturnKw,
+    BreakKw,
+    ContinueKw,
+    Minus,
+    Bang,
+    AwaitKw,
+];
+
+/// Whether an expression can start at the current token.
 pub(super) fn at_expr_start(p: &mut Parser<'_>) -> bool {
-    p.at_any(&[
-        Int,
-        Number,
-        TrueKw,
-        FalseKw,
-        NilKw,
-        StrStart,
-        Ident,
-        SelfKw,
-        SuperKw,
-        LParen,
-        LBracket,
-        LBrace,
-        IfKw,
-        WhenKw,
-        SpecializeKw,
-        ReturnKw,
-        BreakKw,
-        ContinueKw,
-        Minus,
-        Bang,
-        AwaitKw,
-    ])
+    p.at_any(EXPR_START)
 }
 
 /// Parses an expression, returning the kind of its root node, or `None` without consuming anything
@@ -239,6 +242,28 @@ fn postfix(p: &mut Parser<'_>) -> Option<SyntaxKind> {
                 p.start_at(checkpoint, TryExpr);
                 p.bump();
                 TryExpr
+            }
+            // `x!!`. A single `!` before `is` is the `!is` operator.
+            Bang if p.nth_at(1, Bang) => {
+                p.start_at(checkpoint, NonNullExpr);
+                p.bump();
+                p.bump();
+                NonNullExpr
+            }
+            Bang if !p.nth_at(1, IsKw) && !EXPR_START.contains(&p.nth(1)) => {
+                let span = p.current_span();
+                p.push_diagnostic(
+                    Diagnostic::error(
+                        SINGLE_POSTFIX_BANG,
+                        span,
+                        "a single `!` can't follow a value",
+                    )
+                    .with_label(span, "expected `!!`")
+                    .with_help("to panic when the value is nil, write `!!`"),
+                );
+                p.start_at(checkpoint, NonNullExpr);
+                p.bump();
+                NonNullExpr
             }
             _ => break,
         };

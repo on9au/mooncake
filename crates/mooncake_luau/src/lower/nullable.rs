@@ -125,6 +125,57 @@ impl BodyLowerer<'_, '_> {
         Ok(Expr::name(temp))
     }
 
+    /// `a!!`: `if a == nil then error("`a` was nil") end`, then `a`. A local is tested by name,
+    /// so Luau refines it afterwards as the checker does; anything else is saved first.
+    pub(super) fn non_null(
+        &mut self,
+        expr: ExprId,
+        inner: ExprId,
+        out: &mut Block,
+    ) -> Result<Expr> {
+        let value = self.lower_expr(inner, out)?;
+        if !self.tcx().is_nullable(self.types.expr(inner)) {
+            return Ok(value);
+        }
+        let value = match self.body.expr(inner).kind {
+            ExprKind::Path {
+                res: Res::Local(local),
+                ..
+            } => Expr::name(self.local_name(local)),
+            _ => self.stabilize(value, out),
+        };
+        let span = self.body.expr(expr).span;
+        let message = Expr::string(format!("`{}` was nil", self.source_snippet(inner)));
+        out.push(Stmt::new(
+            StmtKind::If {
+                branches: vec![(
+                    Expr::binary(BinOp::Eq, value.clone(), Expr::nil()),
+                    vec![Stmt::new(
+                        StmtKind::Call(Expr::call(Expr::name("error"), vec![message])),
+                        None,
+                    )],
+                )],
+                else_body: None,
+            },
+            Some(span),
+        ));
+        Ok(value)
+    }
+
+    /// The source of an expression on one line, shortened, for a runtime message.
+    fn source_snippet(&self, expr: ExprId) -> String {
+        const MAX: usize = 40;
+        let span = self.body.expr(expr).span;
+        let text = &self.file.db.text(span.file())[span.range()];
+        let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if flat.chars().count() <= MAX {
+            flat
+        } else {
+            let short: String = flat.chars().take(MAX - 1).collect();
+            format!("{short}…")
+        }
+    }
+
     /// `a?.m(args)`: the call, with its arguments, only runs when `a` isn't nil.
     pub(super) fn safe_call(
         &mut self,

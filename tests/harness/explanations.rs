@@ -109,16 +109,19 @@ fn tags(info: &str) -> Result<Option<Tags>, String> {
 }
 
 /// Compiles one example and returns the codes it produced.
-fn produced_codes(code: &str, kind: FileKind) -> BTreeSet<String> {
+fn produced_codes(
+    code: &str,
+    kind: FileKind,
+    db: &mut SourceDb,
+    decls: &mooncake_driver::Declarations,
+) -> BTreeSet<String> {
     let name = match kind {
         FileKind::Script => "example.server.mc",
         FileKind::Module => "example.mc",
         FileKind::Declaration => "example.d.mc",
     };
-    let mut db = SourceDb::new();
-    let decls = mooncake_driver::add_declarations(&mut db);
     let file = db.add(name, code).unwrap_or_else(|err| panic!("{err}"));
-    mooncake_driver::analyze(&db, &decls, file)
+    mooncake_driver::analyze(db, decls, file)
         .diagnostics
         .iter()
         .map(|d| d.code().as_str().to_owned())
@@ -128,6 +131,9 @@ fn produced_codes(code: &str, kind: FileKind) -> BTreeSet<String> {
 #[test]
 fn explanation_examples_produce_their_codes() {
     let mut failures = Vec::new();
+    // One database for every example, so the declaration files are parsed and resolved once.
+    let mut db = SourceDb::new();
+    let decls = mooncake_driver::add_declarations(&mut db);
     for doc in mooncake_driver::codes() {
         let code = doc.code().as_str();
         let examples = match examples(doc.explanation()) {
@@ -148,7 +154,7 @@ fn explanation_examples_produce_their_codes() {
                 }
             };
             demonstrated |= tags.codes.contains(code);
-            let produced = produced_codes(&example.code, tags.kind);
+            let produced = produced_codes(&example.code, tags.kind, &mut db, &decls);
             if produced != tags.codes {
                 failures.push(format!(
                     "{code}.md line {}: expected {:?}, produced {:?}\n{}",

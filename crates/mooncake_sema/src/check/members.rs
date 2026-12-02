@@ -187,7 +187,7 @@ impl BodyChecker<'_, '_> {
         let name = access.name;
         match self.member(class, name) {
             Some(Member::Assoc(def)) => {
-                let Some(sig) = self.cx.sigs.get(&def).cloned() else {
+                let Some(sig) = self.cx.sig(def) else {
                     self.infer_args(args);
                     return error;
                 };
@@ -288,7 +288,7 @@ impl BodyChecker<'_, '_> {
         args: &[ExprId],
     ) -> Option<TyId> {
         let span = self.span(access.id);
-        let Some(sig) = self.cx.sigs.get(&method.intro).cloned() else {
+        let Some(sig) = self.cx.sig(method.intro) else {
             self.infer_args(args);
             return None;
         };

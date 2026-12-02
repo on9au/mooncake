@@ -1,15 +1,16 @@
 //! Calls, member accesses and indexing.
 
 use mooncake_span::{Diagnostic, Span};
+use rustc_hash::FxHashMap;
 
 use super::body::{BodyChecker, Expect};
 use super::flow::Place;
 use super::members::Access;
-use super::{A, CallRes};
+use super::{A, CallRes, FnSig};
 use crate::builtin::Builtin;
 use crate::codes::{
-    CANNOT_INFER, ENUMERATE_OUTSIDE_FOR, NO_SUCH_MEMBER, NO_VALUE, NOT_A_VALUE, NOT_CALLABLE,
-    NOT_INDEXABLE, WRONG_ARG_COUNT,
+    CANNOT_INFER, ENUMERATE_OUTSIDE_FOR, NO_MATCHING_OVERLOAD, NO_SUCH_MEMBER, NO_VALUE,
+    NOT_A_VALUE, NOT_CALLABLE, NOT_INDEXABLE, WRONG_ARG_COUNT,
 };
 use crate::hir::{DefId, DefKind, ExprId, ExprKind, Origin, Res};
 use crate::ty::{TyId, TyKind};
@@ -40,12 +41,25 @@ impl BodyChecker<'_, '_> {
                 let def = *def;
                 match &self.cx.hir.def(def).kind {
                     DefKind::Fn(_) => {
-                        let Some(sig) = self.cx.sigs.get(&def).cloned() else {
+                        let name = self.cx.hir.path(def);
+                        let forms = self.cx.hir.overloads(def);
+                        let Some((def, typed)) = self.pick_overload(&forms, args, &name, span)
+                        else {
+                            return error;
+                        };
+                        let Some(sig) = self.cx.sig(def) else {
                             self.infer_args(args);
                             return error;
                         };
-                        let name = self.cx.hir.path(def);
-                        self.check_args(&name, &sig.params, sig.required, sig.variadic, args, span);
+                        self.check_args_typed(
+                            &name,
+                            &sig.params,
+                            sig.required,
+                            sig.variadic,
+                            args,
+                            typed.as_deref(),
+                            span,
+                        );
                         self.types.calls.insert(id, CallRes::Fn(def));
                         if self.fn_yields(def) {
                             self.yielding_call(id, &name);
@@ -128,6 +142,25 @@ impl BodyChecker<'_, '_> {
         args: &[ExprId],
         span: Span,
     ) {
+        self.check_args_typed(name, params, required, variadic, args, None, span);
+    }
+
+    /// Like [`Self::check_args`]. With `typed`, the arguments were already checked, with these
+    /// types, while choosing an overload, so they're only compared with the parameters.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the signature's parts, the arguments and their optional types"
+    )]
+    pub(super) fn check_args_typed(
+        &mut self,
+        name: &str,
+        params: &[TyId],
+        required: usize,
+        variadic: bool,
+        args: &[ExprId],
+        typed: Option<&[TyId]>,
+        span: Span,
+    ) {
         let fixed = if variadic {
             params.len().saturating_sub(1)
         } else {
@@ -178,11 +211,93 @@ impl BodyChecker<'_, '_> {
             } else {
                 None
             };
-            match expected {
-                Some(ty) => self.expr(arg, Expect::Has(ty)),
-                None => self.expr(arg, Expect::Infer),
-            };
+            match (expected, typed.and_then(|tys| tys.get(index))) {
+                (Some(ty), Some(&found)) => {
+                    let arg_span = self.span(arg);
+                    self.coerce(found, ty, arg_span);
+                }
+                (None, Some(_)) => {}
+                (Some(ty), None) => {
+                    self.expr(arg, Expect::Has(ty));
+                }
+                (None, None) => {
+                    self.expr(arg, Expect::Infer);
+                }
+            }
         }
+    }
+
+    /// Chooses the form of a declaration-file function or constructor that a call's arguments
+    /// fit (Q65): the first whose arity and parameter types accept them. A function with one form
+    /// is returned as is; otherwise the arguments are checked first, and their types returned too.
+    /// Reports the call and returns `None` when no form fits.
+    pub(super) fn pick_overload(
+        &mut self,
+        forms: &[DefId],
+        args: &[ExprId],
+        name: &str,
+        span: Span,
+    ) -> Option<(DefId, Option<Vec<TyId>>)> {
+        if let [only] = forms {
+            return Some((*only, None));
+        }
+        let sigs: FxHashMap<DefId, FnSig> = forms
+            .iter()
+            .filter_map(|&form| Some((form, self.cx.sig(form)?)))
+            .collect();
+        let sig = |_: &Self, form: DefId| sigs.get(&form).cloned();
+        let arity: Vec<DefId> = forms
+            .iter()
+            .copied()
+            .filter(|&form| sig(self, form).is_some_and(|sig| arity_fits(&sig, args.len())))
+            .collect();
+        let tys: Vec<TyId> = args
+            .iter()
+            .map(|&arg| self.expr(arg, Expect::Infer))
+            .collect();
+        if tys.iter().any(|&ty| self.is_error(ty)) {
+            return arity
+                .first()
+                .or(forms.first())
+                .map(|&form| (form, Some(tys)));
+        }
+        let fits = |cx: &Self, form: DefId| {
+            sig(cx, form).is_some_and(|sig| {
+                tys.iter().enumerate().all(|(index, &ty)| {
+                    let param = if sig.variadic && index + 1 >= sig.params.len() {
+                        sig.params.last()
+                    } else {
+                        sig.params.get(index)
+                    };
+                    param.is_some_and(|&param| cx.cx.tcx.is_subtype(cx.cx.hir, ty, param))
+                })
+            })
+        };
+        if let Some(&form) = arity.iter().find(|&&form| fits(self, form)) {
+            return Some((form, Some(tys)));
+        }
+        let shown: Vec<String> = tys.iter().map(|&ty| self.show(ty)).collect();
+        let mut diagnostic = Diagnostic::error(
+            NO_MATCHING_OVERLOAD,
+            span,
+            format!("no form of `{name}` takes ({})", shown.join(", ")),
+        )
+        .with_label(span, "no form fits these arguments");
+        for &form in forms {
+            if let Some(sig) = sig(self, form) {
+                let params: Vec<String> = sig.params.iter().map(|&ty| self.show(ty)).collect();
+                let rest = if sig.variadic { ".." } else { "" };
+                let last = params.len().saturating_sub(1);
+                let params: Vec<String> = params
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, p)| if i == last { format!("{rest}{p}") } else { p })
+                    .collect();
+                diagnostic = diagnostic.with_note(format!("`{name}({})`", params.join(", ")));
+            }
+        }
+        self.error(diagnostic);
+        None
     }
 
     /// `MutMap()`, whose type arguments come from the expected type.
@@ -311,7 +426,7 @@ impl BodyChecker<'_, '_> {
             );
             return error;
         }
-        let Some(sig) = self.cx.sigs.get(&method.def).cloned() else {
+        let Some(sig) = self.cx.sig(method.def) else {
             self.infer_args(args);
             return error;
         };
@@ -586,5 +701,20 @@ impl BodyChecker<'_, '_> {
             lang.mut_map,
         ]
         .contains(&Some(class))
+    }
+}
+
+/// Whether a call with `given` arguments can call a function with this signature.
+fn arity_fits(sig: &FnSig, given: usize) -> bool {
+    let fixed = if sig.variadic {
+        sig.params.len().saturating_sub(1)
+    } else {
+        sig.params.len()
+    };
+    let required = sig.required.min(fixed);
+    if sig.variadic {
+        given >= required
+    } else {
+        (required..=fixed).contains(&given)
     }
 }

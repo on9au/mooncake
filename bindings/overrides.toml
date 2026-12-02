@@ -1,21 +1,6 @@
 # What `cargo xtask gen-bindings` needs to know beyond the Roblox API dump (DESIGN.md §5).
 # Members are named `Class.Member`.
 
-# The classes bound in v1; their ancestors are added.
-classes = [
-    "Instance",
-    "PVInstance",
-    "BasePart",
-    "FormFactorPart",
-    "Part",
-    "Model",
-    "Workspace",
-    "Players",
-    "Player",
-    "DataModel",
-    "LuaSourceContainer",
-]
-
 # Classes the dump lists as creatable that scripts can't create with `Instance.new`.
 not_creatable = ["Player"]
 

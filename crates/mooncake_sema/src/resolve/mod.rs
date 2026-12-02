@@ -16,10 +16,12 @@ mod signatures;
 use mooncake_span::{Diagnostic, FileId, SourceDb, Span};
 use mooncake_syntax::ast::{self, AstNode};
 use mooncake_syntax::{Parse, SyntaxNode, SyntaxToken};
+use std::sync::Arc;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::codes::{DECL_ONLY_TYPE, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE};
-use crate::hir::{DefId, DefKind, FileRole, Hir, LangItems, TypeRef};
+use crate::hir::{BodyId, DefId, DefKind, FileRole, Hir, LangItems, LocalId, TypeRef};
 
 /// The resolved program and every problem found while resolving it.
 #[derive(Debug)]
@@ -37,7 +39,8 @@ pub struct Resolved {
 pub struct ResolvedDeclarations {
     hir: Hir,
     globals: Scope,
-    namespaces: FxHashMap<DefId, Scope>,
+    namespaces: Arc<FxHashMap<DefId, Scope>>,
+    global_namespaces: Vec<DefId>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -49,10 +52,12 @@ pub struct ResolvedDeclarations {
 pub fn resolve_declarations(db: &SourceDb, parses: &[Parse]) -> ResolvedDeclarations {
     let mut resolver = Resolver::new(db, ResolvedDeclarations::default());
     resolver.run(parses);
+    resolver.hir.freeze();
     ResolvedDeclarations {
         hir: resolver.hir,
         globals: resolver.globals,
         namespaces: resolver.namespaces,
+        global_namespaces: resolver.global_namespaces,
         diagnostics: resolver.diagnostics,
     }
 }
@@ -148,11 +153,15 @@ struct Resolver<'db> {
     /// The names declaration files declare at their top level.
     globals: Scope,
     /// The members of each namespace.
-    namespaces: FxHashMap<DefId, Scope>,
+    namespaces: Arc<FxHashMap<DefId, Scope>>,
+    /// The `@global` namespaces, whose members are reachable without their name.
+    global_namespaces: Vec<DefId>,
     /// The items of each `.mc` file (one namespace, Q43).
     file_items: FxHashMap<FileId, FxHashMap<String, DefId>>,
     /// The names of each `.mc` file's top-level `let`s, for the hint when an item uses one (Q41).
     script_lets: FxHashMap<FileId, FxHashSet<String>>,
+    /// The constant top-level `let`s of each script that its items can read (Q63).
+    script_consts: FxHashMap<FileId, FxHashMap<String, (BodyId, LocalId)>>,
     pending: Vec<Pending>,
 }
 
@@ -165,8 +174,10 @@ impl<'db> Resolver<'db> {
             diagnostics: declarations.diagnostics,
             globals: declarations.globals,
             namespaces: declarations.namespaces,
+            global_namespaces: declarations.global_namespaces,
             file_items: FxHashMap::default(),
             script_lets: FxHashMap::default(),
+            script_consts: FxHashMap::default(),
             pending: Vec::new(),
         }
     }
@@ -402,11 +413,31 @@ impl Resolver<'_> {
             // A value such as `print`: the kind check in `resolve_type_path` reports it.
             return Some(def);
         }
+        if let Some(def) = self.global_member(name, false) {
+            return Some(def);
+        }
         self.error(
             Diagnostic::error(UNKNOWN_TYPE, span, format!("cannot find type `{name}`"))
                 .with_label(span, "not found in this scope"),
         );
         None
+    }
+
+    /// A member of an `@global` namespace, such as `Part` in `Roblox`, reachable without the
+    /// namespace's name: a type first, then a value, or the other way round for `values_first`.
+    pub(super) fn global_member(&self, name: &str, values_first: bool) -> Option<DefId> {
+        let scopes = || {
+            self.global_namespaces
+                .iter()
+                .filter_map(|ns| self.namespaces.get(ns))
+        };
+        let types = || scopes().find_map(|scope| scope.types.get(name));
+        let values = || scopes().find_map(|scope| scope.values.get(name));
+        if values_first {
+            values().or_else(types).copied()
+        } else {
+            types().or_else(values).copied()
+        }
     }
 
     /// The class targeted by the impl block that declares `method`.

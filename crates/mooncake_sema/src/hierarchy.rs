@@ -33,7 +33,7 @@ impl Hierarchy {
     pub fn new(hir: &Hir) -> Self {
         let mut hierarchy = Self::default();
         let classes: Vec<DefId> = hir
-            .defs()
+            .new_defs()
             .filter(|(_, def)| matches!(&def.kind, DefKind::Class(c) if c.origin == Origin::User))
             .map(|(id, _)| id)
             .collect();

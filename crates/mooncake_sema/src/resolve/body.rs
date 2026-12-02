@@ -18,6 +18,12 @@ use crate::hir::{
 impl Resolver<'_> {
     pub(super) fn lower_bodies(&mut self) {
         let pending = std::mem::take(&mut self.pending);
+        // Scripts first, so items can refer to their constant `let`s (Q63).
+        for work in &pending {
+            if let Pending::Script { file, stmts } = work {
+                self.lower_script(*file, stmts);
+            }
+        }
         for work in &pending {
             match work {
                 Pending::Fn {
@@ -31,8 +37,10 @@ impl Resolver<'_> {
                     }
                 }
                 Pending::Class { def, node, file } => self.lower_ctor(*def, node, *file),
-                Pending::Script { file, stmts } => self.lower_script(*file, stmts),
-                Pending::Interface { .. } | Pending::Impl { .. } | Pending::Extern { .. } => {}
+                Pending::Script { .. }
+                | Pending::Interface { .. }
+                | Pending::Impl { .. }
+                | Pending::Extern { .. } => {}
             }
         }
         self.pending = pending;
@@ -177,9 +185,76 @@ impl Resolver<'_> {
         let root = lowerer.add_expr(ExprKind::Block { stmts, tail: None }, span);
         lowerer.body.root = BodyRoot::Block(root);
         let body = lowerer.finish();
+        let consts = self.script_consts(file, body);
+        let names = consts
+            .iter()
+            .map(|&(ref name, local, _)| (name.clone(), (body, local)))
+            .collect();
+        self.script_consts.insert(file, names);
         if let Some(entry) = self.hir.files_mut().iter_mut().find(|f| f.file == file) {
             entry.script = Some(body);
+            entry.script_consts = consts.into_iter().map(|(_, _, stmt)| stmt).collect();
         }
+    }
+
+    /// The top-level `let`s of a script that its items can read (Q63): in a script file,
+    /// immutable, the only top-level `let` of their name, not named like an item, and set to a
+    /// constant.
+    fn script_consts(&self, file: FileId, script: BodyId) -> Vec<(String, LocalId, StmtId)> {
+        let is_script = self
+            .hir
+            .files()
+            .iter()
+            .any(|f| f.file == file && f.role.is_script());
+        let body = self.hir.body(script);
+        let BodyRoot::Block(root) = body.root else {
+            return Vec::new();
+        };
+        let ExprKind::Block { stmts, .. } = &body.expr(root).kind else {
+            return Vec::new();
+        };
+        if !is_script {
+            return Vec::new();
+        }
+        let lets: Vec<(StmtId, LocalId, ExprId)> = stmts
+            .iter()
+            .filter_map(|&stmt| match body.stmt(stmt).kind {
+                StmtKind::Let { local, init, .. } => Some((stmt, local, init)),
+                _ => None,
+            })
+            .collect();
+        let items = self.file_items.get(&file);
+        lets.iter()
+            .filter(|&&(_, local, init)| {
+                let def = body.local(local);
+                let once = lets
+                    .iter()
+                    .filter(|&&(_, other, _)| body.local(other).name == def.name)
+                    .count()
+                    == 1;
+                let item = items.is_some_and(|items| items.contains_key(&def.name));
+                !def.mutable && once && !item && is_constant(body, init)
+            })
+            .map(|&(stmt, local, _)| (body.local(local).name.clone(), local, stmt))
+            .collect()
+    }
+}
+
+/// Whether an expression is a constant: a literal, a string without interpolation, a negated
+/// number, or an array of constants. Hoisting one above the items doesn't change what it means.
+fn is_constant(body: &Body, expr: ExprId) -> bool {
+    match &body.expr(expr).kind {
+        ExprKind::Literal(_) => true,
+        ExprKind::String(parts) => parts.iter().all(|part| matches!(part, StrPart::Text(_))),
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => matches!(
+            body.expr(*expr).kind,
+            ExprKind::Literal(Literal::Int(_) | Literal::Number(_))
+        ),
+        ExprKind::Array(items) => items.iter().all(|&item| is_constant(body, item)),
+        _ => false,
     }
 }
 
@@ -527,6 +602,7 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 ExprKind::Index { base, index }
             }
             ast::Expr::TryExpr(t) => ExprKind::Try(self.expr_or_missing(t.expr(), span)),
+            ast::Expr::NonNullExpr(n) => ExprKind::NonNull(self.expr_or_missing(n.expr(), span)),
             ast::Expr::PrefixExpr(prefix) => {
                 let op = match prefix.op().map(|t| t.kind()) {
                     Some(SyntaxKind::Bang) => UnaryOp::Not,
@@ -797,14 +873,27 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 return Res::Local(local);
             }
         }
-        let def = self
+        let item = self
             .r
             .file_items
             .get(&self.file)
             .and_then(|items| items.get(&name))
-            .or_else(|| self.r.globals.values.get(&name))
-            .or_else(|| self.r.globals.types.get(&name))
             .copied();
+        // An item reads a constant `let` of its file's script (Q63).
+        if item.is_none()
+            && self.in_item
+            && let Some(&(script, local)) = self
+                .r
+                .script_consts
+                .get(&self.file)
+                .and_then(|consts| consts.get(&name))
+        {
+            return Res::ScriptConst { script, local };
+        }
+        let def = item
+            .or_else(|| self.r.globals.values.get(&name).copied())
+            .or_else(|| self.r.globals.types.get(&name).copied())
+            .or_else(|| self.r.global_member(&name, true));
         match def {
             Some(def) => self.check_value(def, span, pos),
             None => {
@@ -869,8 +958,9 @@ impl<'r, 'db> Lowerer<'r, 'db> {
             });
         } else if is_script_let {
             diagnostic = diagnostic.with_help(
-                "a script's top-level `let`s aren't visible inside functions and classes; pass \
-                 the value as a parameter",
+                "functions and classes only see a script's top-level `let`s that are immutable \
+                 and set to a constant, such as a literal or an array of literals; pass this \
+                 value as a parameter",
             );
         }
         self.r.error(diagnostic);

@@ -9,7 +9,7 @@ mod parser;
 mod tree;
 
 pub use codes::CODES;
-pub use kind::SyntaxKind;
+pub use kind::{SyntaxKind, is_reserved};
 pub use lexer::{Lexed, Token, dump_tokens, lex};
 pub use parser::parse;
 pub use tree::{FileKind, Mooncake, Parse, SyntaxElement, SyntaxNode, SyntaxToken, dump_tree};

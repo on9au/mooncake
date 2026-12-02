@@ -32,3 +32,12 @@ warning[W0301]: `?.` is unnecessary: this value is never nil
     │ 
     │ Help: use `.` instead
 ────╯
+warning[W0301]: `!!` is unnecessary: this value is never nil
+    ╭─[ nullable/never_nil.server.mc:16:9 ]
+    │
+ 16 │ let t = s!!;
+    │         ┬  
+    │         ╰── this is a `String`, which can't be nil
+    │ 
+    │ Help: remove `!!`
+────╯

@@ -5,8 +5,9 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided. One post-v1
-  question is open (O1, `?.` versus Result `?`), to settle before M11.
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided, and later
+  decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads). One
+  post-v1 question is open (O1, `?.` versus Result `?`), to settle before M11.
 - M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
   line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
   and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution
@@ -65,24 +66,31 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   and their methods (DESIGN.md §4.4, Q45), `print`, `warn`, `panic` and part of `math`. The
   compiler knows the types by name (`hir.lang`) and each method by class and name
   (`mooncake_sema::Builtin`); a driver test fails if a prelude method has no lowering.
-  `bindings/datatypes.d.mc` and the generated `bindings/engine.d.mc` are built in too
-  (`DECLARATIONS`); `add_declarations` adds, parses and resolves all three once, as a
-  `Declarations`, and each file is resolved against a copy of that state
-  (`mooncake_sema::ResolvedDeclarations`).
+  The generated `bindings/engine.d.mc` and the hand-written `bindings/libraries.d.mc` are built in
+  too (`DECLARATIONS`). `add_declarations` adds, parses and resolves all three once, as a
+  `Declarations` (`mooncake_sema::ResolvedDeclarations`). Their definitions are then frozen
+  (`Hir::freeze`) and shared by every file's `Hir`, so per-file passes iterate `Hir::new_defs()`
+  and the checker computes a declaration's signature only when a call needs it (`Checker::sig`).
+  Because of that, a driver test checks the declaration files as an ordinary program.
 - **The driver** has `resolve` (up to name resolution), `analyze` (up to type checking),
   `compile` (Luau for one file, when it has no errors) and `build` (every `.mc` file under the
   manifest's source directory). `Project::discover` finds `mooncake.toml` by walking up.
 - **The CLI** has `build` (`--line-comments`), `check` and `explain`.
 - **Engine bindings (M8).** `cargo xtask gen-bindings` (`xtask/src/bindings.rs`) writes
-  `bindings/engine.d.mc` from `$MOONCAKE_API_DUMP`, `bindings/overrides.toml` and the data types
-  in `bindings/datatypes.d.mc`; regenerate it after changing either, and commit it.
+  `bindings/engine.d.mc` from `$MOONCAKE_API_DUMP`, luau-lsp's definitions
+  (`$MOONCAKE_ROBLOX_DEFS`, read by `xtask/src/luau_defs.rs`) and `bindings/overrides.toml`:
+  every class both know, every data type from the definitions, and the enums they use, all in
+  the `@global` namespace `Roblox` (Q64). Regenerate it after changing an input, and commit it.
+  Declaration files may overload functions and constructors (Q65, `Hir::overloads`,
+  `pick_overload` in `check/call.rs`).
   `check/engine.rs` types engine members, services (a class tagged `@service` used as a value),
   constructors (`CallRes::Create` for `@creatable` classes, `Construct` for data types),
   operators, enums (classes in `namespace Enum`), the typed lookups (`@intrinsic`,
   `CallRes::Intrinsic`) and the `@hidden`, `@deprecated` and `@context` rules; `check/effects.rs`
   handles `await` and `yields`. A file's `Context` comes from its name, or for modules from
   `[contexts]` through `compile_in`. Lowering is in `lower/engine.rs`: services become file-top
-  `local X = game:GetService("X")`, and `for` over `childrenOf` is fused into the loop.
+  `local X = game:GetService("X")`, and `for` over `childrenOf` is fused into the loop. User names
+  that shadow an engine name are renamed in the output (`Names`).
 - Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
   others aren't scheduled, so ask before starting one.
 - Cases under `tests/cases/lexer/` snapshot `tokens`, cases under `tests/cases/parser/` snapshot
@@ -146,6 +154,7 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
 - **Harness.** `tests/harness` (the test-only root package `mooncake_tests`) runs every
   `tests/cases/**/*.mc` and stores snapshots in `tests/snapshots`. New phases plug in through its
   `compile` function. It sits in the root package so `cargo insta review` finds those snapshots.
+  Every case shares one `SourceDb` and `Declarations`, so the bindings are resolved once a run.
 - **Snapshots.** insta snapshots of tokens, tree, HIR, diagnostics and Luau output. Review snapshot
   diffs before accepting them.
 - **Engine cases** live under `tests/cases/engine/`; every other case is pure-language.

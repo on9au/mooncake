@@ -32,6 +32,10 @@ fn show()
       call
         function print (prelude.d.mc)
         error
+    expr
+      call
+        function print (prelude.d.mc)
+        error
     let g#0 =
       error
     let m#1 =
@@ -52,6 +56,10 @@ fn show()
       int 5
 script
   block
-    let banner#0 =
+    let mut banner#0 =
       string
         text "hi"
+    let size#1 =
+      call
+        field .len
+          local banner#0

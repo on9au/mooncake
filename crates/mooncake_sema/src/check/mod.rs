@@ -370,7 +370,13 @@ pub fn check(hir: &Hir, module_contexts: &[(FileId, Context)]) -> Checked {
     checker.collect_sigs();
     checker.collect_members();
     checker.collect_yields();
-    for (_, entry) in hir.defs() {
+    // Scripts first: their constant `let`s are read by the items (Q63).
+    for file in hir.files() {
+        if let Some(script) = file.script {
+            checker.check_body(script);
+        }
+    }
+    for (_, entry) in hir.new_defs() {
         match &entry.kind {
             DefKind::Fn(f) => {
                 if let Some(body) = f.body {
@@ -383,11 +389,6 @@ pub fn check(hir: &Hir, module_contexts: &[(FileId, Context)]) -> Checked {
                 }
             }
             _ => {}
-        }
-    }
-    for file in hir.files() {
-        if let Some(script) = file.script {
-            checker.check_body(script);
         }
     }
     Checked {
@@ -596,7 +597,7 @@ impl Checker<'_> {
 
     /// Validates every annotation in a signature or declaration.
     fn validate_annotations(&mut self) {
-        for (_, def) in self.hir.defs() {
+        for (_, def) in self.hir.new_defs() {
             match &def.kind {
                 DefKind::Fn(f) => {
                     for param in &f.params {
@@ -634,34 +635,45 @@ impl Checker<'_> {
         }
     }
 
+    /// The signatures of the program's own functions. The declaration files' are computed when a
+    /// call first needs them, by [`Checker::sig`].
     fn collect_sigs(&mut self) {
-        for (id, def) in self.hir.defs() {
-            let (params, ret) = match &def.kind {
-                DefKind::Fn(f) => (&f.params, f.ret.as_ref()),
-                DefKind::Constructor(ctor) => (&ctor.params, None),
-                DefKind::Operator(op) => (&op.params, op.ret.as_ref()),
-                _ => continue,
-            };
-            let variadic = params.last().is_some_and(|p| p.variadic);
-            let required = params
-                .iter()
-                .filter(|p| !p.variadic && p.default.is_none())
-                .count();
-            let params = params.iter().map(|p| self.lower_ty(&p.ty)).collect();
-            let ret = match ret {
-                Some(ret) => self.lower_ty(ret),
-                None => self.tcx.unit,
-            };
-            self.sigs.insert(
-                id,
-                FnSig {
-                    params,
-                    required,
-                    variadic,
-                    ret,
-                },
-            );
+        let hir = self.hir;
+        for (id, _) in hir.new_defs() {
+            self.sig(id);
         }
+    }
+
+    /// The signature of a function, constructor or operator, computed once.
+    pub(super) fn sig(&mut self, def: DefId) -> Option<FnSig> {
+        if let Some(sig) = self.sigs.get(&def) {
+            return Some(sig.clone());
+        }
+        let hir = self.hir;
+        let (params, ret) = match &hir.def(def).kind {
+            DefKind::Fn(f) => (&f.params, f.ret.as_ref()),
+            DefKind::Constructor(ctor) => (&ctor.params, None),
+            DefKind::Operator(op) => (&op.params, op.ret.as_ref()),
+            _ => return None,
+        };
+        let variadic = params.last().is_some_and(|p| p.variadic);
+        let required = params
+            .iter()
+            .filter(|p| !p.variadic && p.default.is_none())
+            .count();
+        let params = params.iter().map(|p| self.lower_ty(&p.ty)).collect();
+        let ret = match ret {
+            Some(ret) => self.lower_ty(ret),
+            None => self.tcx.unit,
+        };
+        let sig = FnSig {
+            params,
+            required,
+            variadic,
+            ret,
+        };
+        self.sigs.insert(def, sig.clone());
+        Some(sig)
     }
 
     // ---- bodies ---------------------------------------------------------------------------
@@ -670,7 +682,7 @@ impl Checker<'_> {
         let hir = self.hir;
         let body = hir.body(id);
         let sig = match body.owner {
-            BodyOwner::Fn(def) => self.sigs.get(&def).cloned(),
+            BodyOwner::Fn(def) => self.sig(def),
             _ => None,
         };
         // `self` is the class of the method's impl block, or the constructed class.
@@ -787,7 +799,7 @@ impl Checker<'_> {
     fn field_types(&mut self) -> FxHashMap<DefId, TyId> {
         let fields: Vec<(DefId, TypeRef)> = self
             .hir
-            .defs()
+            .new_defs()
             .filter_map(|(id, def)| match &def.kind {
                 DefKind::Field(f) => Some((id, f.ty.clone())),
                 _ => None,
@@ -802,7 +814,7 @@ impl Checker<'_> {
     fn ctor_param_types(&mut self) -> FxHashMap<DefId, Vec<TyId>> {
         let classes: Vec<(DefId, Vec<TypeRef>)> = self
             .hir
-            .defs()
+            .new_defs()
             .filter_map(|(id, def)| match &def.kind {
                 DefKind::Class(c) => {
                     Some((id, c.ctor_params.iter().map(|p| p.ty.clone()).collect()))

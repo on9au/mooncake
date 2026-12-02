@@ -49,7 +49,7 @@ impl Checker<'_> {
     pub(super) fn collect_members(&mut self) {
         let interfaces: Vec<DefId> = self
             .hir
-            .defs()
+            .new_defs()
             .filter(|(_, def)| matches!(def.kind, DefKind::Interface(_)))
             .map(|(id, _)| id)
             .collect();
@@ -59,7 +59,7 @@ impl Checker<'_> {
         }
         let classes: Vec<DefId> = self
             .hir
-            .defs()
+            .new_defs()
             .filter(|(_, def)| matches!(&def.kind, DefKind::Class(c) if c.origin == Origin::User))
             .map(|(id, _)| id)
             .collect();

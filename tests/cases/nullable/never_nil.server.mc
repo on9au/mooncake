@@ -13,6 +13,7 @@ let n = 3;
 let a = n ?: 0;
 let s = "moon";
 let l = s?.len();
-print(a, l, size("ab"), size(nil));
+let t = s!!;
+print(a, l, size("ab"), size(nil), t);
 
-// expect-output: 3	4	2	0
+// expect-output: 3	4	2	0	moon

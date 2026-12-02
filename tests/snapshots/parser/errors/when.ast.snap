@@ -3,8 +3,8 @@ source: tests/harness/main.rs
 expression: text
 input_file: tests/cases/parser/errors/when.mc
 ---
-SourceFile@0..328
-  FnDecl@0..327
+SourceFile@0..446
+  FnDecl@0..445
     FnKw@0..2 "fn"
     Whitespace@2..3 " "
     Name@3..4
@@ -28,7 +28,7 @@ SourceFile@0..328
         Path@16..19
           Ident@16..19 "Int"
     Whitespace@19..20 " "
-    Block@20..327
+    Block@20..445
       LBrace@20..21 "{"
       Whitespace@21..26 "\n    "
       LetStmt@26..115
@@ -198,8 +198,89 @@ SourceFile@0..328
           RBrace@317..318 "}"
         Semi@318..319 ";"
       Whitespace@319..324 "\n    "
-      NameRef@324..325
-        Ident@324..325 "a"
-      Whitespace@325..326 "\n"
-      RBrace@326..327 "}"
-  Whitespace@327..328 "\n"
+      LetStmt@324..338
+        LetKw@324..327 "let"
+        Whitespace@327..328 " "
+        MutKw@328..331 "mut"
+        Whitespace@331..332 " "
+        Name@332..333
+          Ident@332..333 "e"
+        Whitespace@333..334 " "
+        Eq@334..335 "="
+        Whitespace@335..336 " "
+        Literal@336..337
+          Int@336..337 "0"
+        Semi@337..338 ";"
+      Whitespace@338..343 "\n    "
+      ExprStmt@343..437
+        WhenExpr@343..437
+          WhenKw@343..347 "when"
+          Whitespace@347..348 " "
+          NameRef@348..349
+            Ident@348..349 "x"
+          Whitespace@349..350 " "
+          LBrace@350..351 "{"
+          Whitespace@351..360 "\n        "
+          WhenArm@360..372
+            WhenCond@360..361
+              Literal@360..361
+                Int@360..361 "1"
+            Whitespace@361..362 " "
+            FatArrow@362..364 "=>"
+            Whitespace@364..365 " "
+            ErrorNode@365..371
+              NameRef@365..366
+                Ident@365..366 "e"
+              Whitespace@366..367 " "
+              PlusEq@367..369 "+="
+              Whitespace@369..370 " "
+              Literal@370..371
+                Int@370..371 "1"
+            Comma@371..372 ","
+          Whitespace@372..381 "\n        "
+          WhenArm@381..392
+            WhenCond@381..382
+              Literal@381..382
+                Int@381..382 "2"
+            Whitespace@382..383 " "
+            FatArrow@383..385 "=>"
+            Whitespace@385..386 " "
+            ErrorNode@386..391
+              NameRef@386..387
+                Ident@386..387 "e"
+              Whitespace@387..388 " "
+              Eq@388..389 "="
+              Whitespace@389..390 " "
+              Literal@390..391
+                Int@390..391 "2"
+            Comma@391..392 ","
+          Whitespace@392..401 "\n        "
+          WhenArm@401..431
+            WhenCond@401..405
+              ElseKw@401..405 "else"
+            Whitespace@405..406 " "
+            FatArrow@406..408 "=>"
+            Whitespace@408..409 " "
+            ErrorNode@409..430
+              NameRef@409..410
+                Ident@409..410 "e"
+              Whitespace@410..411 " "
+              Eq@411..412 "="
+              Whitespace@412..413 " "
+              BinExpr@413..430
+                NameRef@413..414
+                  Ident@413..414 "x"
+                Whitespace@414..415 " "
+                Star@415..416 "*"
+                Whitespace@416..429 "\n            "
+                Literal@429..430
+                  Int@429..430 "2"
+            Comma@430..431 ","
+          Whitespace@431..436 "\n    "
+          RBrace@436..437 "}"
+      Whitespace@437..442 "\n    "
+      NameRef@442..443
+        Ident@442..443 "a"
+      Whitespace@443..444 "\n"
+      RBrace@444..445 "}"
+  Whitespace@445..446 "\n"

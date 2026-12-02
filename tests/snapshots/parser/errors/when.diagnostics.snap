@@ -40,3 +40,31 @@ error[E0101]: expected `is` or `else`, found `1`
     │                           │ 
     │                           ╰─ expected `is` or `else` here
 ────╯
+error[E0121]: an assignment can't be the body of an arm
+    ╭─[ parser/errors/when.mc:21:14 ]
+    │
+ 21 │         1 => e += 1,
+    │              ───┬──  
+    │                 ╰──── assignments are statements, not values
+    │ 
+    │ Help: put it in a block: `=> { e += 1; }`
+────╯
+error[E0121]: an assignment can't be the body of an arm
+    ╭─[ parser/errors/when.mc:22:14 ]
+    │
+ 22 │         2 => e = 2,
+    │              ──┬──  
+    │                ╰──── assignments are statements, not values
+    │ 
+    │ Help: put it in a block: `=> { e = 2; }`
+────╯
+error[E0121]: an assignment can't be the body of an arm
+    ╭─[ parser/errors/when.mc:23:17 ]
+    │
+ 23 │ ╭─▶         else => e = x *
+ 24 │ ├─▶             2,
+    │ │                    
+    │ ╰──────────────────── assignments are statements, not values
+    │     
+    │     Help: put it in a block: `=> { …; }`
+────╯

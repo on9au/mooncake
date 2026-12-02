@@ -52,6 +52,10 @@ pub(super) struct BodyChecker<'c, 'h> {
     pub(super) awaited: FxHashSet<ExprId>,
     /// The calls of functions that yield.
     pub(super) yielding_calls: FxHashSet<ExprId>,
+    /// `let`s without a type whose initial value made them `Int`, with that value.
+    inferred_ints: FxHashMap<LocalId, ExprId>,
+    /// The value being assigned to one of `inferred_ints`, for the help when it's a `Number`.
+    int_assignment: Option<(Span, LocalId)>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -83,6 +87,8 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             context: Context::Shared,
             awaited: FxHashSet::default(),
             yielding_calls: FxHashSet::default(),
+            inferred_ints: FxHashMap::default(),
+            int_assignment: None,
         }
     }
 
@@ -211,7 +217,13 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 span,
                 format!("expected `{shown_expected}`, found `{shown_found}`"),
             );
-            if found == tcx.number && expected == tcx.int {
+            if found == tcx.number
+                && expected == tcx.int
+                && let Some((assigned, local)) = self.int_assignment
+                && assigned == span
+            {
+                self.inferred_int_help(diagnostic, local)
+            } else if found == tcx.number && expected == tcx.int {
                 diagnostic.with_help(
                     "convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor \
                      division, use `a.div(b)`",
@@ -221,6 +233,30 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             }
         };
         self.error(diagnostic);
+    }
+
+    /// Explains a `Number` assigned to a `let` that is an `Int` only because of its initial
+    /// value, where declaring it `Number` is the likely fix.
+    fn inferred_int_help(&self, diagnostic: Diagnostic, local: LocalId) -> Diagnostic {
+        let Some(&init) = self.inferred_ints.get(&local) else {
+            return diagnostic;
+        };
+        let local = self.body.local(local);
+        let name = &local.name;
+        let keyword = if local.mutable { "let mut" } else { "let" };
+        let value = match &self.body.expr(init).kind {
+            ExprKind::Literal(Literal::Int(text)) => text.as_str(),
+            _ => "…",
+        };
+        diagnostic
+            .with_label(
+                self.span(init),
+                format!("`{name}` is an `Int` because of this initial value"),
+            )
+            .with_help(format!(
+                "to let `{name}` hold any number, declare its type: `{keyword} {name}: Number = \
+                 {value};`"
+            ))
     }
 
     /// Checks that a condition, or a leaf of one, is a `Bool` (§3.3). Facts come from
@@ -899,7 +935,13 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                         self.assigned(*local, init_ty);
                         ty
                     }
-                    None => self.let_inferred(*init),
+                    None => {
+                        let ty = self.let_inferred(*init);
+                        if ty == self.cx.tcx.int {
+                            self.inferred_ints.insert(*local, *init);
+                        }
+                        ty
+                    }
                 };
                 self.set_local(*local, ty);
                 self.is_never(self.types.expr(*init))
@@ -977,9 +1019,12 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         let target_ty = self.assign_target(target, span);
         self.types.expr_tys[target.index()] = target_ty;
         let target_local = self.local_of(target);
+        let int_local = target_local.filter(|local| self.inferred_ints.contains_key(local));
         let binary = match op {
             AssignOp::Assign => {
+                self.int_assignment = int_local.map(|local| (self.span(value), local));
                 let value_ty = self.expr(value, Expect::Has(target_ty));
+                self.int_assignment = None;
                 if let Some(local) = target_local {
                     self.assigned(local, value_ty);
                 }
@@ -1005,7 +1050,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         let result = self.arithmetic(binary, (read, span), (value_ty, value_span));
         if !self.is_error(result) {
             let whole = Span::new(span.file(), span.start()..value_span.end());
+            self.int_assignment = int_local.map(|local| (whole, local));
             self.coerce(result, target_ty, whole);
+            self.int_assignment = None;
             if let Some(local) = target_local {
                 self.assigned(local, result);
             }

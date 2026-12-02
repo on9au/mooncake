@@ -12,8 +12,8 @@ use crate::tree::{FileKind, Parse};
 use crate::{SyntaxKind, grammar};
 
 pub(crate) use crate::codes::{
-    BODY_MISMATCH, CHAINED_COMPARISON, EXPECTED_EXPRESSION, EXPECTED_ITEM, EXPECTED_TOKEN,
-    EXPECTED_TYPE, FOREIGN_KEYWORD, GENERICS_IN_SOURCE, INVALID_ASSIGNMENT_TARGET,
+    ASSIGNMENT_IN_ARM, BODY_MISMATCH, CHAINED_COMPARISON, EXPECTED_EXPRESSION, EXPECTED_ITEM,
+    EXPECTED_TOKEN, EXPECTED_TYPE, FOREIGN_KEYWORD, GENERICS_IN_SOURCE, INVALID_ASSIGNMENT_TARGET,
     INVALID_OPERATOR, KEYWORD_AS_NAME, KEYWORD_INTERPOLATION, METHOD_IN_CLASS_BODY,
     MISPLACED_ATTRIBUTE, MISPLACED_MODIFIER, OVERRIDE_KEYWORD, RANGE_OUTSIDE_FOR, REDUNDANT_PARENS,
     SPECIALIZE_ELSE, UNCLOSED_DELIMITER, WRONG_FILE_KIND,
@@ -144,6 +144,11 @@ impl Parser<'_> {
 
     pub(crate) fn span(&self, range: std::ops::Range<u32>) -> Span {
         Span::new(self.file, range)
+    }
+
+    /// The source text of `span`, which must be in this file.
+    pub(crate) fn text(&self, span: Span) -> &str {
+        &self.text[span.range()]
     }
 
     fn text_len(&self) -> u32 {

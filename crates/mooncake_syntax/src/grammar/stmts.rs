@@ -15,7 +15,8 @@ pub(super) enum Position {
     Block,
 }
 
-const ASSIGN_OPS: &[crate::SyntaxKind] = &[Eq, PlusEq, MinusEq, StarEq, SlashEq, PercentEq];
+pub(super) const ASSIGN_OPS: &[crate::SyntaxKind] =
+    &[Eq, PlusEq, MinusEq, StarEq, SlashEq, PercentEq];
 
 /// `{ statements [tail] }`. An item keyword ends the block: the `}` is missing.
 pub(crate) fn block(p: &mut Parser<'_>) {

@@ -1,12 +1,13 @@
 //! Expressions, with the precedence table of DESIGN.md §2.
 
 use mooncake_span::Diagnostic;
+use rowan::Checkpoint;
 
 use super::{delimited, stmts, types};
 use crate::SyntaxKind::{self, *};
 use crate::parser::{
-    CHAINED_COMPARISON, EXPECTED_EXPRESSION, KEYWORD_INTERPOLATION, Parser, RANGE_OUTSIDE_FOR,
-    REDUNDANT_PARENS, SPECIALIZE_ELSE,
+    ASSIGNMENT_IN_ARM, CHAINED_COMPARISON, EXPECTED_EXPRESSION, KEYWORD_INTERPOLATION, Parser,
+    RANGE_OUTSIDE_FOR, REDUNDANT_PARENS, SPECIALIZE_ELSE,
 };
 
 /// Whether `..`/`..=` may appear: only directly in a `for … in`.
@@ -497,12 +498,42 @@ fn arm_body(p: &mut Parser<'_>) {
         p.eat(Comma);
         return;
     }
+    let checkpoint = p.checkpoint();
+    let start = p.current_start();
     expect_expr(p);
+    if p.at_any(stmts::ASSIGN_OPS) {
+        assignment_in_arm(p, checkpoint, start);
+    }
     if !p.eat(Comma) && !p.at(RBrace) {
         p.error_expected("`,` or `}`");
         p.recover(&[Comma]);
         p.eat(Comma);
     }
+}
+
+/// `=> x += 1,`: an assignment is a statement, so it can only be an arm's body inside a block.
+/// The whole assignment goes into an `ErrorNode`, so the arm has no value to check.
+fn assignment_in_arm(p: &mut Parser<'_>, checkpoint: Checkpoint, start: u32) {
+    p.start_at(checkpoint, ErrorNode);
+    p.bump();
+    expect_expr(p);
+    p.finish();
+    let span = p.span(start..p.last_end());
+    let text = p.text(span);
+    let help = if text.contains('\n') {
+        "put it in a block: `=> { …; }`".to_owned()
+    } else {
+        format!("put it in a block: `=> {{ {text}; }}`")
+    };
+    p.push_diagnostic(
+        Diagnostic::error(
+            ASSIGNMENT_IN_ARM,
+            span,
+            "an assignment can't be the body of an arm",
+        )
+        .with_label(span, "assignments are statements, not values")
+        .with_help(help),
+    );
 }
 
 /// A string literal with its interpolations.

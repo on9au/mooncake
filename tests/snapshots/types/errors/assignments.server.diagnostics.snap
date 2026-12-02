@@ -60,11 +60,14 @@ error[E0308]: cannot assign to the loop variable `i`
 error[E0302]: mismatched types: expected `Int`, found `Number`
     ╭─[ types/errors/assignments.server.mc:17:1 ]
     │
+ 16 │ let mut total = 0;
+    │                 ┬  
+    │                 ╰── `total` is an `Int` because of this initial value
  17 │ total /= 2;
     │ ─────┬────  
     │      ╰────── expected `Int`, found `Number`
     │ 
-    │ Help: convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor division, use `a.div(b)`
+    │ Help: to let `total` hold any number, declare its type: `let mut total: Number = 0;`
 ────╯
 error[E0303]: cannot apply `+` to `String` and `String`
     ╭─[ types/errors/assignments.server.mc:19:1 ]
@@ -85,4 +88,26 @@ error[E0301]: value of type `Int?` may be nil
     │   ╰──── this may be nil
     │ 
     │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0302]: mismatched types: expected `Int`, found `Number`
+    ╭─[ types/errors/assignments.server.mc:22:9 ]
+    │
+ 16 │ let mut total = 0;
+    │                 ┬  
+    │                 ╰── `total` is an `Int` because of this initial value
+    │ 
+ 22 │ total = 2.5;
+    │         ─┬─  
+    │          ╰─── expected `Int`, found `Number`
+    │ 
+    │ Help: to let `total` hold any number, declare its type: `let mut total: Number = 0;`
+────╯
+error[E0302]: mismatched types: expected `Int`, found `Number`
+    ╭─[ types/errors/assignments.server.mc:24:9 ]
+    │
+ 24 │ count = 2.5;
+    │         ─┬─  
+    │          ╰─── expected `Int`, found `Number`
+    │ 
+    │ Help: convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor division, use `a.div(b)`
 ────╯

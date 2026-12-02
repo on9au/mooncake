@@ -16,5 +16,12 @@ fn f(x: Int) -> Int {
         1 => 2,
         else => 3,
     };
+    let mut e = 0;
+    when x {
+        1 => e += 1,
+        2 => e = 2,
+        else => e = x *
+            2,
+    }
     a
 }

@@ -19,3 +19,6 @@ let mut text = "a";
 text += "b";
 let xs: MutArray<Int> = [1];
 xs[0] += 1;
+total = 2.5;
+let mut count: Int = 0;
+count = 2.5;

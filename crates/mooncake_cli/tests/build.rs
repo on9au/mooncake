@@ -123,8 +123,8 @@ fn unsupported_features_are_reported_with_their_location() {
     let root = project(
         "unsupported",
         &[(
-            "src/wait.mc",
-            "fn pause() {}\n\nfn run() {\n    await pause();\n}\n",
+            "src/try.mc",
+            "fn one() -> Int {\n    1\n}\n\nfn two() -> Int {\n    one()?\n}\n",
         )],
     );
     let out = mooncake(&root, &["build"]);
@@ -132,7 +132,7 @@ fn unsupported_features_are_reported_with_their_location() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.starts_with(
-            "error: src/wait.mc:4:5: `await` expressions aren't supported by code generation yet\n"
+            "error: src/try.mc:6:5: `?` operators aren't supported by code generation yet\n"
         ),
         "{stderr}"
     );
@@ -162,4 +162,23 @@ fn an_invalid_manifest_is_an_error() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(stderr.starts_with("error: invalid "), "{stderr}");
     assert!(stderr.contains("source"), "{stderr}");
+}
+
+#[test]
+fn modules_take_their_context_from_the_manifest() {
+    let module = "pub fn me() -> String {\n    Players.LocalPlayer.Name\n}\n";
+    let root = project(
+        "contexts",
+        &[
+            ("mooncake.toml", "[contexts]\nclient = [\"src/client\"]\n"),
+            ("src/client/hud.mc", module),
+            ("src/shared/names.mc", module),
+        ],
+    );
+    let out = mooncake(&root, &["build"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("src/shared/names.mc:2:13"), "{stderr}");
+    assert!(!stderr.contains("src/client/hud.mc"), "{stderr}");
+    assert!(root.join("out/client/hud.luau").exists());
 }

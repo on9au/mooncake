@@ -18,12 +18,13 @@ Roblox code that stays maintainable as it grows:
 
 ## Status
 
-Early implementation. The v1 design is complete in [DESIGN.md](DESIGN.md). Milestones M0 to M7 are
-done: the compiler type-checks and compiles functions, locals, `Int`/`Number`, strings, control flow
-(`if`, `when`, loops), arrays and maps, null safety (`T?`, `?.`, `?:` and smart casts), classes
-with impl blocks, interfaces and inheritance, and sealed classes with exhaustive `when`, `is` and
-`specialize` to strict Luau with source maps, through `mooncake build`. The Roblox engine bindings
-(M8) come next, so the example below doesn't compile yet.
+The v1 milestones in [DESIGN.md](DESIGN.md) (M0 to M8) are done: the compiler type-checks and
+compiles functions, locals, `Int`/`Number`, strings, control flow (`if`, `when`, loops), arrays and
+maps, null safety (`T?`, `?.`, `?:` and smart casts), classes with impl blocks, interfaces and
+inheritance, sealed classes with exhaustive `when`, `is` and `specialize`, and Roblox engine code
+(instances, services, data types, enums, typed lookups, server/client contexts and `await`) to
+strict Luau with source maps, through `mooncake build`. The engine bindings cover a first set of
+classes, generated from the Roblox API dump.
 
 Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
 packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from

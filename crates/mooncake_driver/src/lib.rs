@@ -6,9 +6,10 @@
 mod build;
 mod manifest;
 
+pub use mooncake_sema::Context;
 use mooncake_sema::{Hir, Typeck};
 use mooncake_span::{CodeDoc, Diagnostic, FileId, Severity, SourceDb};
-use mooncake_syntax::FileKind;
+use mooncake_syntax::{FileKind, Parse};
 use thiserror::Error;
 
 pub use build::{BuildError, BuildOptions, BuildReport, build};
@@ -31,10 +32,54 @@ pub fn explain(code: &str) -> Option<&'static CodeDoc> {
     codes().find(|doc| doc.code().as_str().eq_ignore_ascii_case(code))
 }
 
-/// Adds the prelude to `db` and returns its id.
-pub fn add_prelude(db: &mut SourceDb) -> FileId {
-    db.add(PRELUDE_NAME, PRELUDE)
-        .expect("the prelude is far smaller than the file size limit")
+/// The declaration files built into the compiler, by the names diagnostics show: the prelude
+/// (DESIGN.md §5), the hand-written Roblox data types and the generated engine bindings.
+pub const DECLARATIONS: [(&str, &str); 3] = [
+    (PRELUDE_NAME, PRELUDE),
+    (
+        "datatypes.d.mc",
+        include_str!("../../../bindings/datatypes.d.mc"),
+    ),
+    ("engine.d.mc", include_str!("../../../bindings/engine.d.mc")),
+];
+
+/// Declaration files added to a [`SourceDb`] and parsed once, to be shared by every file
+/// compiled against them.
+#[derive(Debug, Clone)]
+pub struct Declarations {
+    parses: Vec<Parse>,
+}
+
+impl Declarations {
+    /// Parses declaration files already in `db`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a file came from a different database.
+    pub fn parse(db: &SourceDb, files: &[FileId]) -> Self {
+        let parses = files
+            .iter()
+            .map(|&id| mooncake_syntax::parse(db, id, FileKind::Declaration))
+            .collect();
+        Self { parses }
+    }
+
+    /// Whether `file` is one of the declaration files.
+    pub fn contains(&self, file: FileId) -> bool {
+        self.parses.iter().any(|parse| parse.file() == file)
+    }
+}
+
+/// Adds the built-in declaration files to `db` and parses them.
+pub fn add_declarations(db: &mut SourceDb) -> Declarations {
+    let files: Vec<FileId> = DECLARATIONS
+        .iter()
+        .map(|&(name, text)| {
+            db.add(name, text)
+                .expect("the declaration files are far smaller than the file size limit")
+        })
+        .collect();
+    Declarations::parse(db, &files)
 }
 
 /// The result of running every phase that exists over one file.
@@ -48,7 +93,7 @@ pub struct Analysis {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Parses and resolves `file`, with `declarations` (such as the prelude from [`add_prelude`])
+/// Parses and resolves `file`, with `declarations` (such as those from [`add_declarations`])
 /// in scope, and stops before type checking.
 ///
 /// Each file's grammar follows its name: `.d.mc` files are declaration files. The diagnostics
@@ -57,11 +102,17 @@ pub struct Analysis {
 /// # Panics
 ///
 /// Panics if a file came from a different database.
-pub fn resolve(db: &SourceDb, declarations: &[FileId], file: FileId) -> mooncake_sema::Resolved {
-    let parses: Vec<_> = declarations
+pub fn resolve(
+    db: &SourceDb,
+    declarations: &Declarations,
+    file: FileId,
+) -> mooncake_sema::Resolved {
+    let kind = FileKind::from_file_name(db.name(file));
+    let parses: Vec<Parse> = declarations
+        .parses
         .iter()
-        .chain([&file])
-        .map(|&id| mooncake_syntax::parse(db, id, FileKind::from_file_name(db.name(id))))
+        .cloned()
+        .chain([mooncake_syntax::parse(db, file, kind)])
         .collect();
     let mut diagnostics: Vec<Diagnostic> = parses
         .iter()
@@ -76,16 +127,32 @@ pub fn resolve(db: &SourceDb, declarations: &[FileId], file: FileId) -> mooncake
     }
 }
 
-/// Runs every phase up to type checking over `file`, with `declarations` (such as the prelude
-/// from [`add_prelude`]) in scope.
+/// Runs every phase up to type checking over `file`, with `declarations` (such as those
+/// from [`add_declarations`]) in scope.
 ///
 /// # Panics
 ///
 /// Panics if a file came from a different database.
-pub fn analyze(db: &SourceDb, declarations: &[FileId], file: FileId) -> Analysis {
+pub fn analyze(db: &SourceDb, declarations: &Declarations, file: FileId) -> Analysis {
+    analyze_in(db, declarations, file, None)
+}
+
+/// Like [`analyze`], for a module file that `mooncake.toml` maps to `context` (§3.10). Scripts
+/// take their context from their name, and unmapped modules are shared.
+///
+/// # Panics
+///
+/// Panics if a file came from a different database.
+pub fn analyze_in(
+    db: &SourceDb,
+    declarations: &Declarations,
+    file: FileId,
+    context: Option<Context>,
+) -> Analysis {
     let resolved = resolve(db, declarations, file);
     let mut diagnostics = resolved.diagnostics;
-    let checked = mooncake_sema::check(&resolved.hir);
+    let contexts: Vec<(FileId, Context)> = context.map(|c| (file, c)).into_iter().collect();
+    let checked = mooncake_sema::check(&resolved.hir, &contexts);
     diagnostics.extend(checked.diagnostics);
     sort(&mut diagnostics);
     Analysis {
@@ -126,11 +193,26 @@ pub enum CompileError {
 /// Panics if a file came from a different database.
 pub fn compile(
     db: &SourceDb,
-    declarations: &[FileId],
+    declarations: &Declarations,
     file: FileId,
     options: LowerOptions,
 ) -> Compilation {
-    let analysis = analyze(db, declarations, file);
+    compile_in(db, declarations, file, None, options)
+}
+
+/// Like [`compile`], for a module file that `mooncake.toml` maps to `context`.
+///
+/// # Panics
+///
+/// Panics if a file came from a different database.
+pub fn compile_in(
+    db: &SourceDb,
+    declarations: &Declarations,
+    file: FileId,
+    context: Option<Context>,
+    options: LowerOptions,
+) -> Compilation {
+    let analysis = analyze_in(db, declarations, file, context);
     let has_errors = analysis
         .diagnostics
         .iter()
@@ -275,6 +357,8 @@ mod tests {
             state ^= state << 17;
             state
         };
+        let mut db = SourceDb::new();
+        let decls = add_declarations(&mut db);
         for round in 0..rounds {
             let len = (next() % 60) as usize;
             let mut text = String::new();
@@ -286,10 +370,8 @@ mod tests {
             if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
                 eprintln!("{name} {text:?}");
             }
-            let mut db = SourceDb::new();
-            let prelude = add_prelude(&mut db);
             let file = db.add(name, text).unwrap();
-            let compiled = compile(&db, &[prelude], file, LowerOptions::default());
+            let compiled = compile(&db, &decls, file, LowerOptions::default());
             for diagnostic in &compiled.analysis.diagnostics {
                 diagnostic.render(&db, mooncake_span::ColorChoice::Never);
             }
@@ -365,6 +447,16 @@ mod tests {
             "t.k = sh?.area() ?: 0;",
             "while sh is Ci { sh = nil; }",
             "let o = when sh { !is Sq => 1, else => 2 } + (if sh is Po { sh.k } else { 0 });",
+            "let pt = Part(); pt.Anchored = true; pt.Parent = workspace;",
+            "for bp in workspace.childrenOf::<BasePart>() { bp.Transparency = 0.5; }",
+            "let hp = workspace.findChild::<Part>(\"x\"); if hp != nil { print(hp.Name); }",
+            "await task.wait(0.1);",
+            "let vv = Vector3(1, 2, 3) + Vector3.one * 2; print(vv.Magnitude, -vv);",
+            "for pl in Players.GetPlayers() { print(pl.Name, pl.Character?.Name ?: \"none\"); }",
+            "let ins = workspace.FindFirstChild(\"a\"); if ins is Model { print(ins.Name); }",
+            "let mt = when Enum.Material.Neon { Enum.Material.Neon => 1, else => 2 };",
+            "let ds = workspace.descendantsOf::<Part>(); print(ds.len());",
+            "let fc = await workspace.waitForChild::<Model>(\"m\"); print(fc.firstChildOf::<Part>());",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()
@@ -378,6 +470,8 @@ mod tests {
             state
         };
         let mut lowered = 0;
+        let mut db = SourceDb::new();
+        let decls = add_declarations(&mut db);
         for _ in 0..rounds {
             let len = 1 + (next() % 14) as usize;
             let text: String = (0..len)
@@ -388,10 +482,8 @@ mod tests {
             if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
                 eprintln!("{text:?}");
             }
-            let mut db = SourceDb::new();
-            let prelude = add_prelude(&mut db);
             let file = db.add("a.server.mc", text.clone()).unwrap();
-            let compiled = compile(&db, &[prelude], file, LowerOptions::default());
+            let compiled = compile(&db, &decls, file, LowerOptions::default());
             match compiled.output {
                 Ok(_) => lowered += 1,
                 Err(CompileError::Errors) => {}
@@ -410,9 +502,9 @@ mod tests {
     #[test]
     fn every_builtin_method_has_a_lowering() {
         let mut db = SourceDb::new();
-        let prelude = add_prelude(&mut db);
+        let decls = add_declarations(&mut db);
         let file = db.add("empty.mc", "").unwrap();
-        let analysis = analyze(&db, &[prelude], file);
+        let analysis = analyze(&db, &decls, file);
         let hir = &analysis.hir;
         let lang = hir.lang;
         let classes = [
@@ -445,9 +537,9 @@ mod tests {
     #[test]
     fn the_prelude_is_clean_and_declares_the_lang_items() {
         let mut db = SourceDb::new();
-        let prelude = add_prelude(&mut db);
+        let decls = add_declarations(&mut db);
         let file = db.add("empty.mc", "").unwrap();
-        let analysis = analyze(&db, &[prelude], file);
+        let analysis = analyze(&db, &decls, file);
         let rendered: Vec<String> = analysis
             .diagnostics
             .iter()

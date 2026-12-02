@@ -13,9 +13,9 @@ extern class Bag<T> : MutArray<T>
 extern class Record
   let mut value: Number
 let store: Store
-namespace Enum
+namespace Moods
   extern class Mood
-    let Happy: Enum.Mood [static]
-    let Sad: Enum.Mood [static]
+    let Happy: Moods.Mood [static]
+    let Sad: Moods.Mood [static]
   namespace Inner
-    fn pick() -> Enum.Mood
+    fn pick() -> Moods.Mood

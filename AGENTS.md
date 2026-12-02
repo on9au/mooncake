@@ -5,13 +5,14 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q59) is decided. One post-v1
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided. One post-v1
   question is open (O1, `?.` versus Result `?`), to settle before M11.
-- M0 to M7 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with line/column
-  lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer and parser
-  in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution and type
-  checking with smart casts, classes and sealed classes in `mooncake_sema`, and code generation in
-  `mooncake_luau`. M8 (engine bindings) is next (DESIGN.md §8).
+- M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
+  line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
+  and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution
+  and type checking with smart casts, classes and sealed classes in `mooncake_sema`, code
+  generation in `mooncake_luau`, and the engine bindings. The post-v1 milestones (M9 onwards,
+  DESIGN.md §8) are each to be re-planned with the user before they start.
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -23,8 +24,7 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   Its result, `Typeck`, holds per-body side tables lowering reads: expression and local types,
   what each call calls (`CallRes`), how each loop iterates (`LoopKind`), which `when`s are
   exhaustive without `else` or have unreachable arms, and which local reads need a cast.
-  `await`, `?` and engine types get type `{error}` silently in the checker; lowering stops at
-  them, and at type tests of engine classes, with `Unsupported`.
+  `?` gets type `{error}` silently in the checker, and lowering stops at it with `Unsupported`.
 - **Smart casts (M5)** live in `check/flow.rs`: the checker carries `Facts` (narrowed local types)
   through each body. `condition` splits them into the states where a condition is true and
   false; branches join with `join_branches`; loops drop facts of locals they assign;
@@ -64,13 +64,23 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 - **The prelude** is `bindings/prelude.d.mc`, built into the driver. It declares the built-in types
   and their methods (DESIGN.md §4.4, Q45), `print`, `warn`, `panic` and part of `math`. The
   compiler knows the types by name (`hir.lang`) and each method by class and name
-  (`mooncake_sema::Builtin`); a driver test fails if a prelude method has no lowering. Engine
-  names (`Part`, `Vector3`, `workspace`) don't exist until the bindings (M8).
+  (`mooncake_sema::Builtin`); a driver test fails if a prelude method has no lowering.
+  `bindings/datatypes.d.mc` and the generated `bindings/engine.d.mc` are built in too
+  (`DECLARATIONS`); `add_declarations` adds and parses all three once, as a `Declarations`.
 - **The driver** has `resolve` (up to name resolution), `analyze` (up to type checking),
   `compile` (Luau for one file, when it has no errors) and `build` (every `.mc` file under the
   manifest's source directory). `Project::discover` finds `mooncake.toml` by walking up.
-- **The CLI** has `build` (`--line-comments`), `check` and `explain`. `xtask/` and the generated
-  bindings don't exist yet (M8).
+- **The CLI** has `build` (`--line-comments`), `check` and `explain`.
+- **Engine bindings (M8).** `cargo xtask gen-bindings` (`xtask/src/bindings.rs`) writes
+  `bindings/engine.d.mc` from `$MOONCAKE_API_DUMP`, `bindings/overrides.toml` and the data types
+  in `bindings/datatypes.d.mc`; regenerate it after changing either, and commit it.
+  `check/engine.rs` types engine members, services (a class tagged `@service` used as a value),
+  constructors (`CallRes::Create` for `@creatable` classes, `Construct` for data types),
+  operators, enums (classes in `namespace Enum`), the typed lookups (`@intrinsic`,
+  `CallRes::Intrinsic`) and the `@hidden`, `@deprecated` and `@context` rules; `check/effects.rs`
+  handles `await` and `yields`. A file's `Context` comes from its name, or for modules from
+  `[contexts]` through `compile_in`. Lowering is in `lower/engine.rs`: services become file-top
+  `local X = game:GetService("X")`, and `for` over `childrenOf` is fused into the loop.
 - Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
   others aren't scheduled, so ask before starting one.
 - Cases under `tests/cases/lexer/` snapshot `tokens`, cases under `tests/cases/parser/` snapshot
@@ -119,6 +129,7 @@ cargo insta review
 cargo run -p mooncake_cli -- build                   # compile the project in the current directory
 cargo run -p mooncake_cli -- check                   # report errors without writing output
 cargo run -p mooncake_cli -- explain E0006            # print a diagnostic code's explanation
+cargo xtask gen-bindings                             # regenerate bindings/engine.d.mc
 MOONCAKE_FUZZ_ROUNDS=300000 cargo test --release -p mooncake_syntax   # longer randomized run
 MOONCAKE_FUZZ_ROUNDS=100000 cargo test --release -p mooncake_driver   # same, whole pipeline
 luau-analyze --mode=strict out.luau                 # new solver (default)
@@ -201,6 +212,12 @@ These are tested facts; don't re-derive them.
   elimination in a final `else`. The old solver rejects writing a field through the union (cast
   the object to `any`), doesn't refine through `s ~= nil and (a or b)`, and doesn't eliminate in
   a final `else` after `s ~= nil and s.__tag == "A"`. `getmetatable(nil)` returns nil.
+- **Engine code (M8)** passes luau-lsp with the Roblox definitions under both solvers: services
+  from `game:GetService("Players")`, `Instance.new("Part")` typed as `Part`, `Enum.Material`
+  types and items, data-type constructors and operators (`Vector3.new`, `v * 2`, `-v`,
+  `CFrame * Vector3`), `x:IsA("Part")` refinement (in `if`, `if`-expressions, after `not x:IsA`
+  with an early exit, and after `x ~= nil and`), `c :: T` after an `IsA` check, and
+  `FindFirstChildWhichIsA("T") :: T?`.
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

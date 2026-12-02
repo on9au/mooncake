@@ -29,12 +29,19 @@ impl BodyLowerer<'_, '_> {
     ) -> Result<Expr> {
         let hir = self.file.hir;
         let hierarchy = self.file.typeck.hierarchy();
-        if test
-            .classes
-            .iter()
-            .any(|&class| !matches!(&hir.def(class).kind, DefKind::Class(c) if c.origin == mooncake_sema::hir::Origin::User))
+        let engine = |class| matches!(&hir.def(class).kind, DefKind::Class(c) if c.origin == mooncake_sema::hir::Origin::Extern);
+        if let [class] = test.classes[..]
+            && engine(class)
         {
-            return Err(Unsupported::new(span, "type tests on engine classes"));
+            let value = if test.nullable && !is_path(&value) {
+                self.stabilize(value, out)
+            } else {
+                value
+            };
+            return self.engine_type_test(value, class, test.nullable, negated, span);
+        }
+        if test.classes.iter().any(|&class| engine(class)) {
+            return Err(Unsupported::new(span, "this type test"));
         }
         let tagged = test
             .classes

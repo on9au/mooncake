@@ -177,9 +177,13 @@ impl BodyChecker<'_, '_> {
             subject_local.is_some_and(|local| !self.body.local(local).mutable || !conds_hoist);
 
         // The cases of a sealed subject, which its arms must cover.
+        // The cases of a sealed or engine-enum subject, which its arms must cover: the sealed
+        // class's leaves or the enum's items.
+        let enum_subject = subject_ty.and_then(|(_, ty)| self.enum_class(self.cx.tcx.non_null(ty)));
         let sealed_leaves = subject_ty
             .and_then(|(_, ty)| self.sealed_class(ty))
-            .map(|class| self.cx.hierarchy.leaves(class));
+            .map(|class| self.cx.hierarchy.leaves(class))
+            .or_else(|| enum_subject.map(|class| self.enum_items(class)));
 
         let mut coverage = Coverage::default();
         // A valid test of an engine class: the subject is open, so only `else` covers it.
@@ -314,9 +318,16 @@ impl BodyChecker<'_, '_> {
                             ExprKind::Literal(Literal::Nil) => Some(&mut coverage.nil),
                             _ => None,
                         };
-                        adds_something |= match flag {
-                            Some(flag) => !std::mem::replace(flag, true),
-                            None => true,
+                        let item =
+                            enum_subject
+                                .and_then(|_| self.enum_item_of(*cond))
+                                .filter(|item| {
+                                    sealed_leaves.as_ref().is_some_and(|l| l.contains(item))
+                                });
+                        adds_something |= match (flag, item) {
+                            (Some(flag), _) => !std::mem::replace(flag, true),
+                            (None, Some(item)) => coverage.cases.insert(item),
+                            (None, None) => true,
                         };
                     }
                 }
@@ -434,6 +445,19 @@ impl BodyChecker<'_, '_> {
                     .into_iter()
                     .map(|class| format!("`is {}`", self.cx.hir.def(class).name)),
             );
+        } else if let Some(class) = self.enum_class(tcx.non_null(subject)) {
+            let items: Vec<DefId> = self
+                .enum_items(class)
+                .into_iter()
+                .filter(|item| !coverage.cases.contains(item))
+                .collect();
+            const SHOWN: usize = 4;
+            for &item in items.iter().take(SHOWN) {
+                missing.push(format!("`{}`", self.cx.hir.path(item)));
+            }
+            if items.len() > SHOWN {
+                missing.push(format!("and {} more", items.len() - SHOWN));
+            }
         } else if tcx.non_null(subject) == tcx.bool {
             if !coverage.true_ {
                 missing.push("`true`".to_owned());

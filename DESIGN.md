@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every v1 question (Q1–Q59) is decided;
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q61) is decided;
 one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -969,9 +969,16 @@ end
   `await f(…)`. A missing `await` is an error with a fix-it. An `await` on a call that doesn't yield
   is a warning.
 * **How `yields` is assigned.**
-  * Private functions infer it with a fixpoint over the file's call graph.
+  * A function yields when its body contains an `await`. Since every call of a yielding function
+    must be awaited, this is the same as a fixpoint over the call graph.
+  * Private functions and private final methods take that as their effect.
   * `pub` functions must write it, `fn load(…) yields -> T`, so a public API can't silently start
-    yielding.
+    yielding. So must interface methods and `open` or `abstract` methods, whose implementations are
+    chosen at run time.
+  * `yields` is part of a method's signature (Q61): overrides and implementations must match the
+    method they override exactly.
+* **Construction never yields (Q60).** Field initializers and `init` blocks can't `await`, so
+  `C(…)` never needs `await`.
 * **Lowering.** `await` compiles to nothing: Luau threads are stackful coroutines. It exists so the
   points where other code can interleave are visible to readers, and so §11's `atomic { }` and
   structured concurrency are additive later, not breaking.
@@ -1469,12 +1476,27 @@ extern let workspace: Workspace;
   `@context(client)`. The API dump doesn't record this, so the list is maintained by hand. v1
   enforces it (§3.10, M8).
 * **v1 allowlist.** It covers these classes and their ancestors: `Instance`, `PVInstance`,
-  `BasePart`, `FormFactorPart`, `Part`, `Model`, `Workspace` (+`WorldRoot`, `RootInstance`),
-  `Players`, `Player`, `DataModel`/`ServiceProvider`, `LuaSourceContainer`. It also covers the enums
-  those members reference.
-* **Skipped members.** A member whose type isn't bound (events and callbacks, until function types
-  exist) is skipped and listed in a trailing comment.
-* **Data types** are hand-written, as a minimal subset.
+  `BasePart`, `FormFactorPart`, `Part`, `Model`, `Workspace` (+`WorldRoot`), `Players`, `Player`,
+  `DataModel`/`ServiceProvider`, `LuaSourceContainer`. It also covers the enums those members
+  reference. The dump's root class, `Object` (`ClassName`, `IsA`), is folded into `Instance`.
+* **Skipped members.** A member is skipped, and listed in a comment at the end of its class, when
+  its type isn't bound (events and callbacks until function types exist, tuples, several results,
+  classes outside the allowlist, data types not in `datatypes.d.mc`), when it needs a security
+  level, when the dump tags it `NotScriptable`, or when its name is a mooncake keyword. The dump's
+  `Hidden` tag only hides a member from Studio's property window, so it's kept.
+* **Parameter defaults** that are literals of the parameter's type stay defaults (`= false`).
+  Other defaults (enum items, `{}`, `0, 0, 0`) make the parameter nullable with `= nil`, so callers
+  may still leave it out.
+* **Enums** are classes in `namespace Enum`, each item a `static let` of the enum's type.
+* **Typed lookups** (§4.8) are declared on `Instance` as `@intrinsic fn findChild<T>(…) -> T?`
+  and so on, from `overrides.toml`; the compiler lowers each one itself.
+* **`overrides.toml`** lists the allowlist (`classes`), `not_creatable` classes, `non_null` and
+  `hidden` members, members to `skip`, server and client `context`s, hand-written `signatures` for
+  members the dump describes badly (`Players.GetPlayers` returns players, `WaitForChild` without
+  its timeout never returns nil), `extra` members per class, and `globals` (`workspace`, `game`).
+* **Data types** are hand-written, as a minimal subset, in `datatypes.d.mc`: `Vector3`, `CFrame`
+  and `Color3`, with their operators. The same file declares the `task` library's `wait`.
+* **The generated file** starts with the FNV-1a hash of the dump it came from.
 * **Prelude.** `bindings/prelude.d.mc`, built into the compiler, declares the built-in types as extern
   classes that the compiler knows by name (`Int : Number`, `MutArray<T> : Array<T>`, `Unknown`, …),
   plus `print`, `warn`, `panic(msg: String) -> Never` (which lowers to Luau `error(msg)`), `math`,
@@ -1539,9 +1561,10 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   errors `E0201`–`E0299`, type errors `E0301`–`E0399`, `when`/`is` errors `E0401`–`E0499` and
   class and impl-block errors `E0501`–`E0599`; warnings use a `W` prefix in the same ranges
   (`W0101`: redundant parentheses). Every code has a tested explanation (§13.5).
-* **Features not lowered yet.** Until M8, code generation stops with an "isn't supported yet"
-  error (not a diagnostic code) at the first construct from a later milestone. The checker gives
-  such constructs type `{error}` without a diagnostic, so the rest of the file is still checked.
+* **Features not lowered yet.** Code generation stops with an "isn't supported yet" error (not a
+  diagnostic code) at the first construct from a later milestone, such as `?` (M11). The checker
+  gives such constructs type `{error}` without a diagnostic, so the rest of the file is still
+  checked.
 * **Dependencies:** `ariadne`, `rowan`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
   `clap`, and `thiserror` for every type that implements `std::error::Error`.
 
@@ -1880,6 +1903,8 @@ let path = await pool.solve(req);
 | Q57 | `is` and `specialize` can't name a nullable type; nil is tested separately (§3.8) |
 | Q58 | A type test that always passes for a non-nil value, or never passes, is an error (§3.8) |
 | Q59 | The `// FAST PATH:` comment is the first line of the run of `//` lines directly above the line holding `specialize`; its reason may continue on the next lines (§3.8.1) |
+| Q60 | Constructing an object never yields: field initializers and `init` blocks can't `await` (§3.11) |
+| Q61 | `yields` is part of a method's signature: interface, `open` and `abstract` methods declare it and overrides match it exactly; private final methods infer it (§3.11) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

@@ -17,7 +17,7 @@ extern class Record {
 
 extern let store: Store;
 
-extern namespace Enum {
+extern namespace Moods {
     class Mood {
         static let Happy: Mood;
         static let Sad: Mood;

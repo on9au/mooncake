@@ -340,6 +340,46 @@ impl BodyLowerer<'_, '_> {
                     body: inner.stmts,
                 }
             }
+            LoopKind::Array if let Some((base, method, class)) = self.fused_lookup(iterable) => {
+                // `for p in inst.childrenOf::<T>()` filters inside the loop, without an array.
+                let receiver = self.lower_expr(base, out)?;
+                let child = self.fresh.name("child");
+                let var = self.loop_var(locals.first().copied());
+                let class_name = self.file.hir.def(class).name.clone();
+                inner.push(Stmt::new(
+                    LuauStmt::If {
+                        branches: vec![(
+                            Expr::unary(
+                                UnOp::Not,
+                                super::engine::is_a(Expr::name(child.clone()), &class_name),
+                            ),
+                            vec![Stmt::new(LuauStmt::Continue, None)],
+                        )],
+                        else_body: None,
+                    },
+                    None,
+                ));
+                inner.push(Stmt::new(
+                    LuauStmt::Local {
+                        name: var,
+                        ty: None,
+                        value: Some(Expr::new(
+                            Luau::Cast(
+                                Box::new(Expr::name(child.clone())),
+                                Type::Ref(self.file.hir.path(class)),
+                            ),
+                            None,
+                        )),
+                    },
+                    None,
+                ));
+                self.block_into(loop_body, &Dest::Discard, &mut inner)?;
+                LuauStmt::GenericFor {
+                    vars: vec!["_".to_owned(), child],
+                    iterable: super::engine::method_call(receiver, method, Vec::new()),
+                    body: inner.stmts,
+                }
+            }
             LoopKind::Array => {
                 let iterable = self.lower_expr(iterable, out)?;
                 let var = self.loop_var(locals.first().copied());

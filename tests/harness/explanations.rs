@@ -116,9 +116,9 @@ fn produced_codes(code: &str, kind: FileKind) -> BTreeSet<String> {
         FileKind::Declaration => "example.d.mc",
     };
     let mut db = SourceDb::new();
-    let prelude = mooncake_driver::add_prelude(&mut db);
+    let decls = mooncake_driver::add_declarations(&mut db);
     let file = db.add(name, code).unwrap_or_else(|err| panic!("{err}"));
-    mooncake_driver::analyze(&db, &[prelude], file)
+    mooncake_driver::analyze(&db, &decls, file)
         .diagnostics
         .iter()
         .map(|d| d.code().as_str().to_owned())

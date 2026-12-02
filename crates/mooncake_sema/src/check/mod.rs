@@ -11,19 +11,21 @@ mod body;
 mod call;
 mod classes;
 mod control;
+mod effects;
+mod engine;
 mod flow;
 mod members;
 mod nullable;
 mod type_test;
 
-use mooncake_span::{Diagnostic, Span};
+use mooncake_span::{Diagnostic, FileId, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::builtin::Builtin;
 use crate::codes::{NO_VALUE, NULLABLE_ELEMENT, WRONG_TYPE_ARG_COUNT};
 use crate::hierarchy::{ClassRepr, Hierarchy};
 use crate::hir::{
-    BodyId, BodyOwner, BodyRoot, DefId, DefKind, ExprId, Hir, LocalId, StmtId, TypeRef,
+    BodyId, BodyOwner, BodyRoot, DefId, DefKind, ExprId, FileRole, Hir, LocalId, StmtId, TypeRef,
 };
 use crate::ty::{TyCtx, TyId, TyKind};
 
@@ -96,6 +98,9 @@ impl Typeck {
 pub struct FnSig {
     /// The parameter types, not counting `self`.
     pub params: Vec<TyId>,
+    /// How many leading parameters need an argument: the others have defaults (extern only)
+    /// or are variadic.
+    pub required: usize,
     /// Whether the last parameter is variadic.
     pub variadic: bool,
     /// The result type, `Unit` when none is written.
@@ -221,6 +226,70 @@ pub enum CallRes {
     Method(Dispatch),
     /// Constructing a user class: `Point(1, 2)`.
     New(DefId),
+    /// A method of an engine object, called through its metatable: `x:M(…)`. The receiver is the
+    /// callee's base.
+    Engine(DefId),
+    /// Creating an engine instance: `Instance.new("Part")`.
+    Create(DefId),
+    /// Constructing a data type: `Vector3.new(…)`.
+    Construct(DefId),
+    /// A typed lookup (§4.8), with the class its type argument names. The receiver is the
+    /// callee's base.
+    Intrinsic(Intrinsic, DefId),
+}
+
+/// The typed lookups on engine instances (§4.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Intrinsic {
+    /// `inst.findChild::<T>(name)`.
+    FindChild,
+    /// `inst.firstChildOf::<T>()`.
+    FirstChildOf,
+    /// `inst.firstAncestorOf::<T>()`.
+    FirstAncestorOf,
+    /// `inst.childrenOf::<T>()`.
+    ChildrenOf,
+    /// `inst.descendantsOf::<T>()`.
+    DescendantsOf,
+    /// `await inst.waitForChild::<T>(name)`.
+    WaitForChild,
+}
+
+impl Intrinsic {
+    /// The intrinsic a declaration-file method marked `@intrinsic` stands for, by its name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "findChild" => Self::FindChild,
+            "firstChildOf" => Self::FirstChildOf,
+            "firstAncestorOf" => Self::FirstAncestorOf,
+            "childrenOf" => Self::ChildrenOf,
+            "descendantsOf" => Self::DescendantsOf,
+            "waitForChild" => Self::WaitForChild,
+            _ => return None,
+        })
+    }
+}
+
+/// Where a file's code runs (§3.10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Context {
+    /// On the server: `.server.mc` scripts and modules mapped to `server`.
+    Server,
+    /// On the client: `.client.mc` scripts and modules mapped to `client`.
+    Client,
+    /// On both: every other module.
+    Shared,
+}
+
+impl Context {
+    /// The name `@context(…)` uses.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Client => "client",
+            Self::Shared => "shared",
+        }
+    }
 }
 
 /// How a method call reaches its implementation (§4.6).
@@ -263,7 +332,22 @@ pub enum LoopKind {
 }
 
 /// Type-checks every body in `hir`.
-pub fn check(hir: &Hir) -> Checked {
+pub fn check(hir: &Hir, module_contexts: &[(FileId, Context)]) -> Checked {
+    let contexts = hir
+        .files()
+        .iter()
+        .map(|file| {
+            let context = match file.role {
+                FileRole::ServerScript => Context::Server,
+                FileRole::ClientScript => Context::Client,
+                FileRole::Module | FileRole::Declaration => module_contexts
+                    .iter()
+                    .find(|(id, _)| *id == file.file)
+                    .map_or(Context::Shared, |&(_, context)| context),
+            };
+            (file.file, context)
+        })
+        .collect();
     let mut checker = Checker {
         hir,
         tcx: TyCtx::new(),
@@ -273,10 +357,13 @@ pub fn check(hir: &Hir) -> Checked {
         classes: FxHashMap::default(),
         interfaces: FxHashMap::default(),
         hierarchy: Hierarchy::new(hir),
+        contexts,
+        yields: FxHashSet::default(),
     };
     checker.validate_annotations();
     checker.collect_sigs();
     checker.collect_members();
+    checker.collect_yields();
     for (_, entry) in hir.defs() {
         match &entry.kind {
             DefKind::Fn(f) => {
@@ -332,6 +419,11 @@ struct Checker<'h> {
     interfaces: FxHashMap<DefId, FxHashMap<String, DefId>>,
     /// The user class hierarchy.
     hierarchy: Hierarchy,
+    /// Where each file runs.
+    contexts: FxHashMap<FileId, Context>,
+    /// The functions and methods that yield: declared `yields` or `@yields`, or private ones
+    /// whose body awaits (§3.11).
+    yields: FxHashSet<DefId>,
 }
 
 impl Checker<'_> {
@@ -541,9 +633,14 @@ impl Checker<'_> {
             let (params, ret) = match &def.kind {
                 DefKind::Fn(f) => (&f.params, f.ret.as_ref()),
                 DefKind::Constructor(ctor) => (&ctor.params, None),
+                DefKind::Operator(op) => (&op.params, op.ret.as_ref()),
                 _ => continue,
             };
             let variadic = params.last().is_some_and(|p| p.variadic);
+            let required = params
+                .iter()
+                .filter(|p| !p.variadic && p.default.is_none())
+                .count();
             let params = params.iter().map(|p| self.lower_ty(&p.ty)).collect();
             let ret = match ret {
                 Some(ret) => self.lower_ty(ret),
@@ -553,6 +650,7 @@ impl Checker<'_> {
                 id,
                 FnSig {
                     params,
+                    required,
                     variadic,
                     ret,
                 },
@@ -590,6 +688,16 @@ impl Checker<'_> {
         });
         let mut cx = body::BodyChecker::new(self, body);
         cx.self_ty = self_ty;
+        let file = match body.owner {
+            BodyOwner::Fn(def) | BodyOwner::Ctor(def) => hir.def(def).span.file(),
+            BodyOwner::Script(file) => file,
+        };
+        cx.context = cx
+            .cx
+            .contexts
+            .get(&file)
+            .copied()
+            .unwrap_or(Context::Shared);
         match body.owner {
             BodyOwner::Fn(def) => {
                 if let Some(sig) = sig {

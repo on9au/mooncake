@@ -1,0 +1,23 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/engine/errors/shared.mc
+---
+error[E0318]: `Players.LocalPlayer` exists only on the client
+   ╭─[ engine/errors/shared.mc:5:19 ]
+   │
+ 5 │     "hi ${Players.LocalPlayer.Name}"
+   │                   ─────┬─────  
+   │                        ╰─────── this module is shared, so it runs on both
+   │ 
+   │ Help: move this code into a client script, or a module mapped to `client` in `mooncake.toml`
+───╯
+error[E0318]: `Player.LoadCharacterAsync` exists only on the server
+   ╭─[ engine/errors/shared.mc:9:18 ]
+   │
+ 9 │     await player.LoadCharacterAsync();
+   │                  ─────────┬────────  
+   │                           ╰────────── this module is shared, so it runs on both
+   │ 
+   │ Help: move this code into a server script, or a module mapped to `server` in `mooncake.toml`
+───╯

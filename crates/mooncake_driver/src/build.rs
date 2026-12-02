@@ -9,7 +9,7 @@ use mooncake_luau::{LowerOptions, Unsupported};
 use mooncake_span::{Diagnostic, Severity, SourceDb, Span};
 use thiserror::Error;
 
-use crate::{CompileError, Project, add_prelude, compile};
+use crate::{CompileError, Context, Contexts, Project, add_declarations, compile_in};
 
 /// What a build does besides checking.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -83,7 +83,7 @@ pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, Bu
     sources.sort();
 
     let mut db = SourceDb::new();
-    let prelude = add_prelude(&mut db);
+    let decls = add_declarations(&mut db);
     let mut report = BuildReport {
         db: SourceDb::new(),
         diagnostics: Vec::new(),
@@ -115,13 +115,14 @@ pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, Bu
             });
             continue;
         }
-        let compiled = compile(&db, &[prelude], file, options.lower);
+        let context = module_context(&project.manifest.contexts, &rel_src);
+        let compiled = compile_in(&db, &decls, file, context, options.lower);
         report.diagnostics.extend(
             compiled
                 .analysis
                 .diagnostics
                 .into_iter()
-                .filter(|d| d.span().file() != prelude),
+                .filter(|d| !decls.contains(d.span().file())),
         );
         let luau = match compiled.output {
             Ok(luau) => luau,
@@ -228,6 +229,20 @@ fn relative_to(from: &Path, target: &Path) -> String {
     parts.join("/")
 }
 
+/// The context `[contexts]` maps a source file to, by the directory it's in (Q31). The deepest
+/// matching directory wins.
+fn module_context(contexts: &Contexts, rel_src: &Path) -> Option<Context> {
+    [
+        (&contexts.server, Context::Server),
+        (&contexts.client, Context::Client),
+        (&contexts.shared, Context::Shared),
+    ]
+    .into_iter()
+    .flat_map(|(dirs, context)| dirs.iter().map(move |dir| (dir, context)))
+    .filter(|(dir, _)| rel_src.starts_with(dir))
+    .max_by_key(|(dir, _)| dir.components().count())
+    .map(|(_, context)| context)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

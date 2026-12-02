@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "xtask"]
 # The root package holds only the `tests/cases` harness; include it in plain `cargo test`.
 default-members = [".", "crates/*"]
 

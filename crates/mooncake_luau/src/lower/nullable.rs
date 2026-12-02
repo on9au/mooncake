@@ -126,6 +126,7 @@ impl BodyLowerer<'_, '_> {
             SafeMethod::Object(name, dispatch) => {
                 self.object_call(receiver.clone(), name, args, dispatch)
             }
+            SafeMethod::Engine(name) => super::engine::method_call(receiver.clone(), name, args),
         };
         let test = Expr::binary(BinOp::Ne, receiver, Expr::nil());
         let ty = self.types.expr(call);
@@ -204,6 +205,8 @@ pub(super) enum SafeMethod<'n> {
     Builtin(Builtin),
     /// A method of a user class or interface, by its mooncake name.
     Object(&'n str, Dispatch),
+    /// A method of an engine object, by name.
+    Engine(&'n str),
 }
 
 impl BodyLowerer<'_, '_> {

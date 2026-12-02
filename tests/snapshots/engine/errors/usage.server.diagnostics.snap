@@ -1,0 +1,130 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/engine/errors/usage.server.mc
+---
+error[E0322]: `ServiceProvider.GetService` takes a class or service name as a string
+   ╭─[ engine/errors/usage.server.mc:5:24 ]
+   │
+ 5 │     let players = game.GetService("Players");
+   │                        ─────┬────  
+   │                             ╰────── not available in mooncake
+   │ 
+   │ Help: use the service by its name: `Players.GetPlayers()`
+───╯
+error[E0322]: `Instance.IsA` takes a class or service name as a string
+   ╭─[ engine/errors/usage.server.mc:6:10 ]
+   │
+ 6 │     inst.IsA("Part")
+   │          ─┬─  
+   │           ╰─── not available in mooncake
+   │ 
+   │ Help: test the class with `is`: `x is Part`
+───╯
+warning[W0305]: `Instance.Remove` is deprecated
+    ╭─[ engine/errors/usage.server.mc:10:10 ]
+    │
+ 10 │     inst.Remove();
+    │          ───┬──  
+    │             ╰──── deprecated by Roblox
+────╯
+error[E0307]: `Player` can't be constructed
+    ╭─[ engine/errors/usage.server.mc:14:13 ]
+    │
+ 14 │     let p = Player();
+    │             ────┬───  
+    │                 ╰───── this class has no constructor
+    │ 
+    │ Help: engine objects of this class can't be created
+────╯
+error[E0307]: `Players` can't be constructed
+    ╭─[ engine/errors/usage.server.mc:15:13 ]
+    │
+ 15 │     let s = Players();
+    │             ────┬────  
+    │                 ╰────── this class has no constructor
+    │ 
+    │ Help: `Players` is a service: use it by name, as in `Players.…`
+────╯
+error[E0306]: `Vector3` takes 3 arguments, but 2 were given
+    ╭─[ engine/errors/usage.server.mc:16:13 ]
+    │
+ 16 │     let v = Vector3(1, 2);
+    │             ──────┬──────  
+    │                   ╰──────── expected 3 arguments
+────╯
+error[E0324]: `findChild` looks for engine objects, but `String` isn't one
+    ╭─[ engine/errors/usage.server.mc:20:30 ]
+    │
+ 20 │     let a = inst.findChild::<String>("x");
+    │                              ───┬──  
+    │                                 ╰──── not a subclass of `Instance`
+    │ 
+    │ Help: name an engine class: `findChild::<Part>(…)`
+────╯
+error[E0324]: `findChild` needs the class to look for
+    ╭─[ engine/errors/usage.server.mc:21:18 ]
+    │
+ 21 │     let b = inst.findChild("x");
+    │                  ────┬────  
+    │                      ╰────── expected one type argument
+    │ 
+    │ Help: write it as `findChild::<Part>(…)`
+────╯
+error[E0324]: `Instance.GetChildren` takes no type arguments
+    ╭─[ engine/errors/usage.server.mc:22:32 ]
+    │
+ 22 │     let c = inst.GetChildren::<Part>();
+    │                                ──┬─  
+    │                                  ╰─── unexpected type argument
+────╯
+error[E0411]: `is String` never passes on an `Instance`
+    ╭─[ engine/errors/usage.server.mc:26:13 ]
+    │
+ 26 │     inst is String
+    │     ──┬─    ───┬──  
+    │       ╰───────────── this is an `Instance`
+    │                │    
+    │                ╰──── `String` isn't a subclass of `Instance`
+────╯
+error[E0402]: `when` over `Enum.Material` is not exhaustive
+    ╭─[ engine/errors/usage.server.mc:30:5 ]
+    │
+ 30 │     when part.Material {
+    │     ──┬─  
+    │       ╰─── missing cases: `Enum.Material.SmoothPlastic`, `Enum.Material.Wood`, `Enum.Material.WoodPlanks`, `Enum.Material.Marble`, and 39 more
+    │ 
+    │ Help: a `when` that produces a value needs an arm for every case; add the missing arms
+────╯
+error[E0402]: `when` over `Instance` is not exhaustive
+    ╭─[ engine/errors/usage.server.mc:37:5 ]
+    │
+ 37 │     when inst {
+    │     ──┬─  
+    │       ╰─── missing an `else` arm
+    │ 
+    │ Help: engine classes can have subclasses you don't know about; add an `else` arm
+────╯
+error[E0308]: cannot assign to `Instance.ClassName`, which is read-only
+    ╭─[ engine/errors/usage.server.mc:44:5 ]
+    │
+ 44 │     inst.ClassName = "Part";
+    │     ───────┬──────  
+    │            ╰──────── assigned here
+────╯
+error[E0301]: value of type `Instance?` may be nil
+    ╭─[ engine/errors/usage.server.mc:45:16 ]
+    │
+ 45 │     let name = workspace.FindFirstChild("x").Name;
+    │                ──────────────┬──────────────  
+    │                              ╰──────────────── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0318]: `Players.LocalPlayer` exists only on the client
+    ╭─[ engine/errors/usage.server.mc:49:18 ]
+    │
+ 49 │ let me = Players.LocalPlayer;
+    │                  ─────┬─────  
+    │                       ╰─────── this file runs on the server
+────╯

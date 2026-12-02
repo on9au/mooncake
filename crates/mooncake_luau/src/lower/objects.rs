@@ -46,6 +46,10 @@ impl BodyLowerer<'_, '_> {
         let Some(field) = self.types.field(expr) else {
             return Err(Unsupported::new(span, "this member"));
         };
+        // `Vector3.zero`, `Enum.Material.Neon`: a static property of an engine class.
+        if matches!(&self.file.hir.def(field).kind, DefKind::Field(f) if f.is_static) {
+            return Ok(self.file.engine_path(field));
+        }
         let name = self.file.names.member(&self.file.hir.def(field).name);
         if safe {
             let receiver = self.safe_receiver(base, out)?;

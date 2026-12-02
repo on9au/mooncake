@@ -6,6 +6,7 @@
 
 mod builtin;
 mod classes;
+mod engine;
 mod expr;
 mod nullable;
 mod objects;
@@ -19,6 +20,9 @@ use mooncake_sema::hir::{
 use mooncake_sema::ty::{TyCtx, TyId, TyKind};
 use mooncake_sema::{BodyTypes, Typeck};
 use mooncake_span::{FileId, Span};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::Unsupported;
@@ -74,6 +78,7 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
         hir,
         typeck,
         names: Names::new(user_names),
+        services: RefCell::default(),
     };
 
     // A function called by one declared before it is forward-declared, so the earlier one
@@ -147,6 +152,14 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
             out.extend(block.stmts);
         }
     }
+    // The services the file uses, fetched once at its top (§4.8).
+    let services: Vec<Stmt> = lowerer
+        .services
+        .borrow()
+        .iter()
+        .map(|name| lowerer.service_local(name))
+        .collect();
+    out.splice(0..0, services);
     if entry.role == FileRole::Module {
         let exports = functions
             .iter()
@@ -171,6 +184,8 @@ pub(crate) struct FileLowerer<'a> {
     pub(crate) hir: &'a Hir,
     pub(crate) typeck: &'a Typeck,
     pub(crate) names: Names,
+    /// The services the file uses, by name.
+    pub(crate) services: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> FileLowerer<'a> {
@@ -260,7 +275,8 @@ impl<'a> FileLowerer<'a> {
                 DefKind::Interface(_) => {
                     Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
                 }
-                _ => return Err(Unsupported::new(span, "engine types")),
+                DefKind::Class(_) => Type::Ref(self.hir.path(*def)),
+                _ => return Err(Unsupported::new(span, "this type")),
             },
             TyKind::Param(_) => return Err(Unsupported::new(span, "generic types")),
             TyKind::Unit | TyKind::Error => return Err(Unsupported::new(span, "this type")),

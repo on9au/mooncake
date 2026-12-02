@@ -568,7 +568,8 @@ impl Checker<'_> {
             return;
         };
         let takes_self = f.self_param.is_some();
-        if takes_self && sig == intro_sig {
+        let declared_yields = |def: DefId| self.fn_def(def).is_some_and(|f| f.yields);
+        if takes_self && sig == intro_sig && declared_yields(method) == declared_yields(intro) {
             return;
         }
         let span = self.hir.def(method).span;
@@ -582,7 +583,12 @@ impl Checker<'_> {
             } else {
                 format!(" -> {}", checker.show(sig.ret))
             };
-            format!("fn({}){ret}", params.join(", "))
+            let yields = if checker.fn_def(def).is_some_and(|f| f.yields) {
+                " yields"
+            } else {
+                ""
+            };
+            format!("fn({}){yields}{ret}", params.join(", "))
         };
         let expected = render(self, intro);
         let owner = self.owner_name(intro);
@@ -600,7 +606,10 @@ impl Checker<'_> {
             )
             .with_label(span, format!("this is {found}"))
             .with_label(self.hir.def(intro).span, format!("expected {expected}"))
-            .with_note("overrides and implementations must take and return exactly the same types"),
+            .with_note(
+                "overrides and implementations must take and return exactly the same types, and \
+                 yield exactly when the original does",
+            ),
         );
     }
 

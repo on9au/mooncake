@@ -94,7 +94,7 @@ error[E0507]: `speak` doesn't match the signature of `Animal.speak`
     │        ──┬──  
     │          ╰──── this is fn(self, Bool) -> String
     │ 
-    │ Note: overrides and implementations must take and return exactly the same types
+    │ Note: overrides and implementations must take and return exactly the same types, and yield exactly when the original does
 ────╯
 error[E0509]: an implementation can't declare its own visibility
     ╭─[ classes/errors/members.mc:33:12 ]

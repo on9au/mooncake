@@ -47,7 +47,7 @@ struct Outputs {
 /// new error in a case that used to compile shows up as a diff.
 fn compile(case: &Case) -> Outputs {
     let mut db = SourceDb::new();
-    let prelude = mooncake_driver::add_prelude(&mut db);
+    let decls = mooncake_driver::add_declarations(&mut db);
     let file = db
         .add(case.name(), case.source.as_str())
         .unwrap_or_else(|err| panic!("{err}"));
@@ -91,7 +91,7 @@ fn compile(case: &Case) -> Outputs {
     }
 
     if case.rel_path.starts_with("resolve") {
-        let resolved = mooncake_driver::resolve(&db, &[prelude], file);
+        let resolved = mooncake_driver::resolve(&db, &decls, file);
         return Outputs {
             snapshots: vec![
                 ("hir", mooncake_sema::dump_file(&db, &resolved.hir, file)),
@@ -103,7 +103,7 @@ fn compile(case: &Case) -> Outputs {
         };
     }
 
-    let compiled = mooncake_driver::compile(&db, &[prelude], file, LowerOptions::default());
+    let compiled = mooncake_driver::compile(&db, &decls, file, LowerOptions::default());
     let diagnostics = &compiled.analysis.diagnostics;
     let mut outputs = Outputs {
         snapshots: vec![("diagnostics", render(diagnostics))],

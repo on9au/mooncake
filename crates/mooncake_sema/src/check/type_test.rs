@@ -284,13 +284,15 @@ impl BodyChecker<'_, '_> {
     }
 
     /// Whether Luau refines a tested local the way the test narrows it: tag tests on tagged
-    /// classes, read directly from a local. The old solver doesn't refine through a nil check
+    /// or engine classes, read directly from a local. The old solver doesn't refine through a nil check
     /// combined with several tags (`x ~= nil and (a or b)`), so that case is hidden.
     pub(super) fn test_visible(&mut self, tested: ExprId, test: &TypeTest) -> bool {
+        // Tag tests, and `x:IsA("Part")`, which luau-lsp refines on with the Roblox definitions.
         let tagged = test
             .classes
             .iter()
-            .all(|&class| self.cx.hierarchy.repr(class) == ClassRepr::Tagged);
+            .all(|&class| self.cx.hierarchy.repr(class) == ClassRepr::Tagged)
+            || matches!(test.classes[..], [class] if self.is_engine(class));
         // A read with a smart cast Luau doesn't see is written `(x :: T)`, which Luau doesn't
         // refine.
         let local = match self.place_of(tested) {

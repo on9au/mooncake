@@ -393,7 +393,14 @@ impl BodyChecker<'_, '_> {
                 let DefKind::Field(f) = &self.cx.hir.def(field).kind else {
                     return None;
                 };
-                if f.mutable {
+                // Engine properties change on their own, even read-only ones.
+                let user = self.cx.hir.def(field).parent.is_some_and(|class| {
+                    matches!(
+                        &self.cx.hir.def(class).kind,
+                        DefKind::Class(c) if c.origin == crate::hir::Origin::User
+                    )
+                });
+                if f.mutable || !user {
                     return None;
                 }
                 let ty = f.ty.clone();

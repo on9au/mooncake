@@ -5,7 +5,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::flow::Facts;
 use super::members::Access;
-use super::{A, BodyTypes, Checker, LoopKind, TyPos, end_of};
+use super::{A, BodyTypes, Checker, Context, LoopKind, TyPos, end_of};
 use crate::codes::{
     CANNOT_INFER, INVALID_ASSIGNMENT, INVALID_COMPARISON, INVALID_OPERANDS, MAY_BE_NIL,
     MISMATCHED_TYPES, NARROWED_NIL_COMPARISON, NO_VALUE, NOT_A_VALUE, NOT_INTERPOLATABLE,
@@ -46,6 +46,12 @@ pub(super) struct BodyChecker<'c, 'h> {
     pub(super) mutable_fields: FxHashMap<Span, String>,
     /// The type each `is` expression narrows its value to when it passes.
     pub(super) test_narrowing: FxHashMap<ExprId, TyId>,
+    /// Where the body runs (§3.10).
+    pub(super) context: Context,
+    /// The calls written after `await`.
+    pub(super) awaited: FxHashSet<ExprId>,
+    /// The calls of functions that yield.
+    pub(super) yielding_calls: FxHashSet<ExprId>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -74,6 +80,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             self_ty: None,
             mutable_fields: FxHashMap::default(),
             test_narrowing: FxHashMap::default(),
+            context: Context::Shared,
+            awaited: FxHashSet::default(),
+            yielding_calls: FxHashSet::default(),
         }
     }
 
@@ -340,7 +349,8 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             }),
             ExprKind::Call { callee, args } => self.call(id, *callee, args, expect),
             ExprKind::Index { base, index } => self.index(*base, *index),
-            ExprKind::Try(inner) | ExprKind::Await(inner) => {
+            ExprKind::Await(inner) => self.await_expr(id, *inner, expect),
+            ExprKind::Try(inner) => {
                 self.expr(*inner, Expect::Infer);
                 self.cx.tcx.error
             }
@@ -413,11 +423,15 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         };
         let name = self.cx.hir.path(def);
         let (message, help) = match &self.cx.hir.def(def).kind {
-            DefKind::Global(global) => return self.cx.lower_ty(&global.ty),
+            DefKind::Global(global) => {
+                self.check_engine_use(def, span);
+                return self.cx.lower_ty(&global.ty);
+            }
             DefKind::Fn(_) => (
                 format!("`{name}` is a function; functions aren't values"),
                 format!("call it: `{name}(…)`"),
             ),
+            DefKind::Class(_) if self.is_service(def) => return self.service_value(def, span),
             DefKind::Class(_) => (
                 format!("`{name}` is a class, not a value"),
                 format!("call it to construct one: `{name}(…)`"),
@@ -434,6 +448,11 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
 
     fn unary(&mut self, op: UnaryOp, operand: ExprId) -> TyId {
         let ty = self.expr(operand, Expect::Infer);
+        if op == UnaryOp::Neg
+            && let Some(negated) = self.engine_negate(ty)
+        {
+            return negated;
+        }
         let span = self.span(operand);
         let tcx = &self.cx.tcx;
         let (ok, symbol, wants) = match op {
@@ -536,6 +555,10 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 tcx.number
             };
         }
+        if let Some(ty) = self.engine_binary(op, a, b) {
+            return ty;
+        }
+        let tcx = &self.cx.tcx;
         let (inner_a, inner_b) = (tcx.non_null(a), tcx.non_null(b));
         if tcx.is_numeric(inner_a) && tcx.is_numeric(inner_b) {
             let reported_a = self.report_nullable(a, span_a);

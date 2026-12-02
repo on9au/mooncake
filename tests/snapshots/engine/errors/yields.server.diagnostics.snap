@@ -1,0 +1,90 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/engine/errors/yields.server.mc
+---
+error[E0319]: `task.wait` yields, so this call must be awaited
+   ╭─[ engine/errors/yields.server.mc:4:5 ]
+   │
+ 4 │     task.wait(1);
+   │     ──────┬─────  
+   │           ╰─────── other code can run while this call waits
+   │ 
+   │ Help: write `await` before the call
+───╯
+warning[W0306]: this call doesn't yield
+   ╭─[ engine/errors/yields.server.mc:8:5 ]
+   │
+ 8 │     await print("hi");
+   │     ──┬──  
+   │       ╰──── nothing to wait for
+   │ 
+   │ Help: remove `await`
+───╯
+error[E0323]: `await` must be followed by a call
+   ╭─[ engine/errors/yields.server.mc:9:19 ]
+   │
+ 9 │     let n = await 5;
+   │                   ┬  
+   │                   ╰── not a call
+   │ 
+   │ Help: only calls of functions that yield can wait
+───╯
+error[E0320]: `undeclared` waits, so it must be declared `yields`
+    ╭─[ engine/errors/yields.server.mc:12:8 ]
+    │
+ 12 │ pub fn undeclared() {
+    │        ─────┬────  
+    │             ╰────── declared without `yields`
+ 13 │     await task.wait(1);
+    │     ─────────┬────────  
+    │              ╰────────── it waits here
+    │ 
+    │ Help: write `fn undeclared(…) yields`
+    │ 
+    │ Note: public functions declare whether they yield, so callers can rely on it
+────╯
+error[E0319]: `inferred` yields, so this call must be awaited
+    ╭─[ engine/errors/yields.server.mc:21:5 ]
+    │
+ 21 │     inferred();
+    │     ─────┬────  
+    │          ╰────── other code can run while this call waits
+    │ 
+    │ Help: write `await` before the call
+────╯
+error[E0321]: constructing an object can't wait
+    ╭─[ engine/errors/yields.server.mc:26:9 ]
+    │
+ 26 │         await task.wait(self.delay);
+    │         ─────────────┬─────────────  
+    │                      ╰─────────────── waits during construction
+    │ 
+    │ Help: wait before constructing the object and pass the result in, or wait in a method
+────╯
+error[E0507]: `load` doesn't match the signature of `Source.load`
+    ╭─[ engine/errors/yields.server.mc:37:8 ]
+    │
+ 31 │     fn load(self) yields -> String;
+    │        ──┬─  
+    │          ╰─── expected fn(self) yields -> String
+    │ 
+ 37 │     fn load(self) -> String { "disk" }
+    │        ──┬─  
+    │          ╰─── this is fn(self) -> String
+    │ 
+    │ Note: overrides and implementations must take and return exactly the same types, and yield exactly when the original does
+────╯
+error[E0507]: `step` doesn't match the signature of `Base.step`
+    ╭─[ engine/errors/yields.server.mc:49:8 ]
+    │
+ 43 │     pub open fn step(self) {}
+    │                 ──┬─  
+    │                   ╰─── expected fn(self)
+    │ 
+ 49 │     fn step(self) yields {
+    │        ──┬─  
+    │          ╰─── this is fn(self) yields
+    │ 
+    │ Note: overrides and implementations must take and return exactly the same types, and yield exactly when the original does
+────╯

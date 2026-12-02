@@ -45,8 +45,11 @@ impl BodyChecker<'_, '_> {
                             return error;
                         };
                         let name = self.cx.hir.path(def);
-                        self.check_args(&name, &sig.params, sig.variadic, args, span);
+                        self.check_args(&name, &sig.params, sig.required, sig.variadic, args, span);
                         self.types.calls.insert(id, CallRes::Fn(def));
+                        if self.fn_yields(def) {
+                            self.yielding_call(id, &name);
+                        }
                         sig.ret
                     }
                     DefKind::Class(_) if Some(def) == self.cx.hir.lang.mut_map => {
@@ -54,6 +57,9 @@ impl BodyChecker<'_, '_> {
                     }
                     DefKind::Class(class) if class.origin == Origin::User => {
                         self.construct(id, def, args)
+                    }
+                    DefKind::Class(_) if !self.is_lang_class(def) => {
+                        self.engine_construct(id, def, args)
                     }
                     DefKind::Class(_) => {
                         self.infer_args(args);
@@ -117,6 +123,7 @@ impl BodyChecker<'_, '_> {
         &mut self,
         name: &str,
         params: &[TyId],
+        required: usize,
         variadic: bool,
         args: &[ExprId],
         span: Span,
@@ -126,15 +133,18 @@ impl BodyChecker<'_, '_> {
         } else {
             params.len()
         };
+        let required = required.min(fixed);
         let count_ok = if variadic {
-            args.len() >= fixed
+            args.len() >= required
         } else {
-            args.len() == fixed
+            (required..=fixed).contains(&args.len())
         };
         if !count_ok {
             let plural = |n: usize| if n == 1 { "" } else { "s" };
             let takes = if variadic {
-                format!("at least {fixed} argument{}", plural(fixed))
+                format!("at least {required} argument{}", plural(required))
+            } else if required < fixed {
+                format!("{required} to {fixed} arguments")
             } else {
                 format!("{fixed} argument{}", plural(fixed))
             };
@@ -178,7 +188,7 @@ impl BodyChecker<'_, '_> {
     /// `MutMap()`, whose type arguments come from the expected type.
     fn new_map(&mut self, id: ExprId, args: &[ExprId], expect: Expect, span: Span) -> TyId {
         if !args.is_empty() {
-            self.check_args("MutMap", &[], false, args, span);
+            self.check_args("MutMap", &[], 0, false, args, span);
         }
         let wanted = match expect {
             Expect::Has(ty) => {
@@ -217,7 +227,7 @@ impl BodyChecker<'_, '_> {
             ref name,
             name_span,
             safe,
-            ..
+            ref type_args,
         } = body.expr(callee).kind
         else {
             self.infer_args(args);
@@ -230,14 +240,20 @@ impl BodyChecker<'_, '_> {
             name_span,
             safe,
         };
-        // `Point.make()` on a user class; engine statics are checked with the bindings.
-        if let Some(class) = self.type_path(base) {
+        // `Point.make()` on a user class, `CFrame.lookAt(…)` on an engine class. A service's
+        // methods are called on its singleton, below.
+        if let Some(class) = self.type_path(base)
+            && !self.is_service(class)
+        {
             if matches!(&self.cx.hir.def(class).kind, DefKind::Class(c) if c.origin == Origin::User)
             {
                 return self.assoc_call(class, access, args);
             }
-            self.infer_args(args);
-            return error;
+            if self.is_lang_class(class) {
+                self.infer_args(args);
+                return error;
+            }
+            return self.engine_static_call(class, access, args);
         }
         if matches!(body.expr(base).kind, ExprKind::Super) {
             return self.super_call(access, args);
@@ -248,9 +264,13 @@ impl BodyChecker<'_, '_> {
             self.warn_never_nil(recv, base_span, "?.");
             recv = self.cx.tcx.non_null(recv);
         }
-        if let Some(owner) = self.user_type(recv) {
+        let object = self
+            .user_type(recv)
+            .map(Object::User)
+            .or_else(|| self.engine_class(recv).map(Object::Engine));
+        if let Some(object) = object {
             if !safe {
-                return self.object_method_call(owner, access, args);
+                return self.call_on_object(object, access, args, type_args);
             }
             // As for built-in methods below: the arguments only run when the receiver isn't nil.
             let entry = self.facts.clone();
@@ -258,7 +278,7 @@ impl BodyChecker<'_, '_> {
                 let visible = matches!(place, Place::Local(_)) && !self.may_hoist(id);
                 self.narrow(place, declared, recv, visible);
             }
-            let ret = self.object_method_call(owner, access, args);
+            let ret = self.call_on_object(object, access, args, type_args);
             let after = self.facts.clone();
             self.facts = self.intersect(&entry, &after);
             return if ret == self.cx.tcx.unit {
@@ -267,7 +287,8 @@ impl BodyChecker<'_, '_> {
                 self.cx.tcx.nullable(ret)
             };
         }
-        if self.user_type(self.cx.tcx.non_null(recv)).is_some() {
+        let inner = self.cx.tcx.non_null(recv);
+        if self.user_type(inner).is_some() || self.engine_class(inner).is_some() {
             let base_span = self.span(base);
             self.report_nullable(recv, base_span);
             self.infer_args(args);
@@ -300,7 +321,7 @@ impl BodyChecker<'_, '_> {
             .map(|&ty| self.cx.tcx.subst(ty, &method.subst))
             .collect();
         if !safe {
-            self.check_args(name, &params, sig.variadic, args, span);
+            self.check_args(name, &params, sig.required, sig.variadic, args, span);
             self.types
                 .calls
                 .insert(id, CallRes::Builtin(method.builtin));
@@ -314,7 +335,7 @@ impl BodyChecker<'_, '_> {
             let visible = matches!(place, Place::Local(_)) && !self.may_hoist(id);
             self.narrow(place, declared, recv, visible);
         }
-        self.check_args(name, &params, sig.variadic, args, span);
+        self.check_args(name, &params, sig.required, sig.variadic, args, span);
         let after = self.facts.clone();
         self.facts = self.intersect(&entry, &after);
         self.types
@@ -338,8 +359,16 @@ impl BodyChecker<'_, '_> {
             safe,
             ..
         } = access;
-        if self.is_type_path(base) {
-            return error;
+        // `Vector3.zero` or `Enum.Material.Neon`; a service's properties are read below.
+        if let Some(class) = self.type_path(base)
+            && !self.is_service(class)
+        {
+            if self.is_lang_class(class)
+                || matches!(&self.cx.hir.def(class).kind, DefKind::Class(c) if c.origin == Origin::User)
+            {
+                return error;
+            }
+            return self.engine_static_field(class, access);
         }
         let mut recv = self.expr(base, Expect::Infer);
         if safe && !self.is_error(recv) {
@@ -350,7 +379,11 @@ impl BodyChecker<'_, '_> {
         if let Some(owner) = self.user_type(recv) {
             return self.object_field(owner, access);
         }
-        if self.user_type(self.cx.tcx.non_null(recv)).is_some() {
+        if let Some(class) = self.engine_class(recv) {
+            return self.engine_field(class, access);
+        }
+        let inner = self.cx.tcx.non_null(recv);
+        if self.user_type(inner).is_some() || self.engine_class(inner).is_some() {
             let base_span = self.span(base);
             self.report_nullable(recv, base_span);
             return error;
@@ -369,7 +402,6 @@ impl BodyChecker<'_, '_> {
         error
     }
 
-    /// Whether `expr` names a class, as the base of `Point.make()`.
     /// The class `expr` names, as the base of `Point.make()`.
     fn type_path(&self, expr: ExprId) -> Option<DefId> {
         match self.body.expr(expr).kind {
@@ -378,14 +410,6 @@ impl BodyChecker<'_, '_> {
             } if matches!(self.cx.hir.def(def).kind, DefKind::Class(_)) => Some(def),
             _ => None,
         }
-    }
-
-    fn is_type_path(&self, expr: ExprId) -> bool {
-        matches!(
-            self.body.expr(expr).kind,
-            ExprKind::Path { res: Res::Def(def), .. }
-                if matches!(self.cx.hir.def(def).kind, DefKind::Class(_))
-        )
     }
 
     /// Finds a method of a built-in receiver, reporting a missing member or a nullable
@@ -519,5 +543,48 @@ impl BodyChecker<'_, '_> {
                 error
             }
         }
+    }
+}
+
+/// The kind of object a member is called on.
+#[derive(Debug, Clone, Copy)]
+enum Object {
+    /// An object of a user class or interface.
+    User(DefId),
+    /// An engine object or data type.
+    Engine(DefId),
+}
+
+impl BodyChecker<'_, '_> {
+    fn call_on_object(
+        &mut self,
+        object: Object,
+        access: Access<'_>,
+        args: &[ExprId],
+        type_args: &[crate::hir::TypeRef],
+    ) -> TyId {
+        match object {
+            Object::User(owner) => self.object_method_call(owner, access, args),
+            Object::Engine(class) => self.engine_method_call(class, access, args, type_args),
+        }
+    }
+
+    /// Whether a class is one of the built-in types the compiler knows by name.
+    pub(super) fn is_lang_class(&self, class: DefId) -> bool {
+        let lang = self.cx.hir.lang;
+        [
+            lang.int,
+            lang.number,
+            lang.string,
+            lang.bool,
+            lang.unit,
+            lang.never,
+            lang.unknown,
+            lang.array,
+            lang.mut_array,
+            lang.map,
+            lang.mut_map,
+        ]
+        .contains(&Some(class))
     }
 }

@@ -271,6 +271,7 @@ impl BodyLowerer<'_, '_> {
                     }
                 }
                 Res::Def(def) => match &self.file.hir.def(*def).kind {
+                    DefKind::Class(_) if self.file.is_service(*def) => self.file.service(*def),
                     DefKind::Global(_) => {
                         let path = self.file.hir.path(*def);
                         let mut segments = path.split('.');
@@ -320,7 +321,8 @@ impl BodyLowerer<'_, '_> {
                 let value = self.lower_expr(*tested, out)?;
                 self.type_test(value, test, *negated, span, out)?
             }
-            ExprKind::Await(_) => return unsupported("`await` expressions"),
+            // Luau threads are coroutines: waiting needs no code of its own (§3.11).
+            ExprKind::Await(inner) => return self.lower_expr(*inner, out),
             ExprKind::Try(_) => return unsupported("`?` operators"),
             ExprKind::Range { .. } | ExprKind::Missing => return unsupported("invalid code"),
         };
@@ -539,6 +541,19 @@ impl BodyLowerer<'_, '_> {
             }
             Some(CallRes::NewMap) => Ok(Expr::new(Luau::Table(Vec::new()), None)),
             Some(CallRes::Method(dispatch)) => self.method_call(expr, callee, args, dispatch, out),
+            Some(CallRes::Engine(_)) => self.engine_call(expr, callee, args, out),
+            Some(CallRes::Intrinsic(kind, class)) => {
+                self.intrinsic(expr, callee, args, (kind, class), out)
+            }
+            Some(CallRes::Create(class)) => {
+                self.lower_operands(args, out)?;
+                Ok(self.create(class).with_span(span))
+            }
+            Some(CallRes::Construct(class)) => {
+                let args = self.lower_operands(args, out)?;
+                let new = Expr::field(self.file.engine_path(class), "new");
+                Ok(Expr::call(new.with_span(self.span(callee)), args))
+            }
             Some(CallRes::New(class)) => {
                 let class_name = self
                     .file

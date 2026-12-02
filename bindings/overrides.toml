@@ -1,0 +1,68 @@
+# What `cargo xtask gen-bindings` needs to know beyond the Roblox API dump (DESIGN.md §5).
+# Members are named `Class.Member`.
+
+# The classes bound in v1; their ancestors are added.
+classes = [
+    "Instance",
+    "PVInstance",
+    "BasePart",
+    "FormFactorPart",
+    "Part",
+    "Model",
+    "Workspace",
+    "Players",
+    "Player",
+    "DataModel",
+    "LuaSourceContainer",
+]
+
+# Classes the dump lists as creatable that scripts can't create with `Instance.new`.
+not_creatable = ["Player"]
+
+# Members whose class-typed value is never nil. Every other class-typed property and result is
+# nullable.
+non_null = ["Players.LocalPlayer", "DataModel.Workspace"]
+
+# Stringly typed members, reachable only through `is`, services and the typed lookups.
+hidden = [
+    "Instance.IsA",
+    "Instance.isA",
+    "Instance.FindFirstChildWhichIsA",
+    "Instance.FindFirstAncestorWhichIsA",
+    "Instance.FindFirstChildOfClass",
+    "Instance.FindFirstAncestorOfClass",
+    "ServiceProvider.GetService",
+    "ServiceProvider.FindService",
+    "ServiceProvider.getService",
+    "ServiceProvider.service",
+]
+
+# Top-level declarations added after the classes.
+globals = ["extern let workspace: Workspace;", "extern let game: DataModel;"]
+
+# Members left out.
+skip = []
+
+# Classes and members that exist on one side only (DESIGN.md §3.10).
+[context]
+server = ["Player.LoadCharacter", "Player.LoadCharacterAsync"]
+client = ["Players.LocalPlayer"]
+
+# Members declared by hand instead of from the dump.
+[signatures]
+# The dump types the players as plain instances.
+"Players.GetPlayers" = "@thread_safety(Safe) fn GetPlayers() -> Array<Player>;"
+# Without the optional timeout, `WaitForChild` waits for ever and never returns nil.
+"Instance.WaitForChild" = "@yields @thread_safety(Unsafe) fn WaitForChild(childName: String) -> Instance;"
+
+# Members added to a class.
+[extra]
+# The typed lookups of DESIGN.md §4.8, which the compiler lowers itself.
+Instance = [
+    "@intrinsic fn findChild<T>(name: String) -> T?;",
+    "@intrinsic fn firstChildOf<T>() -> T?;",
+    "@intrinsic fn firstAncestorOf<T>() -> T?;",
+    "@intrinsic fn childrenOf<T>() -> Array<T>;",
+    "@intrinsic fn descendantsOf<T>() -> Array<T>;",
+    "@intrinsic @yields fn waitForChild<T>(name: String) -> T;",
+]

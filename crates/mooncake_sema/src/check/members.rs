@@ -133,7 +133,7 @@ impl BodyChecker<'_, '_> {
             );
         }
         let params = self.ctor_param_types(class);
-        self.check_args(&name, &params, false, args, span);
+        self.check_args(&name, &params, params.len(), false, args, span);
         self.types.calls.insert(id, CallRes::New(class));
         self.adt(class)
     }
@@ -160,7 +160,7 @@ impl BodyChecker<'_, '_> {
                 let name = self.cx.hir.def(base).name.clone();
                 let params = self.ctor_param_types(base);
                 let span = self.span(call);
-                self.check_args(&name, &params, false, args, span);
+                self.check_args(&name, &params, params.len(), false, args, span);
             } else {
                 self.expr(call, Expect::Discard);
             }
@@ -194,11 +194,15 @@ impl BodyChecker<'_, '_> {
                 self.check_args(
                     &format!("{class_name}.{name}"),
                     &sig.params,
+                    sig.required,
                     sig.variadic,
                     args,
                     span,
                 );
                 self.types.calls.insert(access.id, CallRes::Fn(def));
+                if self.fn_yields(def) {
+                    self.yielding_call(access.id, &format!("{class_name}.{name}"));
+                }
                 sig.ret
             }
             Some(Member::Method(_) | Member::Field(_)) => {
@@ -270,6 +274,9 @@ impl BodyChecker<'_, '_> {
         self.types
             .calls
             .insert(access.id, CallRes::Method(Dispatch::Static(owner)));
+        if self.fn_yields(method.intro) {
+            self.yielding_call(access.id, &format!("super.{name}"));
+        }
         ret
     }
 
@@ -285,7 +292,14 @@ impl BodyChecker<'_, '_> {
             self.infer_args(args);
             return None;
         };
-        self.check_args(access.name, &sig.params, sig.variadic, args, span);
+        self.check_args(
+            access.name,
+            &sig.params,
+            sig.required,
+            sig.variadic,
+            args,
+            span,
+        );
         Some(sig.ret)
     }
 
@@ -308,6 +322,9 @@ impl BodyChecker<'_, '_> {
                 self.types
                     .calls
                     .insert(access.id, CallRes::Method(dispatch));
+                if self.fn_yields(method.intro) {
+                    self.yielding_call(access.id, name);
+                }
                 ret
             }
             Some(Member::Assoc(_)) => {
@@ -424,8 +441,13 @@ impl BodyChecker<'_, '_> {
         if self.is_error(recv) {
             return error;
         }
+        if let Some(class) = self.engine_class(recv) {
+            return self.assign_engine_field(class, access);
+        }
         let Some(owner) = self.user_type(recv) else {
-            if self.cx.tcx.is_nullable(recv) && self.user_type(self.cx.tcx.non_null(recv)).is_some()
+            let inner = self.cx.tcx.non_null(recv);
+            if self.cx.tcx.is_nullable(recv)
+                && (self.user_type(inner).is_some() || self.engine_class(inner).is_some())
             {
                 let base_span = self.span(access.base);
                 self.report_nullable(recv, base_span);

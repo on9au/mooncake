@@ -75,6 +75,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 casts: FxHashMap::default(),
                 fields: FxHashMap::default(),
                 upcasts: FxHashSet::default(),
+                non_null_members: FxHashSet::default(),
                 type_tests: FxHashMap::default(),
             },
             ret: unit,

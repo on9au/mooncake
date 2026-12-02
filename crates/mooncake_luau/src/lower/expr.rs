@@ -1,7 +1,7 @@
 //! Expressions, including `if`/`when` and the statements some expressions need (§4.2).
 
 use mooncake_sema::hir::{
-    BinaryOp, DefKind, ExprId, ExprKind, Literal, Res, StmtKind, StrPart, UnaryOp, WhenCond,
+    BinaryOp, DefKind, ExprId, ExprKind, Literal, Origin, Res, StmtKind, StrPart, UnaryOp, WhenCond,
 };
 use mooncake_sema::{CallRes, TestSite};
 use mooncake_span::Span;
@@ -476,6 +476,11 @@ impl BodyLowerer<'_, '_> {
         if self.is_stable(&value) {
             return value;
         }
+        self.save(value, out)
+    }
+
+    /// Saves `value` in a new temporary and returns its name.
+    fn save(&mut self, value: Expr, out: &mut Block) -> Expr {
         let temp = self.fresh.name("tmp");
         out.push(Stmt::new(
             LuauStmt::Local {
@@ -771,7 +776,18 @@ impl BodyLowerer<'_, '_> {
             return Ok(Expr::name(self.local_name(local)));
         }
         let value = self.lower_expr(subject, out)?;
-        Ok(self.stabilize(value, out))
+        // Each read of an engine property crosses into the engine, so the arms test a copy.
+        let engine_property = self.types.field(subject).is_some_and(|field| {
+            let hir = self.file.hir;
+            hir.def(field).parent.is_some_and(|class| {
+                matches!(&hir.def(class).kind, DefKind::Class(c) if c.origin == Origin::Extern)
+            })
+        });
+        Ok(if engine_property {
+            self.save(value, out)
+        } else {
+            self.stabilize(value, out)
+        })
     }
 
     /// The test `subject == value` of one `when` condition. Over a `Bool`, `true` and `false`

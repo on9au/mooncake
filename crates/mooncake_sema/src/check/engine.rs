@@ -180,6 +180,7 @@ impl BodyChecker<'_, '_> {
                 }
                 let ty = self.field_type(field);
                 if access.safe {
+                    self.safe_field(access.id, ty);
                     self.cx.tcx.nullable(ty)
                 } else {
                     ty

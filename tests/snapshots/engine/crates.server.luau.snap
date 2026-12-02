@@ -20,7 +20,10 @@ local function makeCrate(at: Vector3): Part
 end
 
 local function shine(part: BasePart): string
-	return if part.Material == Enum.Material.Neon then "glowing" elseif part.Material == Enum.Material.Glass then "clear" else "dull"
+	local tmp = part.Material
+	return if tmp == Enum.Material.Neon then "glowing"
+		elseif tmp == Enum.Material.Glass then "clear"
+		else "dull"
 end
 
 for i = 0, 4 do
@@ -60,5 +63,5 @@ for _, player in Players:GetPlayers() do
 		hat.Anchored = true
 	end
 	local root: Part? = character:FindFirstChildWhichIsA("Part") :: Part?
-	print((if root ~= nil then root.Name else nil) or "no root")
+	print(if root ~= nil then root.Name else "no root")
 end

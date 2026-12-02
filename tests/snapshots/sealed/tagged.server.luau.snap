@@ -41,7 +41,10 @@ local Square = {}
 local Tri = {}
 
 local function label(s: Shape?): string
-	return if s == nil then "nothing" elseif s.__tag == "Circle" then `circle r={s.r}` elseif s.__tag == "Square" then `square {s.side}` else `tri {s.base}x{s.height}, area {Tri.area(s)}`
+	return if s == nil then "nothing"
+		elseif s.__tag == "Circle" then `circle r={s.r}`
+		elseif s.__tag == "Square" then `square {s.side}`
+		else `tri {s.base}x{s.height}, area {Tri.area(s)}`
 end
 
 local function kind(s: Shape): string

@@ -40,7 +40,9 @@ local Hole = {}
 local Holder = {}
 
 local function simple(e: Expr): string
-	return if e.__tag == "Lit" or e.__tag == "Hole" then "leaf" elseif e.__tag ~= "Add" then "unary" else "binary"
+	return if e.__tag == "Lit" or e.__tag == "Hole" then "leaf"
+		elseif e.__tag ~= "Add" then "unary"
+		else "binary"
 end
 
 local function notNeg(e: Expr?): string
@@ -85,7 +87,10 @@ function Expr.isLeaf(self: Expr): boolean
 end
 
 function Expr.eval(self: Expr): number
-	return if self.__tag == "Lit" then (self :: Lit).value elseif self.__tag == "Neg" then -Expr.eval((self :: Neg).inner) elseif self.__tag == "Add" then Expr.eval((self :: Add).left) + Expr.eval((self :: Add).right) else 0
+	return if self.__tag == "Lit" then (self :: Lit).value
+		elseif self.__tag == "Neg" then -Expr.eval((self :: Neg).inner)
+		elseif self.__tag == "Add" then Expr.eval((self :: Add).left) + Expr.eval((self :: Add).right)
+		else 0
 end
 
 function Lit.new(value: number): Lit

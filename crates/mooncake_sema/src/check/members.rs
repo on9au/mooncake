@@ -375,6 +375,13 @@ impl BodyChecker<'_, '_> {
         }
     }
 
+    /// Records that `x?.name` reads a field of type `ty`, for lowering `x?.name ?: d`.
+    pub(super) fn safe_field(&mut self, access: ExprId, ty: TyId) {
+        if !self.cx.tcx.is_nullable(ty) {
+            self.types.non_null_members.insert(access);
+        }
+    }
+
     /// `x.name` or `x?.name` read, where `x` is a user class or interface.
     pub(super) fn object_field(&mut self, owner: DefId, access: Access<'_>) -> TyId {
         let error = self.cx.tcx.error;
@@ -384,6 +391,7 @@ impl BodyChecker<'_, '_> {
                 self.types.fields.insert(access.id, field);
                 let declared = self.field_type(field);
                 if access.safe {
+                    self.safe_field(access.id, declared);
                     return self.cx.tcx.nullable(declared);
                 }
                 let mutable =

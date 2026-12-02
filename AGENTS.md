@@ -187,7 +187,10 @@ These are tested facts; don't re-derive them.
 - **Arrays:** Luau arrays are invariant, and `{ read T }` works only in the new solver. Covariant
   `Array` upcasts therefore emit `:: any`.
 - **Parsing:** a statement that starts with `(` right after one that ends in an expression is a
-  syntax error ("Ambiguous syntax"), so the printer ends the earlier statement with `;`.
+  syntax error ("Ambiguous syntax"), so the printer ends the earlier statement with `;`. An
+  if-expression may continue on lines starting with `elseif` and `else`, including inside call
+  arguments, and an unparenthesized if-expression works inside an interpolation's `{}`; both
+  pass strict mode under both solvers.
 - **Multi-return Results:** functions typed `(boolean, T | E)`, with a cast after the `ok` check,
   pass both solvers.
 - **M4 lowering patterns** pass strict mode under both solvers: typed forward declarations

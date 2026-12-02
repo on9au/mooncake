@@ -57,6 +57,25 @@ impl BodyLowerer<'_, '_> {
         } else {
             Some(self.lower_expr(rhs, &mut pre)?)
         };
+        // `a?.f ?: d`, where `f` can't be nil: `if a ~= nil then a.f else d`.
+        if let Some(default) = &default
+            && pre.is_empty()
+            && self.types.is_non_null_member(lhs)
+            && let Luau::IfElse {
+                branches,
+                else_value,
+            } = &value.kind
+            && branches.len() == 1
+            && matches!(else_value.kind, Luau::Nil)
+        {
+            return Ok(Expr::new(
+                Luau::IfElse {
+                    branches: branches.clone(),
+                    else_value: Box::new(default.clone()),
+                },
+                value.span,
+            ));
+        }
         let may_be_false = tcx.non_null(lhs_ty) == tcx.bool;
         if let Some(default) = &default
             && pre.is_empty()

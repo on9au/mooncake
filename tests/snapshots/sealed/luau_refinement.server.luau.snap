@@ -25,7 +25,9 @@ local Circle = {}
 local Square = {}
 
 local function nilLast(s: Shape?): number
-	return if s ~= nil and s.__tag == "Circle" then s.r elseif s == nil then 0 else (s :: Square).side
+	return if s ~= nil and s.__tag == "Circle" then s.r
+		elseif s == nil then 0
+		else (s :: Square).side
 end
 
 local function hit(s: Shape)

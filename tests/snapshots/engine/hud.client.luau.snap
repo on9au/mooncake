@@ -21,7 +21,10 @@ local function settle(seconds: number): number
 end
 
 local function describe(inst: Instance?): string
-	return if inst == nil then "nothing" elseif inst:IsA("Part") then `a part named {inst.Name}` elseif inst:IsA("Model") then `a model with {#inst:GetChildren()} children` else "something else"
+	return if inst == nil then "nothing"
+		elseif inst:IsA("Part") then `a part named {inst.Name}`
+		elseif inst:IsA("Model") then `a model with {#inst:GetChildren()} children`
+		else "something else"
 end
 
 local me = Players.LocalPlayer

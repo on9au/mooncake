@@ -5,6 +5,10 @@ use mooncake_span::{SourceDb, Span};
 use crate::ast::{Expr, ExprKind, Function, InterpPart, Stmt, StmtKind, Type, UnOp};
 use crate::source_map::Mapping;
 
+/// The width, with tabs counted as four columns, past which a long `if`-expression is split
+/// across lines.
+const MAX_WIDTH: u32 = 100;
+
 /// Prints statements and collects their source mappings.
 pub(crate) struct Printer<'db> {
     db: &'db SourceDb,
@@ -21,6 +25,8 @@ pub(crate) struct Printer<'db> {
     /// Whether the statement being printed ends with `;`, because the next one starts with `(`
     /// and would otherwise read as a call of its last expression.
     separate: bool,
+    /// Inside an interpolated string, where expressions stay on one line.
+    in_interp: bool,
 }
 
 impl<'db> Printer<'db> {
@@ -35,6 +41,7 @@ impl<'db> Printer<'db> {
             comment_name,
             line_source: None,
             separate: false,
+            in_interp: false,
         }
     }
 
@@ -330,7 +337,9 @@ impl<'db> Printer<'db> {
                         InterpPart::Text(text) => self.write(&escape(text, Quote::Backtick)),
                         InterpPart::Expr(value) => {
                             self.write("{");
+                            let outer = std::mem::replace(&mut self.in_interp, true);
                             self.expr(value, 0);
+                            self.in_interp = outer;
                             self.write("}");
                         }
                     }
@@ -398,17 +407,44 @@ impl<'db> Printer<'db> {
                 else_value,
             } => {
                 let parens = min_precedence > 0;
+                // A long one with an `elseif` puts each `elseif` and the `else` on its own line, one
+                // level in.
+                let broken = !self.in_interp && branches.len() > 1 && {
+                    let indent = u32::try_from(self.indent).unwrap_or(u32::MAX);
+                    let start = self.col.saturating_add(indent.saturating_mul(3));
+                    start.saturating_add(self.flat_width(expr)) > MAX_WIDTH
+                };
                 if parens {
                     self.write("(");
                 }
+                if broken {
+                    self.indent += 1;
+                }
+                let separate = |printer: &mut Self, keyword: &str| {
+                    if broken {
+                        printer.newline();
+                        printer.start_line();
+                        printer.write(keyword);
+                    } else {
+                        printer.write(" ");
+                        printer.write(keyword);
+                    }
+                };
                 for (index, (cond, value)) in branches.iter().enumerate() {
-                    self.write(if index == 0 { "if " } else { " elseif " });
+                    if index == 0 {
+                        self.write("if ");
+                    } else {
+                        separate(self, "elseif ");
+                    }
                     self.expr(cond, 0);
                     self.write(" then ");
                     self.expr(value, 0);
                 }
-                self.write(" else ");
+                separate(self, "else ");
                 self.expr(else_value, 0);
+                if broken {
+                    self.indent -= 1;
+                }
                 if parens {
                     self.write(")");
                 }
@@ -466,6 +502,14 @@ impl<'db> Printer<'db> {
                 self.write("}");
             }
         }
+    }
+
+    /// How many characters `expr` takes on one line.
+    fn flat_width(&self, expr: &Expr) -> u32 {
+        let mut flat = Printer::new(self.db, None);
+        flat.in_interp = true;
+        flat.expr(expr, 0);
+        u32::try_from(flat.out.chars().count()).unwrap_or(u32::MAX)
     }
 
     /// Prints an expression where Luau needs a prefix expression: a call's callee, the base of

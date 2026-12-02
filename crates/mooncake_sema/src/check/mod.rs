@@ -119,6 +119,7 @@ pub struct BodyTypes {
     casts: FxHashMap<ExprId, TyId>,
     fields: FxHashMap<ExprId, DefId>,
     upcasts: FxHashSet<ExprId>,
+    non_null_members: FxHashSet<ExprId>,
     type_tests: FxHashMap<TestSite, TypeTest>,
 }
 
@@ -171,6 +172,11 @@ impl BodyTypes {
     /// supertype, because Luau's tables are invariant (§3.2).
     pub fn is_upcast(&self, expr: ExprId) -> bool {
         self.upcasts.contains(&expr)
+    }
+
+    /// Whether `a?.f` reads a field that can't be nil, so it's nil exactly when `a` is.
+    pub fn is_non_null_member(&self, expr: ExprId) -> bool {
+        self.non_null_members.contains(&expr)
     }
 
     /// The type a read of a local must be cast to in Luau, because Luau's refinement doesn't see

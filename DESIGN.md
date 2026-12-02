@@ -1029,7 +1029,8 @@ total += limit
 `lower_expr` returns a Luau expression plus a list of statements that must run first.
 
 * **Pure-expression arms.** An `if`/`when` whose arms are all pure expressions becomes a Luau
-  if-expression.
+  if-expression. One that has an `elseif` and would run past 100 columns is printed with each
+  `elseif` and the `else` on its own line.
 * **Arms with statements.** Otherwise the compiler declares a typed local
   (`local x: number`) and assigns it in each branch.
 * **Tail position.** `return when …` pushes the `return` into each arm.
@@ -1047,6 +1048,7 @@ total += limit
 | `xs?.push(v)` (no result) | `if xs ~= nil then table.insert(xs, v) end` |
 | `a ?: b`, `a` not `Bool?` | `a or b` |
 | `a ?: b`, `a: Bool?` | `if a ~= nil then a else b` |
+| `a?.f ?: b`, `f` can't be nil | `if a ~= nil then a.f else b` |
 | `a ?: { stmts; v }` | `local tmp: T` / `if a ~= nil then tmp = a else stmts; tmp = v end` |
 | `let p = x ?: return;` | `if x == nil then return end` / `local p = x` (tests `x` so Luau refines it too) |
 

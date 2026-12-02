@@ -48,7 +48,9 @@ local Despawn = {}
 Despawn.__index = Despawn
 
 local function describe(t: Token?): string
-	return if t == nil then "nothing" elseif getmetatable(t :: any) == Word then `word {(t :: Word).text}` else `number {(t :: Num).value}`
+	return if t == nil then "nothing"
+		elseif getmetatable(t :: any) == Word then `word {(t :: Word).text}`
+		else `number {(t :: Num).value}`
 end
 
 local function value(t: Token): number

@@ -9,15 +9,17 @@
 //! class's `init` blocks, base first, through `X.__init(self, args…)` (two-phase construction,
 //! §3.5).
 
+use mooncake_sema::hierarchy::ClassRepr;
 use mooncake_sema::hir::{
     BodyId, BodyRoot, ClassDef, ClassModifier, DefId, DefKind, ExprKind, Hir, LocalId, Origin,
     Visibility,
 };
 use rustc_hash::FxHashMap;
 
+use super::type_test::tag_test;
 use super::{Block, BodyLowerer, Dest, FileLowerer, Result};
 use crate::Unsupported;
-use crate::ast::{Expr, ExprKind as Luau, Function, Stmt, StmtKind, Type};
+use crate::ast::{BinOp, Expr, ExprKind as Luau, Function, Stmt, StmtKind, Type};
 
 /// The bodies that belong to a class: its constructor and its methods.
 pub(super) fn class_bodies(hir: &Hir, class: DefId) -> Vec<BodyId> {
@@ -73,16 +75,21 @@ impl<'a> FileLowerer<'a> {
         self.names.member(&self.hir.def(def).name)
     }
 
-    /// Whether a class is a plain table (§4.5): final, with no superclass and no interface.
-    fn is_plain(&self, class: DefId) -> bool {
-        let Ok(c) = self.class(class) else {
-            return false;
-        };
-        c.modifier == ClassModifier::Final
-            && c.base.is_none()
-            && c.impls.iter().all(|&imp| {
-                matches!(&self.hir.def(imp).kind, DefKind::Impl(block) if block.contract.is_none())
-            })
+    /// How objects of a class are represented (§4.5–§4.7).
+    pub(super) fn repr(&self, class: DefId) -> ClassRepr {
+        self.typeck.hierarchy().repr(class)
+    }
+
+    /// The member of `class`'s table holding its own implementation of `method`. It's the
+    /// method's name, except where the table holds the closed-world switch under that name
+    /// (§4.7).
+    pub(super) fn impl_member(&self, class: DefId, method: &str) -> String {
+        let member = self.names.member(method);
+        if self.typeck.has_switch(class, method) {
+            format!("__{member}")
+        } else {
+            member
+        }
     }
 
     /// The superclasses of a class, nearest first, starting with the class itself.
@@ -124,6 +131,9 @@ impl<'a> FileLowerer<'a> {
                     members.push(self.method_member(method, &name)?);
                 }
             }
+            DefKind::Class(c) if self.repr(def) == ClassRepr::Tagged => {
+                parts.push(self.tagged_type(def, c)?);
+            }
             DefKind::Class(c) => {
                 if let Some(base) = c.base {
                     parts.push(Type::Ref(self.luau_name(base)));
@@ -143,7 +153,7 @@ impl<'a> FileLowerer<'a> {
                         {
                             parts.push(Type::Ref(self.luau_name(contract)));
                         }
-                        None if !self.is_plain(def) => {
+                        None if self.repr(def) == ClassRepr::Metatable => {
                             for &method in &block.methods {
                                 if matches!(&self.hir.def(method).kind, DefKind::Fn(f) if f.is_method())
                                 {
@@ -185,6 +195,40 @@ impl<'a> FileLowerer<'a> {
         ))
     }
 
+    /// The type of a tagged class (§4.7): the union of a sealed class's subclasses, or a record
+    /// of a final class's tag and the fields of its whole chain, base first.
+    fn tagged_type(&self, class: DefId, c: &ClassDef) -> Result<Type> {
+        let span = self.hir.def(class).span;
+        if c.modifier == ClassModifier::Sealed {
+            let mut parts: Vec<Type> = self
+                .typeck
+                .hierarchy()
+                .subclasses(class)
+                .iter()
+                .map(|&sub| Type::Ref(self.luau_name(sub)))
+                .collect();
+            return Ok(match parts.len() {
+                0 => Type::Named("never"),
+                1 => parts.remove(0),
+                _ => Type::Union(parts),
+            });
+        }
+        let mut members = vec![(
+            "__tag".to_owned(),
+            Type::Singleton(self.hir.def(class).name.clone()),
+        )];
+        for level in self.chain(class).into_iter().rev() {
+            for &field in &self.class(level)?.fields {
+                let ty = self
+                    .typeck
+                    .field_ty(field)
+                    .ok_or_else(|| Unsupported::new(span, "this field"))?;
+                members.push((self.member_name(field), self.luau_type(ty, span)?));
+            }
+        }
+        Ok(Type::Record(members))
+    }
+
     /// `name: (self: Owner, …) -> R`, a method as a member of its type.
     fn method_member(&self, method: DefId, owner: &str) -> Result<(String, Type)> {
         let super::Signature { mut params, ret } = self.signature(method)?;
@@ -211,7 +255,7 @@ impl<'a> FileLowerer<'a> {
             },
             None,
         )];
-        if !self.is_plain(class) {
+        if self.repr(class) == ClassRepr::Metatable {
             out.push(Stmt::new(
                 StmtKind::Assign {
                     target: Expr::field(Expr::name(name.clone()), "__index"),
@@ -231,7 +275,7 @@ impl<'a> FileLowerer<'a> {
         let span = self.hir.def(class).span;
         let self_ty = Type::Ref(name.clone());
         let mut out = Vec::new();
-        if c.modifier != ClassModifier::Abstract {
+        if !matches!(c.modifier, ClassModifier::Abstract | ClassModifier::Sealed) {
             out.push(Stmt::new(
                 StmtKind::Function(self.constructor(class)?),
                 Some(span),
@@ -251,7 +295,8 @@ impl<'a> FileLowerer<'a> {
                 let Some(body) = f.body else {
                     continue;
                 };
-                let qualified = format!("{name}.{}", self.member_name(method));
+                let member = self.impl_member(class, &self.hir.def(method).name);
+                let qualified = format!("{name}.{member}");
                 let self_param = f.is_method().then(|| self_ty.clone());
                 let function = self.function(method, body, qualified, self_param)?;
                 out.push(Stmt::new(
@@ -260,22 +305,125 @@ impl<'a> FileLowerer<'a> {
                 ));
             }
         }
-        if !self.is_plain(class) {
-            for method in self.typeck.methods(class) {
-                let Some(owner) = method.owner.filter(|&owner| owner != class) else {
-                    continue;
-                };
-                let member = self.names.member(&method.name);
-                out.push(Stmt::new(
-                    StmtKind::Assign {
-                        target: Expr::field(Expr::name(name.clone()), &member),
-                        value: Expr::field(Expr::name(self.luau_name(owner)), &member),
-                    },
-                    None,
-                ));
+        match self.repr(class) {
+            ClassRepr::Metatable => {
+                for method in self.typeck.methods(class) {
+                    let Some(owner) = method.owner.filter(|&owner| owner != class) else {
+                        continue;
+                    };
+                    let member = self.names.member(&method.name);
+                    out.push(Stmt::new(
+                        StmtKind::Assign {
+                            target: Expr::field(Expr::name(name.clone()), &member),
+                            value: Expr::field(Expr::name(self.luau_name(owner)), &member),
+                        },
+                        None,
+                    ));
+                }
             }
+            ClassRepr::Tagged => {
+                for method in self.typeck.methods(class) {
+                    if self.typeck.has_switch(class, &method.name) {
+                        out.push(Stmt::new(
+                            StmtKind::Function(self.switch(class, &method.name)?),
+                            Some(span),
+                        ));
+                    }
+                }
+            }
+            ClassRepr::Plain => {}
         }
         Ok(out)
+    }
+
+    /// The closed-world switch for a method a tagged class introduces (§4.7): it calls the
+    /// implementation each case uses, testing the tags of all but the last group of cases.
+    fn switch(&self, class: DefId, method: &str) -> Result<Function> {
+        let name = self.luau_name(class);
+        let span = self.hir.def(class).span;
+        let intro = self
+            .class(class)?
+            .impls
+            .iter()
+            .filter_map(|&imp| match &self.hir.def(imp).kind {
+                DefKind::Impl(block) if block.contract.is_none() => Some(block.methods.clone()),
+                _ => None,
+            })
+            .flatten()
+            .find(|&def| self.hir.def(def).name == method)
+            .ok_or_else(|| Unsupported::new(span, "this method"))?;
+        let super::Signature { mut params, ret } = self.signature(intro)?;
+        let args: Vec<Expr> = std::iter::once(Expr::name("self"))
+            .chain(params.iter().map(|(param, _)| Expr::name(param.clone())))
+            .collect();
+        params.insert(0, ("self".to_owned(), Type::Ref(name.clone())));
+
+        // The cases grouped by the implementation they use, in source order.
+        let mut groups: Vec<(DefId, Vec<DefId>)> = Vec::new();
+        for leaf in self.typeck.hierarchy().leaves(class) {
+            let owner = self
+                .typeck
+                .methods(leaf)
+                .iter()
+                .find(|m| m.name == method)
+                .and_then(|m| m.owner)
+                .ok_or_else(|| Unsupported::new(span, "a case without an implementation"))?;
+            match groups.iter_mut().find(|(o, _)| *o == owner) {
+                Some((_, cases)) => cases.push(leaf),
+                None => groups.push((owner, vec![leaf])),
+            }
+        }
+        let call = |owner: DefId| {
+            let callee = Expr::field(
+                Expr::name(self.luau_name(owner)),
+                &self.impl_member(owner, method),
+            );
+            let call = Expr::call(callee, args.clone());
+            let kind = if ret.is_some() {
+                StmtKind::Return(Some(call))
+            } else {
+                StmtKind::Call(call)
+            };
+            vec![Stmt::new(kind, None)]
+        };
+        let body = match groups.split_last() {
+            None => vec![Stmt::new(
+                StmtKind::Call(Expr::call(
+                    Expr::name("error"),
+                    vec![Expr::string(format!("`{name}` has no subclasses"))],
+                )),
+                None,
+            )],
+            Some(((last, _), [])) => call(*last),
+            Some(((last, _), rest)) => {
+                let branches = rest
+                    .iter()
+                    .map(|(owner, cases)| {
+                        let test = cases
+                            .iter()
+                            .map(|&case| {
+                                tag_test(Expr::name("self"), self.hir.def(case).name.clone())
+                            })
+                            .reduce(|a, b| Expr::binary(BinOp::Or, a, b))
+                            .unwrap_or_else(|| Expr::new(Luau::Bool(false), None));
+                        (test, call(*owner))
+                    })
+                    .collect();
+                vec![Stmt::new(
+                    StmtKind::If {
+                        branches,
+                        else_body: Some(call(*last)),
+                    },
+                    None,
+                )]
+            }
+        };
+        Ok(Function {
+            name: format!("{name}.{}", self.names.member(method)),
+            params,
+            ret,
+            body,
+        })
     }
 
     fn ctor_body(&self, class: DefId) -> Result<(BodyId, &'a mooncake_sema::hir::CtorBody)> {
@@ -380,17 +528,26 @@ impl<'a> FileLowerer<'a> {
             cx.leave_body(saved);
         }
 
+        let repr = self.repr(class);
+        if repr == ClassRepr::Tagged {
+            entries.insert(
+                0,
+                (
+                    "__tag".to_owned(),
+                    Expr::string(self.hir.def(class).name.clone()),
+                ),
+            );
+        }
         let table = Expr::new(Luau::Constructor(entries), None);
-        let plain = self.is_plain(class);
-        let object = if plain {
-            table
-        } else {
+        let object = if repr == ClassRepr::Metatable {
             let attached = Expr::call(
                 Expr::name("setmetatable"),
                 vec![table, Expr::name(name.clone())],
             );
             let any = Expr::new(Luau::Cast(Box::new(attached), Type::Named("any")), None);
             Expr::new(Luau::Cast(Box::new(any), Type::Ref(name.clone())), None)
+        } else {
+            table
         };
         let inits: Vec<(usize, DefId)> = chain
             .iter()
@@ -408,7 +565,7 @@ impl<'a> FileLowerer<'a> {
             block.push(Stmt::new(
                 StmtKind::Local {
                     name: "self".to_owned(),
-                    ty: plain.then(|| Type::Ref(name.clone())),
+                    ty: (repr != ClassRepr::Metatable).then(|| Type::Ref(name.clone())),
                     value: Some(object),
                 },
                 None,

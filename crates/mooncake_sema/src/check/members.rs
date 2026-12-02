@@ -10,6 +10,7 @@ use crate::codes::{
     ABSTRACT_INSTANTIATION, ABSTRACT_SUPER_CALL, INVALID_ASSIGNMENT, NO_SUCH_MEMBER, NOT_A_VALUE,
     NOT_CALLABLE, WRONG_CALL_FORM,
 };
+use crate::hierarchy::ClassRepr;
 use crate::hir::{ClassModifier, CtorBody, DefId, DefKind, ExprId, ExprKind, Origin, Res};
 use crate::ty::{TyId, TyKind};
 
@@ -73,7 +74,8 @@ impl BodyChecker<'_, '_> {
     }
 
     /// How a call of `method` on a receiver of static type `owner` reaches its implementation:
-    /// statically when it can't be overridden there (§4.6).
+    /// statically when it can't be overridden there (§4.6), else through the metatable or, in a
+    /// tagged hierarchy, the closed-world switch (§4.7).
     fn dispatch(&self, owner: DefId, method: &Method) -> Dispatch {
         let final_class = matches!(
             &self.cx.hir.def(owner).kind,
@@ -82,6 +84,9 @@ impl BodyChecker<'_, '_> {
         match method.owner {
             Some(implementation) if final_class || !method.overridable => {
                 Dispatch::Static(implementation)
+            }
+            _ if self.cx.hierarchy.repr(owner) == ClassRepr::Tagged => {
+                Dispatch::Switch(method.introducer)
             }
             _ => Dispatch::Dynamic,
         }

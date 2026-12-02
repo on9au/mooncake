@@ -1,6 +1,6 @@
 # mooncake — Design (v1)
 
-Status: **design complete, approved for implementation.** Every v1 question (Q1–Q55) is decided;
+Status: **design complete, approved for implementation.** Every v1 question (Q1–Q59) is decided;
 one post-v1 question is open (O1). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -638,7 +638,8 @@ The **class declaration** holds state and construction. Methods live only in **i
   implementation of `m` statically. It's allowed wherever `self` is (methods with a `self`
   parameter and `init` blocks) in a class with a superclass. `super` is never a value on its own.
 * **Final by default.** `open class` allows subclassing. `abstract class` can't be instantiated.
-  `sealed class` is abstract, and its direct subclasses must be in the same file.
+  `sealed class` is abstract, and its direct subclasses must be in the same file. They must be final
+  or sealed themselves (Q56), so every class below a sealed class is one of a fixed set of cases.
 * **Single inheritance.** One superclass, any number of interface impls. In v1, interfaces hold only
   method signatures.
 * **Exact signatures.** An override or interface implementation must match the original's parameter
@@ -668,9 +669,11 @@ allocation (§4.6).
 
 ### 3.6 Sealed classes and `when`
 
-* **Subjects.** `when x { … }` has a subject. `when { cond => … }` is an if-chain.
+* **Subjects.** `when x { … }` has a subject. `when { cond => … }` is an if-chain, so it can't
+  have `is` arms.
 * **Arm conditions:** `is C`, `!is C`, `nil`, `else`, or an expression compared with `==`. Several
-  conditions joined with `,` are or'ed.
+  conditions joined with `,` are or'ed. `!is C` covers every other case, and `nil` when the subject
+  is nullable.
 * **When exhaustiveness is required:**
   * whenever `when` is used as an expression;
   * and also as a statement when the subject is sealed, `Bool` or an engine enum, or a nullable of
@@ -684,8 +687,11 @@ allocation (§4.6).
 * **Engine-class subjects** (`when inst { is Part => … }`) always need an `else`, because the
   engine hierarchy is open.
 * **Redundancy.** An arm that can never match is a warning.
+* **Missing cases** are reported by the highest class with no case covered: `is Polygon` rather
+  than `is Square` and `is Triangle`.
 * **Smart casts.** Each arm sees the subject smart-cast when the subject is a stable variable. A
-  non-variable subject is bound to a hidden temporary first.
+  non-variable subject is bound to a hidden temporary first. An arm with several conditions and
+  the arms after an `is` arm aren't narrowed.
 
 ### 3.7 Name resolution
 
@@ -725,6 +731,14 @@ error[E0410]: cannot test `is Slime` on a value of type `Enemy`
    │       or make `Enemy` sealed if its subclasses are a fixed set
 ```
 
+Two more rules keep tests meaningful:
+
+* **No nullable targets (Q57).** `x is T?` is an error; test for nil separately (`x == nil ||
+  x is T`, or a `nil` arm in `when`).
+* **The test must be able to fail and to pass (Q58).** `T` must be a proper subclass of `x`'s
+  type. A test that always passes for a non-nil value (`s is Shape` on a `Shape?`) or never passes
+  (`c is Square` on a `Circle`) is an error (E0411); for the first, compare with `nil` instead.
+
 Upcasts are always implicit. §10 explains the reasoning and the plan for engine types.
 
 #### 3.8.1 Type-specialized fast paths: `specialize` (Q28)
@@ -754,11 +768,14 @@ fn totalArea(shapes: Array<HasArea>) -> Number {
    catch. Deleting every fast arm must leave a correct program.
 2. **Targets must be concrete.** Allowed targets are final user classes, sealed leaves and engine
    classes. A fast path is about one concrete representation. Abstract or open targets would just be
-   a type switch under another name.
+   a type switch under another name. As with `is`, a target must be a proper subclass of the
+   subject's type and can't be nullable.
 3. **A justification comment is mandatory.** A `// FAST PATH: <reason>` comment must sit directly
    above the `specialize`, or compilation fails. Comments are visible to the compiler because the
    syntax tree is lossless (Q22). The comment makes reviewers see each fast path, and a project-wide
-   grep lists all of them.
+   grep lists all of them. Precisely (Q59): the run of `//` lines that ends on the line directly
+   above the line holding `specialize` must start with `// FAST PATH:`, and the reason after it
+   must not be empty. It may continue on the run's later lines. A blank line ends the run.
 4. **Optional verification (later).** A `--verify-specializations` build would run both arms and
    assert equal results. It applies when both arms are side-effect-free expressions with
    `==`-comparable results. That catches a fast path that has drifted from the generic one.
@@ -1352,9 +1369,18 @@ end
 * **Intermediate sealed classes** become unions of their leaves. `x is Polygon` becomes
   `(x.__tag == "Square" or x.__tag == "Tri")`.
 * **Fields declared on the sealed base** are emitted into every leaf.
+* **The switch** for an overridable method lives in the table of the class that introduced it and
+  groups the cases by the implementation they use. A call through a sealed type is
+  `Introducer.m(x)`. If that class also has an implementation of its own, the implementation is
+  emitted as `Introducer.__m`, which `super.m()` and static calls use.
+* **Nullable values** get a nil check first: `s ~= nil and s.__tag == "Circle"`.
+* **Old solver limits** (verified). It rejects writing a field through a union, so
+  `self.hp = v` on a sealed type is written `(self :: any).hp = v`. It doesn't refine through a
+  nil check combined with several tags (`s ~= nil and (a or b)`), nor in a final `else` after a
+  nil-checked tag test. The checker records casts for those reads.
 * **Fallback.** If the conditions above aren't met, the hierarchy uses the §4.6 form, and `when`
   compares `getmetatable(s :: any)` against each leaf class table. The `:: any` is needed for the
-  old solver (verified).
+  old solver (verified). Luau doesn't refine on these comparisons, so narrowed reads are cast.
 * **Bonus.** Tagged values have no metatable, so they survive Actor messaging intact (§11).
 
 ### 4.8 Engine interop
@@ -1850,6 +1876,10 @@ let path = await pool.solve(req);
 | Q53 | Comparing a smart-cast, non-nil local with `nil` is a warning; on a never-nullable type it stays an error (§3.4) |
 | Q54 | When a class inherits an implementation of `I`, `impl I for C` is an override block over any subset of `I`'s methods (§3.5) |
 | Q55 | A method in `impl I for C` or `impl Base for C` can't be written `pub`; it takes the visibility of what it implements (§3.5) |
+| Q56 | A sealed class's subclasses must be final or sealed, so its cases are a fixed set of concrete leaves (§3.5) |
+| Q57 | `is` and `specialize` can't name a nullable type; nil is tested separately (§3.8) |
+| Q58 | A type test that always passes for a non-nil value, or never passes, is an error (§3.8) |
+| Q59 | The `// FAST PATH:` comment is the first line of the run of `//` lines directly above the line holding `specialize`; its reason may continue on the next lines (§3.8.1) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

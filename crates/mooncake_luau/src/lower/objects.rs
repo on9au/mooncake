@@ -84,9 +84,8 @@ impl BodyLowerer<'_, '_> {
         else {
             return Err(Unsupported::new(span, "this call"));
         };
-        let name = self.file.names.member(name);
         if safe {
-            return self.safe_call(call, base, args, SafeMethod::Object(&name, dispatch), out);
+            return self.safe_call(call, base, args, SafeMethod::Object(name, dispatch), out);
         }
         let (receiver, args) = if matches!(body.expr(base).kind, ExprKind::Super) {
             (Expr::name("self"), self.lower_operands(args, out)?)
@@ -97,26 +96,34 @@ impl BodyLowerer<'_, '_> {
             (receiver, values)
         };
         Ok(self
-            .object_call(receiver, &name, args, dispatch)
+            .object_call(receiver, name, args, dispatch)
             .with_span(span))
     }
 
-    /// `Owner.m(receiver, args)` for a static call, `receiver:m(args)` for a dynamic one.
+    /// The call of method `method` (its mooncake name): `Owner.m(receiver, args)` for a static
+    /// call, `receiver:m(args)` for a dynamic one, and `Introducer.m(receiver, args)` through a
+    /// tagged hierarchy's switch.
     pub(super) fn object_call(
         &self,
         receiver: Expr,
-        name: &str,
+        method: &str,
         args: Vec<Expr>,
         dispatch: Dispatch,
     ) -> Expr {
+        let args_with = |receiver| std::iter::once(receiver).chain(args.clone()).collect();
         match dispatch {
             Dispatch::Static(owner) => {
+                let member = self.file.impl_member(owner, method);
                 let owner = Expr::name(self.member_name(owner));
-                let args = std::iter::once(receiver).chain(args).collect();
-                Expr::call(Expr::field(owner, name), args)
+                Expr::call(Expr::field(owner, &member), args_with(receiver))
+            }
+            Dispatch::Switch(introducer) => {
+                let member = self.file.names.member(method);
+                let introducer = Expr::name(self.member_name(introducer));
+                Expr::call(Expr::field(introducer, &member), args_with(receiver))
             }
             Dispatch::Dynamic => Expr::new(
-                Luau::MethodCall(Box::new(receiver), name.to_owned(), args),
+                Luau::MethodCall(Box::new(receiver), self.file.names.member(method), args),
                 None,
             ),
         }

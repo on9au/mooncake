@@ -4,9 +4,8 @@
 //! function, a built-in method or a constructor) and records how each `for` loop iterates, so
 //! lowering needs no type logic of its own.
 //!
-//! Classes, interfaces, nullable operators, `is`, `specialize`, `await` and `?` belong to later
-//! milestones. Expressions that use them get type `{error}` without a diagnostic, so the rest of
-//! the body is still checked; lowering rejects them.
+//! `await`, `?` and engine types belong to later milestones. Expressions that use them get type
+//! `{error}` without a diagnostic, so the rest of the body is still checked; lowering rejects them.
 
 mod body;
 mod call;
@@ -15,12 +14,14 @@ mod control;
 mod flow;
 mod members;
 mod nullable;
+mod type_test;
 
 use mooncake_span::{Diagnostic, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::builtin::Builtin;
 use crate::codes::{NO_VALUE, NULLABLE_ELEMENT, WRONG_TYPE_ARG_COUNT};
+use crate::hierarchy::{ClassRepr, Hierarchy};
 use crate::hir::{
     BodyId, BodyOwner, BodyRoot, DefId, DefKind, ExprId, Hir, LocalId, StmtId, TypeRef,
 };
@@ -45,6 +46,7 @@ pub struct Typeck {
     class_methods: FxHashMap<DefId, Vec<ClassMethod>>,
     field_tys: FxHashMap<DefId, TyId>,
     ctor_params: FxHashMap<DefId, Vec<TyId>>,
+    hierarchy: Hierarchy,
 }
 
 impl Typeck {
@@ -72,6 +74,21 @@ impl Typeck {
     pub fn methods(&self, class: DefId) -> &[ClassMethod] {
         self.class_methods.get(&class).map_or(&[], Vec::as_slice)
     }
+
+    /// The user class hierarchy.
+    pub fn hierarchy(&self) -> &Hierarchy {
+        &self.hierarchy
+    }
+
+    /// Whether a class's table holds the closed-world switch for one of its methods: the class
+    /// is tagged, introduced the method and lets subclasses override it (§4.7).
+    pub fn has_switch(&self, class: DefId, method: &str) -> bool {
+        self.hierarchy.repr(class) == ClassRepr::Tagged
+            && self
+                .methods(class)
+                .iter()
+                .any(|m| m.name == method && m.introducer == class && m.overridable)
+    }
 }
 
 /// A function's parameter and result types.
@@ -97,9 +114,15 @@ pub struct BodyTypes {
     casts: FxHashMap<ExprId, TyId>,
     fields: FxHashMap<ExprId, DefId>,
     upcasts: FxHashSet<ExprId>,
+    type_tests: FxHashMap<TestSite, TypeTest>,
 }
 
 impl BodyTypes {
+    /// The runtime test of a valid `is` test or `specialize` arm.
+    pub fn type_test(&self, site: TestSite) -> Option<&TypeTest> {
+        self.type_tests.get(&site)
+    }
+
     /// The type of an expression.
     ///
     /// # Panics
@@ -157,6 +180,33 @@ impl BodyTypes {
     }
 }
 
+/// Where a type test is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TestSite {
+    /// `x is T` or `x !is T`.
+    Is(ExprId),
+    /// An `is T` or `!is T` condition of a `when` arm, by the arm's body and the condition's
+    /// position in the arm.
+    WhenArm {
+        /// The arm's body.
+        body: ExprId,
+        /// The condition's position.
+        cond: usize,
+    },
+    /// The `is T` arm of a `specialize` with this body.
+    Specialize(ExprId),
+}
+
+/// What a valid type test checks at run time (§3.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeTest {
+    /// The concrete classes whose objects pass: the target's leaves. Their representation
+    /// decides how the test is written.
+    pub classes: Vec<DefId>,
+    /// Whether the tested value may be nil where it's tested.
+    pub nullable: bool,
+}
+
 /// What a call expression calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CallRes {
@@ -181,6 +231,9 @@ pub enum Dispatch {
     Static(DefId),
     /// Through the object's metatable: `x:m(…)`.
     Dynamic,
+    /// Through the closed-world switch generated for a tagged hierarchy (§4.7), which lives in
+    /// the table of the class that introduced the method: `Introducer.m(x, …)`.
+    Switch(DefId),
 }
 
 /// A method as a class sees it, for lowering.
@@ -190,6 +243,10 @@ pub struct ClassMethod {
     pub name: String,
     /// The class whose implementation the class uses, `None` while it's abstract.
     pub owner: Option<DefId>,
+    /// The class or interface that introduced it.
+    pub introducer: DefId,
+    /// Whether subclasses may override it.
+    pub overridable: bool,
 }
 
 /// How a `for` loop iterates.
@@ -215,6 +272,7 @@ pub fn check(hir: &Hir) -> Checked {
         bodies: FxHashMap::default(),
         classes: FxHashMap::default(),
         interfaces: FxHashMap::default(),
+        hierarchy: Hierarchy::new(hir),
     };
     checker.validate_annotations();
     checker.collect_sigs();
@@ -244,6 +302,7 @@ pub fn check(hir: &Hir) -> Checked {
             class_methods: checker.class_method_lists(),
             field_tys: checker.field_types(),
             ctor_params: checker.ctor_param_types(),
+            hierarchy: checker.hierarchy,
             tcx: checker.tcx,
             sigs: checker.sigs,
             bodies: checker.bodies,
@@ -271,6 +330,8 @@ struct Checker<'h> {
     classes: FxHashMap<DefId, classes::Members>,
     /// The methods of each interface by name, its super-interfaces' included.
     interfaces: FxHashMap<DefId, FxHashMap<String, DefId>>,
+    /// The user class hierarchy.
+    hierarchy: Hierarchy,
 }
 
 impl Checker<'_> {
@@ -597,6 +658,8 @@ impl Checker<'_> {
                     .map(|(name, m)| ClassMethod {
                         name: name.clone(),
                         owner: m.owner,
+                        introducer: m.introducer,
+                        overridable: m.overridable,
                     })
                     .collect();
                 methods.sort_by(|a, b| a.name.cmp(&b.name));

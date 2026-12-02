@@ -18,6 +18,9 @@ pub(crate) struct Printer<'db> {
     comment_name: Option<String>,
     /// The 1-based source line of the statement that starts the current output line.
     line_source: Option<u32>,
+    /// Whether the statement being printed ends with `;`, because the next one starts with `(`
+    /// and would otherwise read as a call of its last expression.
+    separate: bool,
 }
 
 impl<'db> Printer<'db> {
@@ -31,6 +34,7 @@ impl<'db> Printer<'db> {
             mappings: Vec::new(),
             comment_name,
             line_source: None,
+            separate: false,
         }
     }
 
@@ -92,7 +96,7 @@ impl<'db> Printer<'db> {
     /// Prints a file's top-level statements, with blank lines around functions.
     pub(crate) fn chunk(&mut self, stmts: &[Stmt]) {
         let mut prev: Option<&Stmt> = None;
-        for stmt in stmts {
+        for (index, stmt) in stmts.iter().enumerate() {
             if let Some(prev) = prev {
                 let forward = |s: &Stmt| {
                     matches!(
@@ -120,15 +124,15 @@ impl<'db> Printer<'db> {
                     self.newline();
                 }
             }
-            self.stmt(stmt);
+            self.stmt_before(stmt, stmts.get(index + 1));
             prev = Some(stmt);
         }
     }
 
     fn block(&mut self, stmts: &[Stmt]) {
         self.indent += 1;
-        for stmt in stmts {
-            self.stmt(stmt);
+        for (index, stmt) in stmts.iter().enumerate() {
+            self.stmt_before(stmt, stmts.get(index + 1));
         }
         self.indent -= 1;
     }
@@ -268,7 +272,17 @@ impl<'db> Printer<'db> {
             StmtKind::Break => self.write("break"),
             StmtKind::Continue => self.write("continue"),
         }
+        if std::mem::take(&mut self.separate) {
+            self.write(";");
+        }
         self.newline();
+    }
+
+    /// Prints `stmt`, ending it with `;` when `next` starts with `(`.
+    fn stmt_before(&mut self, stmt: &Stmt, next: Option<&Stmt>) {
+        self.separate = next.is_some_and(starts_with_paren);
+        self.stmt(stmt);
+        self.separate = false;
     }
 
     fn function(&mut self, function: &Function) {
@@ -521,7 +535,10 @@ impl<'db> Printer<'db> {
         match ty {
             Type::Named(name) => self.write(name),
             Type::Optional(inner) => {
-                let parens = matches!(**inner, Type::Function { .. } | Type::Intersection(_));
+                let parens = matches!(
+                    **inner,
+                    Type::Function { .. } | Type::Intersection(_) | Type::Union(_)
+                );
                 if parens {
                     self.write("(");
                 }
@@ -553,6 +570,15 @@ impl<'db> Printer<'db> {
                 }
             }
             Type::Ref(name) => self.write(name),
+            Type::Singleton(text) => self.write(&quote(text)),
+            Type::Union(parts) => {
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        self.write(" | ");
+                    }
+                    self.ty(part);
+                }
+            }
             Type::Intersection(parts) => {
                 for (index, part) in parts.iter().enumerate() {
                     if index > 0 {
@@ -582,6 +608,29 @@ impl<'db> Printer<'db> {
                 self.write("}");
             }
         }
+    }
+}
+
+/// Whether a statement's text starts with `(`: an assignment or call whose leftmost expression
+/// isn't a name, such as `(x :: any).f = v`.
+fn starts_with_paren(stmt: &Stmt) -> bool {
+    fn leftmost(expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Name(_) => false,
+            ExprKind::Field(base, _)
+            | ExprKind::Index(base, _)
+            | ExprKind::Call(base, _)
+            | ExprKind::MethodCall(base, ..) => leftmost(base),
+            // Anything else is printed in parentheses where a prefix expression is needed.
+            _ => true,
+        }
+    }
+    match &stmt.kind {
+        StmtKind::Assign { target, .. } | StmtKind::CompoundAssign { target, .. } => {
+            leftmost(target)
+        }
+        StmtKind::Call(call) => leftmost(call),
+        _ => false,
     }
 }
 

@@ -311,7 +311,15 @@ mod tests {
                       open class Cell(pub let v: Int) { pub let mut n: Int = v; }\n\
                       impl Cell { open fn get(self) -> Int { self.n } fn bump(self) { self.n += 1; } }\n\
                       class Sub(v: Int) : Cell(v * 2) { init { self.bump(); } }\n\
-                      impl Cell for Sub { fn get(self) -> Int { super.get() + 1 } }\n";
+                      impl Cell for Sub { fn get(self) -> Int { super.get() + 1 } }\n\
+                      sealed class Sh { pub let mut k: Int = 0; }\n\
+                      impl Sh { pub abstract fn area(self) -> Int; pub open fn d(self) -> Int { 1 } }\n\
+                      class Ci(pub let r: Int) : Sh();\n\
+                      impl Sh for Ci { fn area(self) -> Int { self.r } fn d(self) -> Int { super.d() + 1 } }\n\
+                      sealed class Po : Sh();\n\
+                      class Sq(pub let s: Int) : Po();\n\
+                      impl Sh for Sq { fn area(self) -> Int { self.s * self.s } }\n\
+                      let mut sh: Sh? = Ci(2);\nlet t: Sh = Sq(3);\n";
         let fragments = [
             "let a = 1;",
             "b += a;",
@@ -347,6 +355,16 @@ mod tests {
             "let o = when ns { nil => 0, \"v\" => 1, else => ns.len() };",
             "nm = if b > 2 { nil } else { b };",
             "for i in 0..2 { if nm == nil { continue; } b += nm; }",
+            "if sh is Ci { print(sh.r); }",
+            "let u = when sh { nil => 0, is Ci => sh.r, is Sq => sh.s };",
+            "when t { is Po => print(t.area()), is Ci => { b += t.r; } }",
+            "sh = if b > 2 { nil } else { t };",
+            "if t !is Ci { b += t.d(); }",
+            "let v = when t { is Ci, is Sq => 1 };",
+            "// FAST PATH: squares are common.\nlet p = specialize t { is Sq => t.s, else => t.area() };",
+            "t.k = sh?.area() ?: 0;",
+            "while sh is Ci { sh = nil; }",
+            "let o = when sh { !is Sq => 1, else => 2 } + (if sh is Po { sh.k } else { 0 });",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()

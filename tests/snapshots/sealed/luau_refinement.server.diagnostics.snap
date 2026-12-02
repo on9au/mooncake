@@ -1,0 +1,17 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/sealed/luau_refinement.server.mc
+---
+warning[W0304]: this comparison is always the same: the value isn't nil here
+    ╭─[ sealed/luau_refinement.server.mc:29:5 ]
+    │
+ 28 │ let size = when shape {
+    │                 ──┬──  
+    │                   ╰──── this is a `Shape` here, after earlier checks
+ 29 │     nil => 0,
+    │     ─┬─  
+    │      ╰─── compared with `nil` here
+    │ 
+    │ Help: remove the comparison
+────╯

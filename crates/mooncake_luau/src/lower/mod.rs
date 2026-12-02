@@ -10,10 +10,11 @@ mod expr;
 mod nullable;
 mod objects;
 mod stmt;
+mod type_test;
 
 use mooncake_sema::hir::{
-    Body, BodyId, BodyRoot, ClassModifier, DefId, DefKind, ExprKind, FileRole, Hir, LocalId,
-    Origin, Res, Visibility,
+    Body, BodyId, BodyRoot, DefId, DefKind, ExprKind, FileRole, Hir, LocalId, Origin, Res,
+    Visibility,
 };
 use mooncake_sema::ty::{TyCtx, TyId, TyKind};
 use mooncake_sema::{BodyTypes, Typeck};
@@ -42,15 +43,7 @@ pub(crate) fn lower_file(hir: &Hir, typeck: &Typeck, file: FileId) -> Result<Vec
                 Some(body) => functions.push((item, body)),
                 None => return Err(Unsupported::new(def.span, "functions without a body")),
             },
-            DefKind::Class(c) if c.modifier == ClassModifier::Sealed => {
-                return Err(Unsupported::new(def.span, "sealed classes"));
-            }
-            DefKind::Class(c) => {
-                if c.base.is_some_and(|base| {
-                    matches!(&hir.def(base).kind, DefKind::Class(b) if b.modifier == ClassModifier::Sealed)
-                }) {
-                    return Err(Unsupported::new(def.span, "sealed classes"));
-                }
+            DefKind::Class(_) => {
                 classes.push(item);
                 types.push(item);
             }

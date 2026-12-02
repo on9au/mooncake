@@ -5,14 +5,13 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 ## Project state
 
-- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q55) is decided. One post-v1
+- The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q59) is decided. One post-v1
   question is open (O1, `?.` versus Result `?`), to settle before M11.
-- M0 to M6 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with line/column
+- M0 to M7 are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with line/column
   lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer and parser
   in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution and type
-  checking with smart casts and classes in `mooncake_sema`, and code generation in
-  `mooncake_luau`. M7 (sealed classes, `when` over them, `is` and `specialize`) is next
-  (DESIGN.md §8).
+  checking with smart casts, classes and sealed classes in `mooncake_sema`, and code generation in
+  `mooncake_luau`. M8 (engine bindings) is next (DESIGN.md §8).
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -24,8 +23,8 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   Its result, `Typeck`, holds per-body side tables lowering reads: expression and local types,
   what each call calls (`CallRes`), how each loop iterates (`LoopKind`), which `when`s are
   exhaustive without `else` or have unreachable arms, and which local reads need a cast.
-  `specialize`, `await`, `?` and engine types get type `{error}` silently in the checker;
-  lowering stops at them, and at sealed classes and `is`, with `Unsupported`.
+  `await`, `?` and engine types get type `{error}` silently in the checker; lowering stops at
+  them, and at type tests of engine classes, with `Unsupported`.
 - **Smart casts (M5)** live in `check/flow.rs`: the checker carries `Facts` (narrowed local types)
   through each body. `condition` splits them into the states where a condition is true and
   false; branches join with `join_branches`; loops drop facts of locals they assign;
@@ -44,8 +43,19 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   tables, `C.new` (every class's field initializers inlined, superclass arguments evaluated
   once) and `__init` helpers; `lower/objects.rs` handles field reads and method calls.
   `BodyLowerer::enter_body` lowers a base class's constructor expressions inside a subclass's
-  `new`. Sealed classes (tagged tables) and `is` lowering are M7; `is` already narrows in the
-  checker.
+  `new`.
+- **Sealed classes (M7).** `hierarchy.rs` (`Typeck::hierarchy`) knows each user class's
+  subclasses, the leaves (concrete cases) below a class and its `ClassRepr`: `Plain`,
+  `Metatable` or `Tagged` (§4.7). `check/type_test.rs` decides which `is` tests and `specialize`
+  arms are allowed (E0410 to E0414) and records a `TypeTest` (the leaf classes, and whether the
+  value may be nil) per `TestSite`; `check/control.rs` computes `when` coverage over sealed
+  leaves and checks `specialize`. Calls of overridable methods on a tagged sealed type get
+  `Dispatch::Switch(introducer)`; `Typeck::has_switch` says which class tables hold a switch,
+  and an implementation in such a table is renamed `__m`. The resolver reports E0222 (open
+  subclass of a sealed class), E0412 (missing `// FAST PATH:`) and E0415. Lowering: tagged types,
+  constructors and switches in `lower/classes.rs`, tests in `lower/type_test.rs`, `when` and
+  `specialize` chains in `lower/expr.rs`. Whether Luau sees a test's narrowing is decided by
+  `test_visible` and `guards_nil`; keep them in line with what lowering writes.
 - **Code generation (M4)** is `mooncake_luau::lower`: `lower/` builds a Luau AST (`ast.rs`) and
   `print.rs` writes it tab-indented while recording Source Map v3 mappings. `lower_expr` returns
   a value and pushes needed statements into a `Block`, which drops dead code after `return`,
@@ -163,8 +173,8 @@ These are tested facts; don't re-derive them.
   on `x:IsA("Part")`. It doesn't refine on metatable comparisons, so codegen emits casts there.
 - **Arrays:** Luau arrays are invariant, and `{ read T }` works only in the new solver. Covariant
   `Array` upcasts therefore emit `:: any`.
-- **Parsing:** a statement that starts with `(` on a new line is parsed as a new statement, not a
-  call.
+- **Parsing:** a statement that starts with `(` right after one that ends in an expression is a
+  syntax error ("Ambiguous syntax"), so the printer ends the earlier statement with `;`.
 - **Multi-return Results:** functions typed `(boolean, T | E)`, with a cast after the `ok` check,
   pass both solvers.
 - **M4 lowering patterns** pass strict mode under both solvers: typed forward declarations
@@ -184,6 +194,13 @@ These are tested facts; don't re-derive them.
 - **Classes (M6):** the §4.6 shapes pass both solvers: intersection types, flattened method
   tables, `(setmetatable(t, C) :: any) :: C`, `C.__init(self, …)` helpers, static `Owner.m(x)` and
   `x:m()` calls, and refinement on property paths (`if self.f ~= nil then self.f.x`).
+- **Sealed classes (M7):** tagged unions (`type Shape = Circle | Polygon`, records with
+  `__tag: "Circle"`) built from table literals pass both solvers, as do reading fields through the
+  union and the switch functions. Both solvers refine on `s.__tag == "A"`, `~=`, `or` chains of
+  tags, `s ~= nil and s.__tag == "A"`, `s == nil or s.__tag ~= "A"`, in `if`-expressions, and by
+  elimination in a final `else`. The old solver rejects writing a field through the union (cast
+  the object to `any`), doesn't refine through `s ~= nil and (a or b)`, and doesn't eliminate in
+  a final `else` after `s ~= nil and s.__tag == "A"`. `getmetatable(nil)` returns nil.
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

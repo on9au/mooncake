@@ -259,12 +259,21 @@ impl BodyChecker<'_, '_> {
             }
             ExprKind::Is {
                 expr: tested,
-                ref ty,
                 negated,
+                ..
             } => {
                 self.expr(expr, Expect::Infer);
                 let unchanged = self.facts.clone();
-                self.narrow_to_type(tested, ty);
+                let site = super::TestSite::Is(expr);
+                if let (Some(&ty), Some(test)) = (
+                    self.test_narrowing.get(&expr),
+                    self.types.type_test(site).cloned(),
+                ) {
+                    let seen = visible && self.test_visible(tested, &test);
+                    self.narrow_tested(tested, ty, seen);
+                } else if let Some(&ty) = self.test_narrowing.get(&expr) {
+                    self.narrow_tested(tested, ty, false);
+                }
                 let narrowed = std::mem::replace(&mut self.facts, unchanged.clone());
                 if negated {
                     Branches {
@@ -336,9 +345,9 @@ impl BodyChecker<'_, '_> {
         side: ExprId,
         other: ExprId,
     ) -> (Option<TyId>, Option<TyId>) {
-        let tcx = &self.cx.tcx;
         let current = self.types.expr(side);
         let other_ty = self.types.expr(other);
+        let tcx = &self.cx.tcx;
         if !tcx.is_nullable(current) || current == tcx.nil {
             return (None, None);
         }
@@ -456,6 +465,7 @@ impl BodyChecker<'_, '_> {
                 ExprKind::Block { stmts, .. } => !stmts.is_empty(),
                 ExprKind::If { .. }
                 | ExprKind::When { .. }
+                | ExprKind::Specialize { .. }
                 | ExprKind::Return(_)
                 | ExprKind::Break
                 | ExprKind::Continue
@@ -464,6 +474,9 @@ impl BodyChecker<'_, '_> {
                     op: BinaryOp::Elvis,
                     ..
                 } => true,
+                // A test that reads its value more than once saves a value that isn't a place in a
+                // temporary first.
+                ExprKind::Is { expr: tested, .. } => !self.is_place_path(*tested),
                 ExprKind::Call { callee, .. } => match &body.expr(*callee).kind {
                     ExprKind::Field { name, .. } => matches!(
                         name.as_str(),
@@ -494,6 +507,21 @@ impl BodyChecker<'_, '_> {
             !hoists
         });
         hoists
+    }
+
+    /// Whether an expression lowers to a local, `self` or a field path from one, which lowering
+    /// may read twice without saving it first.
+    pub(super) fn is_place_path(&self, expr: ExprId) -> bool {
+        match &self.body.expr(expr).kind {
+            ExprKind::Path {
+                res: Res::Local(_), ..
+            }
+            | ExprKind::SelfRef => true,
+            ExprKind::Field {
+                base, safe: false, ..
+            } => self.is_place_path(*base),
+            _ => false,
+        }
     }
 
     /// Whether the generated code for a `Never` expression visibly ends its block for Luau:
@@ -539,6 +567,10 @@ impl BodyChecker<'_, '_> {
                 subject.is_some_and(|s| never(s) && self.visibly_diverges(s))
                     || (!arms.is_empty() && arms.iter().all(|arm| self.visibly_diverges(arm.body)))
             }
+            ExprKind::Specialize { subject, arms } => {
+                (never(*subject) && self.visibly_diverges(*subject))
+                    || (!arms.is_empty() && arms.iter().all(|arm| self.visibly_diverges(arm.body)))
+            }
             ExprKind::Binary { lhs, rhs, .. } => {
                 (never(*lhs) && self.visibly_diverges(*lhs))
                     || (never(*rhs) && self.visibly_diverges(*rhs))
@@ -556,16 +588,4 @@ enum Leaf {
     Condition,
     /// An operand of `&&`, `||` or `!`.
     Operand,
-}
-
-impl BodyChecker<'_, '_> {
-    /// Narrows `expr`'s place to the type an `is` test names, from here on. Lowering of `is`
-    /// comes with sealed classes, so whether Luau sees it doesn't matter yet.
-    pub(super) fn narrow_to_type(&mut self, expr: ExprId, ty: &crate::hir::TypeRef) {
-        let Some((place, declared)) = self.place_of(expr) else {
-            return;
-        };
-        let narrowed = self.cx.lower_ty(ty);
-        self.narrow(place, declared, narrowed, false);
-    }
 }

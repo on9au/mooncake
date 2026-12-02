@@ -7,13 +7,15 @@ mod builtin;
 mod check;
 mod codes;
 mod dump;
+pub mod hierarchy;
 pub mod hir;
 mod resolve;
 pub mod ty;
 
 pub use builtin::Builtin;
 pub use check::{
-    BodyTypes, CallRes, Checked, ClassMethod, Dispatch, FnSig, LoopKind, Typeck, check,
+    BodyTypes, CallRes, Checked, ClassMethod, Dispatch, FnSig, LoopKind, TestSite, TypeTest,
+    Typeck, check,
 };
 pub use codes::CODES;
 pub use dump::dump_file;

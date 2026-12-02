@@ -1,0 +1,27 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/sealed/errors/cases.mc
+---
+error[E0222]: `Blob` extends the sealed class `Shape`, so it can't be open
+   ╭─[ sealed/errors/cases.mc:8:12 ]
+   │
+ 8 │ open class Blob : Shape();
+   │            ──┬─   ──┬──  
+   │              ╰─────────── declared open
+   │                     │    
+   │                     ╰──── `Shape` is sealed
+   │ 
+   │ Help: remove `open` to make `Blob` final, or declare it `sealed` to give it subclasses of its own
+───╯
+error[E0222]: `Splat` extends the sealed class `Polygon`, so it can't be abstract
+   ╭─[ sealed/errors/cases.mc:9:16 ]
+   │
+ 9 │ abstract class Splat : Polygon();
+   │                ──┬──   ───┬───  
+   │                  ╰────────────── declared abstract
+   │                           │     
+   │                           ╰───── `Polygon` is sealed
+   │ 
+   │ Help: remove `abstract` to make `Splat` final, or declare it `sealed` to give it subclasses of its own
+───╯

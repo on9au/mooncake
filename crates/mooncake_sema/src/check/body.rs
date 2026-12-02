@@ -44,6 +44,8 @@ pub(super) struct BodyChecker<'c, 'h> {
     pub(super) self_ty: Option<TyId>,
     /// Reads of nullable `let mut` fields by span, which can't be smart-cast (§3.4).
     pub(super) mutable_fields: FxHashMap<Span, String>,
+    /// The type each `is` expression narrows its value to when it passes.
+    pub(super) test_narrowing: FxHashMap<ExprId, TyId>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -63,6 +65,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 casts: FxHashMap::default(),
                 fields: FxHashMap::default(),
                 upcasts: FxHashSet::default(),
+                type_tests: FxHashMap::default(),
             },
             ret: unit,
             fn_name: None,
@@ -70,6 +73,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             facts: Facts::default(),
             self_ty: None,
             mutable_fields: FxHashMap::default(),
+            test_narrowing: FxHashMap::default(),
         }
     }
 
@@ -340,11 +344,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 self.expr(*inner, Expect::Infer);
                 self.cx.tcx.error
             }
-            // Which `is` tests are allowed is checked with sealed classes (§3.8).
-            ExprKind::Is { expr: inner, .. } => {
-                self.expr(*inner, Expect::Infer);
-                self.cx.tcx.bool
-            }
+            ExprKind::Is {
+                expr: inner, ty, ..
+            } => self.is_expr(id, *inner, ty),
             ExprKind::Unary { op, expr } => self.unary(*op, *expr),
             ExprKind::Binary { op, lhs, rhs } => self.binary(id, *op, *lhs, *rhs, expect),
             ExprKind::Range { start, end, .. } => {
@@ -361,19 +363,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 else_branch,
             } => self.if_expr(*cond, *then, *else_branch, expect, span),
             ExprKind::When { subject, arms } => self.when(id, *subject, arms, expect, span),
-            ExprKind::Specialize { subject, arms } => {
-                self.expr(*subject, Expect::Infer);
-                let entry = self.facts.clone();
-                for arm in arms {
-                    // A fast arm sees the subject as its type.
-                    if let Some(ty) = &arm.ty {
-                        self.narrow_to_type(*subject, ty);
-                    }
-                    self.expr(arm.body, Expect::Discard);
-                    self.facts = entry.clone();
-                }
-                self.cx.tcx.error
-            }
+            ExprKind::Specialize { subject, arms } => self.specialize(*subject, arms, expect),
             ExprKind::Return(value) => {
                 self.return_expr(*value, span);
                 self.cx.tcx.never

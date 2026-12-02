@@ -122,14 +122,17 @@ fn build_skips_files_with_errors() {
 fn unsupported_features_are_reported_with_their_location() {
     let root = project(
         "unsupported",
-        &[("src/shapes.mc", "pub sealed class Shape;\n")],
+        &[(
+            "src/wait.mc",
+            "fn pause() {}\n\nfn run() {\n    await pause();\n}\n",
+        )],
     );
     let out = mooncake(&root, &["build"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.starts_with(
-            "error: src/shapes.mc:1:18: sealed classes aren't supported by code generation yet\n"
+            "error: src/wait.mc:4:5: `await` expressions aren't supported by code generation yet\n"
         ),
         "{stderr}"
     );

@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::Resolver;
 use crate::codes::{
     DUPLICATE_IMPL, FINAL_SUPERCLASS, IMPL_NOT_ANCESTOR, INHERITANCE_CYCLE, INVALID_SUPERTYPE,
-    MISSING_SUPER_IMPL,
+    MISSING_SUPER_IMPL, OPEN_SEALED_CASE,
 };
 use crate::hir::{ClassModifier, DefId, DefKind, Origin, TypeRef};
 
@@ -43,6 +43,7 @@ impl Resolver<'_> {
             return;
         };
         let origin = c.origin;
+        let modifier = c.modifier;
         let Some(TypeRef::Path {
             def: base, span, ..
         }) = c.superclass.clone()
@@ -52,7 +53,8 @@ impl Resolver<'_> {
         let base_name = self.hir.path(base);
         let problem = match (&self.hir.def(base).kind, origin) {
             (DefKind::Class(b), Origin::User) if b.origin == Origin::User => {
-                if b.modifier == ClassModifier::Final {
+                let base_modifier = b.modifier;
+                if base_modifier == ClassModifier::Final {
                     let base_span = self.hir.def(base).span;
                     self.error(
                         Diagnostic::error(
@@ -65,6 +67,33 @@ impl Resolver<'_> {
                         .with_help(format!(
                             "classes are final by default; declare `{base_name}` as `open`, \
                              `abstract` or `sealed`"
+                        )),
+                    );
+                }
+                if base_modifier == ClassModifier::Sealed
+                    && matches!(modifier, ClassModifier::Open | ClassModifier::Abstract)
+                {
+                    let name = self.hir.def(class).name.clone();
+                    let class_span = self.hir.def(class).span;
+                    let written = if modifier == ClassModifier::Open {
+                        "open"
+                    } else {
+                        "abstract"
+                    };
+                    self.error(
+                        Diagnostic::error(
+                            OPEN_SEALED_CASE,
+                            class_span,
+                            format!(
+                                "`{name}` extends the sealed class `{base_name}`, so it can't be \
+                                 {written}"
+                            ),
+                        )
+                        .with_label(class_span, format!("declared {written}"))
+                        .with_label(span, format!("`{base_name}` is sealed"))
+                        .with_help(format!(
+                            "remove `{written}` to make `{name}` final, or declare it `sealed` to \
+                             give it subclasses of its own"
                         )),
                     );
                 }

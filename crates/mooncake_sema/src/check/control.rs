@@ -1,22 +1,30 @@
-//! `if` and `when`: joining branch types and facts, and `when` exhaustiveness (§3.3, §3.4,
-//! §3.6).
+//! `if`, `when` and `specialize`: joining branch types and facts, and `when` exhaustiveness
+//! (§3.3, §3.4, §3.6, §3.8.1).
 
 use mooncake_span::{Diagnostic, Span};
+use rustc_hash::FxHashSet;
 
 use super::A;
+use super::TestSite;
 use super::body::{BodyChecker, Expect};
 use super::flow::{BranchEnd, Facts, Place};
+use super::type_test::TestUse;
 use crate::codes::{CANNOT_INFER, NO_VALUE, NON_EXHAUSTIVE_WHEN, UNREACHABLE_ARM};
-use crate::hir::{ExprId, ExprKind, Literal, WhenArm, WhenCond};
-use crate::ty::TyId;
+use crate::hir::{
+    ClassModifier, DefId, DefKind, ExprId, ExprKind, Literal, Origin, SpecializeArm, WhenArm,
+    WhenCond,
+};
+use crate::ty::{TyId, TyKind};
 
-/// What the arms of a `when` over a `Bool` or `Bool?` subject have covered so far.
+/// What the arms of a `when` have covered so far.
 #[derive(Debug, Default)]
 struct Coverage {
     true_: bool,
     false_: bool,
     nil: bool,
     else_: bool,
+    /// The cases of a sealed subject.
+    cases: FxHashSet<DefId>,
 }
 
 impl BodyChecker<'_, '_> {
@@ -168,19 +176,35 @@ impl BodyChecker<'_, '_> {
         let subject_visible =
             subject_local.is_some_and(|local| !self.body.local(local).mutable || !conds_hoist);
 
+        // The cases of a sealed subject, which its arms must cover.
+        let sealed_leaves = subject_ty
+            .and_then(|(_, ty)| self.sealed_class(ty))
+            .map(|class| self.cx.hierarchy.leaves(class));
+
         let mut coverage = Coverage::default();
-        let mut has_type_test = false;
+        // A valid test of an engine class: the subject is open, so only `else` covers it.
+        let mut engine_test = false;
+        // A rejected type test, after which coverage isn't reported.
+        let mut invalid_test = false;
         let mut arm_facts = Vec::with_capacity(arms.len());
+        // Each arm's facts before its conditions, and whether a test in it checks for nil.
+        let mut arm_entries: Vec<(Facts, bool)> = Vec::with_capacity(arms.len());
         let body = self.body;
         for arm in arms {
             let arm_span = self.span(arm.body);
-            let covered_before = self.covers(&coverage, subject_ty.map(|(_, ty)| ty));
+            let covered_before = self.covers(
+                &coverage,
+                subject_ty.map(|(_, ty)| ty),
+                sealed_leaves.as_deref(),
+            );
             let mut adds_something = false;
             // Each condition is tested when the earlier ones failed; the arm runs if any held.
             let base = self.facts.clone();
+            // Whether a type test of this arm checks for nil first.
+            let mut guarded = false;
             let mut when_true: Vec<Facts> = Vec::new();
             let mut is_else = false;
-            for cond in &arm.conds {
+            for (index, cond) in arm.conds.iter().enumerate() {
                 match cond {
                     WhenCond::Else => {
                         is_else = true;
@@ -188,11 +212,56 @@ impl BodyChecker<'_, '_> {
                         coverage.else_ = true;
                     }
                     WhenCond::Is { ty, negated } => {
-                        has_type_test = true;
-                        adds_something = true;
                         let saved = self.facts.clone();
-                        if let Some(subject) = subject.filter(|_| !*negated) {
-                            self.narrow_to_type(subject, ty);
+                        // Without a subject, the resolver reported the test.
+                        let Some((subject, subject_ty)) = subject_ty else {
+                            invalid_test = true;
+                            adds_something = true;
+                            when_true.push(saved);
+                            continue;
+                        };
+                        let seen = self.luau_view(subject, subject_ty);
+                        let checked = self.type_test(subject, subject_ty, seen, ty, TestUse::Is);
+                        let site = TestSite::WhenArm {
+                            body: arm.body,
+                            cond: index,
+                        };
+                        self.record_test(site, &checked);
+                        // `x == nil or x.__tag ~= "C"` before the `else` is fine for the old
+                        // solver; `x ~= nil and x.__tag == "C"` isn't.
+                        guarded |= !*negated
+                            && checked
+                                .test
+                                .as_ref()
+                                .is_some_and(|test| self.guards_nil(test));
+                        match (&checked.test, &sealed_leaves) {
+                            (None, _) => {
+                                invalid_test = true;
+                                adds_something = true;
+                            }
+                            (Some(test), Some(leaves)) => {
+                                let matched = leaves
+                                    .iter()
+                                    .filter(|leaf| test.classes.contains(leaf) != *negated);
+                                for &leaf in matched {
+                                    adds_something |= coverage.cases.insert(leaf);
+                                }
+                                if *negated && self.cx.tcx.is_nullable(subject_ty) {
+                                    adds_something |= !std::mem::replace(&mut coverage.nil, true);
+                                }
+                            }
+                            (Some(_), None) => {
+                                engine_test = true;
+                                adds_something = true;
+                            }
+                        }
+                        if !*negated && let Some(narrowed) = checked.narrowed {
+                            let visible = subject_visible
+                                && checked
+                                    .test
+                                    .as_ref()
+                                    .is_some_and(|test| self.test_visible(subject, test));
+                            self.narrow_tested(subject, narrowed, visible);
                         }
                         when_true.push(std::mem::replace(&mut self.facts, saved));
                     }
@@ -221,6 +290,18 @@ impl BodyChecker<'_, '_> {
                                 let declared = self.types.local(local);
                                 self.narrow(Place::Local(local), declared, ty, visible);
                             }
+                            // The subject is tested without the cast its reads get, so a `nil`
+                            // arm shows Luau a non-nil smart cast it didn't see before.
+                            let place = Place::Local(local);
+                            let declared = self.types.local(local);
+                            if visible
+                                && self.types.expr(*cond) == self.cx.tcx.nil
+                                && let Some(fact) = self.facts.get(&place)
+                                && !fact.visible
+                                && fact.ty == self.cx.tcx.non_null(declared)
+                            {
+                                self.narrow(place, declared, fact.ty, true);
+                            }
                         }
                         when_true.push(on_true);
                         let flag = match body.expr(*cond).kind {
@@ -240,6 +321,7 @@ impl BodyChecker<'_, '_> {
                     }
                 }
             }
+            let entry_facts = base.clone();
             let facts = if is_else {
                 base
             } else {
@@ -248,7 +330,8 @@ impl BodyChecker<'_, '_> {
                 trues.fold(first, |acc, facts| self.intersect(&acc, &facts))
             };
             arm_facts.push((arm.body, facts));
-            if (covered_before || !adds_something) && !has_type_test {
+            arm_entries.push((entry_facts, guarded));
+            if covered_before || !adds_something {
                 self.types.unreachable.insert(arm.body);
                 self.error(
                     Diagnostic::warning(UNREACHABLE_ARM, arm_span, "this arm can never run")
@@ -258,37 +341,71 @@ impl BodyChecker<'_, '_> {
             }
         }
 
-        let covers = self.covers(&coverage, subject_ty.map(|(_, ty)| ty));
+        let subject_ty = subject_ty.map(|(_, ty)| ty);
+        let covers = self.covers(&coverage, subject_ty, sealed_leaves.as_deref());
+        // The last arm of an exhaustive `when` becomes Luau's `else`, where the old solver can't
+        // narrow past an earlier test that checked for nil first: its narrowing is hidden there.
+        if covers
+            && !coverage.else_
+            && let Some(last) = arm_facts
+                .iter()
+                .rposition(|(body, _)| !self.types.unreachable.contains(body))
+            && arm_facts[..last]
+                .iter()
+                .zip(&arm_entries)
+                .any(|((body, _), (_, guarded))| *guarded && !self.types.unreachable.contains(body))
+        {
+            let (entry_facts, _) = &arm_entries[last];
+            arm_facts[last].1.hide_new(entry_facts);
+        }
         let fallthrough = (!covers).then(|| self.facts.clone());
         let ty = self.branches(&entry, arm_facts, fallthrough, expect, "the arms of `when`");
 
         if !coverage.else_ && covers {
             self.types.exhaustive.insert(id);
         }
-        let must_be_exhaustive = expect != Expect::Discard || bool_subject;
-        if must_be_exhaustive && !has_type_test && !covers {
+        let must_be_exhaustive =
+            expect != Expect::Discard || bool_subject || sealed_leaves.is_some() || engine_test;
+        if must_be_exhaustive && !invalid_test && !covers {
             let keyword = Span::new(span.file(), span.start()..span.start() + 4);
-            let missing = self.missing_cases(&coverage, subject_ty.map(|(_, ty)| ty));
+            let missing = self.missing_cases(&coverage, subject_ty, engine_test);
             let shown = match subject_ty {
-                Some((_, ty)) => format!("`when` over `{}` is not exhaustive", self.show(ty)),
+                Some(ty) => format!("`when` over `{}` is not exhaustive", self.show(ty)),
                 None => "`when` is not exhaustive".to_owned(),
+            };
+            let help = if engine_test {
+                "engine classes can have subclasses you don't know about; add an `else` arm"
+            } else if expect == Expect::Discard {
+                "add the missing arms"
+            } else {
+                "a `when` that produces a value needs an arm for every case; add the missing arms"
             };
             self.error(
                 Diagnostic::error(NON_EXHAUSTIVE_WHEN, keyword, shown)
                     .with_label(keyword, format!("missing {missing}"))
-                    .with_help(if expect == Expect::Discard {
-                        "add the missing arms"
-                    } else {
-                        "a `when` that produces a value needs an arm for every case; add the \
-                         missing arms"
-                    }),
+                    .with_help(help),
             );
         }
         ty
     }
 
+    /// The sealed class a `when` subject is, nullable or not.
+    fn sealed_class(&self, ty: TyId) -> Option<DefId> {
+        match self.kind(self.cx.tcx.non_null(ty)) {
+            TyKind::Adt { def, .. } => match &self.cx.hir.def(*def).kind {
+                DefKind::Class(c)
+                    if c.origin == Origin::User && c.modifier == ClassModifier::Sealed =>
+                {
+                    Some(*def)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether the arms so far match every value.
-    fn covers(&self, coverage: &Coverage, subject: Option<TyId>) -> bool {
+    fn covers(&self, coverage: &Coverage, subject: Option<TyId>, leaves: Option<&[DefId]>) -> bool {
         if coverage.else_ {
             return true;
         }
@@ -296,31 +413,102 @@ impl BodyChecker<'_, '_> {
             return false;
         };
         let tcx = &self.cx.tcx;
-        tcx.non_null(subject) == tcx.bool
-            && coverage.true_
-            && coverage.false_
-            && (coverage.nil || !tcx.is_nullable(subject))
+        let nil = coverage.nil || !tcx.is_nullable(subject);
+        if let Some(leaves) = leaves {
+            return nil && leaves.iter().all(|leaf| coverage.cases.contains(leaf));
+        }
+        tcx.non_null(subject) == tcx.bool && coverage.true_ && coverage.false_ && nil
     }
 
-    fn missing_cases(&self, coverage: &Coverage, subject: Option<TyId>) -> String {
+    fn missing_cases(&self, coverage: &Coverage, subject: Option<TyId>, engine: bool) -> String {
         let tcx = &self.cx.tcx;
-        let Some(subject) = subject.filter(|&s| tcx.non_null(s) == tcx.bool) else {
+        let Some(subject) = subject.filter(|_| !engine) else {
             return "an `else` arm".to_owned();
         };
         let mut missing = Vec::new();
-        if !coverage.true_ {
-            missing.push("`true`");
-        }
-        if !coverage.false_ {
-            missing.push("`false`");
+        if let Some(class) = self.sealed_class(subject) {
+            let mut classes = Vec::new();
+            self.missing_classes(class, &coverage.cases, &mut classes);
+            missing.extend(
+                classes
+                    .into_iter()
+                    .map(|class| format!("`is {}`", self.cx.hir.def(class).name)),
+            );
+        } else if tcx.non_null(subject) == tcx.bool {
+            if !coverage.true_ {
+                missing.push("`true`".to_owned());
+            }
+            if !coverage.false_ {
+                missing.push("`false`".to_owned());
+            }
+        } else {
+            return "an `else` arm".to_owned();
         }
         if tcx.is_nullable(subject) && !coverage.nil {
-            missing.push("`nil`");
+            missing.push("`nil`".to_owned());
         }
         format!(
             "case{}: {}",
             if missing.len() == 1 { "" } else { "s" },
             missing.join(", ")
+        )
+    }
+
+    /// The subclasses of `class` with no case covered, or the uncovered ones below those with
+    /// some covered.
+    fn missing_classes(&self, class: DefId, covered: &FxHashSet<DefId>, out: &mut Vec<DefId>) {
+        let hierarchy = &self.cx.hierarchy;
+        for &sub in hierarchy.subclasses(class) {
+            let leaves = hierarchy.leaves(sub);
+            if leaves.iter().all(|leaf| !covered.contains(leaf)) {
+                if !leaves.is_empty() {
+                    out.push(sub);
+                }
+            } else if leaves.iter().any(|leaf| !covered.contains(leaf)) {
+                self.missing_classes(sub, covered, out);
+            }
+        }
+    }
+
+    /// `specialize subject { is T => fast, else => generic }` (§3.8.1). Each fast arm sees the
+    /// subject as its target; the `else` arm sees it unnarrowed.
+    pub(super) fn specialize(
+        &mut self,
+        subject: ExprId,
+        arms: &[SpecializeArm],
+        expect: Expect,
+    ) -> TyId {
+        let subject_ty = self.expr(subject, Expect::Infer);
+        let entry = self.facts.clone();
+        let mut arm_facts = Vec::with_capacity(arms.len());
+        for arm in arms {
+            self.facts = entry.clone();
+            if let Some(target) = &arm.ty {
+                let seen = self.luau_view(subject, subject_ty);
+                let checked =
+                    self.type_test(subject, subject_ty, seen, target, TestUse::Specialize);
+                self.record_test(TestSite::Specialize(arm.body), &checked);
+                if let Some(narrowed) = checked.narrowed {
+                    let visible = checked
+                        .test
+                        .as_ref()
+                        .is_some_and(|test| self.test_visible(subject, test));
+                    self.narrow_tested(subject, narrowed, visible);
+                }
+            }
+            arm_facts.push((arm.body, std::mem::replace(&mut self.facts, entry.clone())));
+        }
+        // Without an `else` arm, which the parser reported, no arm may run.
+        let fallthrough = arms
+            .iter()
+            .all(|arm| arm.ty.is_some())
+            .then(|| entry.clone());
+        self.branches(
+            &entry,
+            arm_facts,
+            fallthrough,
+            expect,
+            "the arms of `specialize`",
         )
     }
 }

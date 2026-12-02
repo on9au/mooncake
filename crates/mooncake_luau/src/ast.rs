@@ -324,6 +324,10 @@ pub(crate) enum Type {
     },
     /// A user-defined type by name: a class or an interface.
     Ref(String),
+    /// `A | B | …`.
+    Union(Vec<Type>),
+    /// A string singleton: `"Circle"`.
+    Singleton(String),
     /// `A & B & …`.
     Intersection(Vec<Type>),
     /// `{ name: T, … }`, written one member per line.

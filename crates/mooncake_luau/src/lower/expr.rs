@@ -1,9 +1,9 @@
 //! Expressions, including `if`/`when` and the statements some expressions need (§4.2).
 
-use mooncake_sema::CallRes;
 use mooncake_sema::hir::{
     BinaryOp, DefKind, ExprId, ExprKind, Literal, Res, StmtKind, StrPart, UnaryOp, WhenCond,
 };
+use mooncake_sema::{CallRes, TestSite};
 use mooncake_span::Span;
 
 use super::nullable::SafeMethod;
@@ -68,7 +68,7 @@ impl BodyLowerer<'_, '_> {
                 out.done |= done;
                 Ok(())
             }
-            ExprKind::If { .. } | ExprKind::When { .. } => {
+            ExprKind::If { .. } | ExprKind::When { .. } | ExprKind::Specialize { .. } => {
                 let arms = self.chain(expr, out)?;
                 if *dest != Dest::Discard
                     && let Some(value) = self.chain_value(&arms)
@@ -175,7 +175,7 @@ impl BodyLowerer<'_, '_> {
                 Some(tail) => return self.lower_expr(*tail, out),
                 None => Expr::nil(),
             },
-            ExprKind::If { .. } | ExprKind::When { .. } => {
+            ExprKind::If { .. } | ExprKind::When { .. } | ExprKind::Specialize { .. } => {
                 let mut pre = Block::default();
                 let arms = self.chain(expr, &mut pre)?;
                 if let Some(value) = self.chain_value(&arms) {
@@ -295,7 +295,10 @@ impl BodyLowerer<'_, '_> {
             ExprKind::Array(elems) => {
                 Expr::new(Luau::Table(self.lower_operands(elems, out)?), None)
             }
-            ExprKind::Block { .. } | ExprKind::If { .. } | ExprKind::When { .. } => {
+            ExprKind::Block { .. }
+            | ExprKind::If { .. }
+            | ExprKind::When { .. }
+            | ExprKind::Specialize { .. } => {
                 return self.lower_expr(expr, out);
             }
             ExprKind::Return(_) | ExprKind::Break | ExprKind::Continue => {
@@ -306,10 +309,19 @@ impl BodyLowerer<'_, '_> {
                 self.cast_if_needed(expr, Expr::name("self"), span)?
             }
             ExprKind::Field { base, safe, .. } => self.field_read(expr, *base, *safe, out)?,
-            ExprKind::Is { .. } => return unsupported("`is`"),
-            ExprKind::Specialize { .. } => return unsupported("`specialize`"),
-            ExprKind::Await(_) => return unsupported("`await`"),
-            ExprKind::Try(_) => return unsupported("`?`"),
+            ExprKind::Is {
+                expr: tested,
+                negated,
+                ..
+            } => {
+                let Some(test) = self.types.type_test(TestSite::Is(expr)) else {
+                    return unsupported("this type test");
+                };
+                let value = self.lower_expr(*tested, out)?;
+                self.type_test(value, test, *negated, span, out)?
+            }
+            ExprKind::Await(_) => return unsupported("`await` expressions"),
+            ExprKind::Try(_) => return unsupported("`?` operators"),
             ExprKind::Range { .. } | ExprKind::Missing => return unsupported("invalid code"),
         };
         Ok(lowered.with_span(span))
@@ -624,29 +636,8 @@ impl BodyLowerer<'_, '_> {
                 let subject = match subject {
                     Some(subject) => {
                         let ty = self.types.expr(*subject);
-                        // A local subject is tested directly, so Luau refines it in the arms
-                        // as the checker does. A mutable one is copied first if a condition's
-                        // statements could change it.
-                        let local = match body.expr(*subject).kind {
-                            ExprKind::Path {
-                                res: Res::Local(local),
-                                ..
-                            } => Some(local),
-                            _ => None,
-                        };
-                        let value = match local {
-                            Some(local)
-                                if !body.local(local).mutable
-                                    || !self.when_conds_have_statements(when_arms) =>
-                            {
-                                Expr::name(self.local_name(local))
-                            }
-                            _ => {
-                                let value = self.lower_expr(*subject, out)?;
-                                self.stabilize(value, out)
-                            }
-                        };
-                        Some((value, ty))
+                        let changes = self.when_conds_have_statements(when_arms);
+                        Some((self.subject_value(*subject, changes, out)?, ty))
                     }
                     None => None,
                 };
@@ -660,14 +651,28 @@ impl BodyLowerer<'_, '_> {
                     } else {
                         let mut pre = Block::default();
                         let mut tests: Vec<Expr> = Vec::new();
-                        for cond in &arm.conds {
-                            let WhenCond::Expr(cond) = cond else {
-                                return Err(Unsupported::new(self.span(arm.body), "`is`"));
-                            };
-                            let test = match &subject {
-                                None => self.lower_expr(*cond, &mut pre)?,
-                                Some((subject, ty)) => {
+                        for (index, cond) in arm.conds.iter().enumerate() {
+                            let test = match (cond, &subject) {
+                                (WhenCond::Expr(cond), None) => self.lower_expr(*cond, &mut pre)?,
+                                (WhenCond::Expr(cond), Some((subject, ty))) => {
                                     self.subject_test(subject, *ty, *cond, &mut pre)?
+                                }
+                                (WhenCond::Is { negated, .. }, Some((subject, _))) => {
+                                    let site = TestSite::WhenArm {
+                                        body: arm.body,
+                                        cond: index,
+                                    };
+                                    let span = self.span(arm.body);
+                                    let Some(test) = self.types.type_test(site) else {
+                                        return Err(Unsupported::new(span, "this type test"));
+                                    };
+                                    self.type_test(subject.clone(), test, *negated, span, &mut pre)?
+                                }
+                                (WhenCond::Is { .. } | WhenCond::Else, _) => {
+                                    return Err(Unsupported::new(
+                                        self.span(arm.body),
+                                        "this condition",
+                                    ));
                                 }
                             };
                             tests.push(test);
@@ -698,9 +703,60 @@ impl BodyLowerer<'_, '_> {
                     last.cond = None;
                 }
             }
+            ExprKind::Specialize {
+                subject,
+                arms: spec_arms,
+            } => {
+                let subject = self.subject_value(*subject, false, out)?;
+                for arm in spec_arms {
+                    let cond = match &arm.ty {
+                        None => None,
+                        Some(_) => {
+                            let span = self.span(arm.body);
+                            let Some(test) = self.types.type_test(TestSite::Specialize(arm.body))
+                            else {
+                                return Err(Unsupported::new(span, "this type test"));
+                            };
+                            let mut pre = Block::default();
+                            let test =
+                                self.type_test(subject.clone(), test, false, span, &mut pre)?;
+                            Some((pre, test))
+                        }
+                    };
+                    let (block, value) = self.arm(arm.body)?;
+                    let stop = cond.is_none();
+                    arms.push(Arm {
+                        cond,
+                        body: block,
+                        value,
+                    });
+                    if stop {
+                        break;
+                    }
+                }
+            }
             _ => return Err(Unsupported::new(self.span(expr), "this expression")),
         }
         Ok(arms)
+    }
+
+    /// The value a `when` or `specialize` tests. A local subject is tested directly, so Luau
+    /// refines it in the arms as the checker does; a mutable one is copied first if `changes`,
+    /// when the conditions' statements could change it. Any other subject is saved in a
+    /// temporary.
+    fn subject_value(&mut self, subject: ExprId, changes: bool, out: &mut Block) -> Result<Expr> {
+        let body = self.body;
+        if let ExprKind::Path {
+            res: Res::Local(local),
+            ..
+        } = body.expr(subject).kind
+            && !self.param_exprs.contains_key(&local)
+            && (!body.local(local).mutable || !changes)
+        {
+            return Ok(Expr::name(self.local_name(local)));
+        }
+        let value = self.lower_expr(subject, out)?;
+        Ok(self.stabilize(value, out))
     }
 
     /// The test `subject == value` of one `when` condition. Over a `Bool`, `true` and `false`

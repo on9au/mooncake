@@ -1,13 +1,13 @@
 //! Pass 3: function, constructor and script bodies, with every name resolved.
 
 use mooncake_span::{Diagnostic, FileId, Span};
-use mooncake_syntax::SyntaxKind;
 use mooncake_syntax::ast::{self, AstNode};
+use mooncake_syntax::{SyntaxKind, SyntaxToken};
 
-use super::{FnContext, Pending, Resolver, TypeScope, name_of, node_span};
+use super::{FnContext, Pending, Resolver, TypeScope, name_of, node_span, token_span};
 use crate::codes::{
-    INVALID_SUPER, LOOP_CONTROL_OUTSIDE_LOOP, NOT_A_VALUE, SELF_UNAVAILABLE, UNKNOWN_MEMBER,
-    UNKNOWN_NAME,
+    INVALID_SUPER, IS_WITHOUT_SUBJECT, LOOP_CONTROL_OUTSIDE_LOOP, MISSING_FAST_PATH, NOT_A_VALUE,
+    SELF_UNAVAILABLE, UNKNOWN_MEMBER, UNKNOWN_NAME,
 };
 use crate::hir::{
     AssignOp, BinaryOp, Body, BodyId, BodyOwner, BodyRoot, CtorBody, DefId, DefKind, Expr, ExprId,
@@ -468,7 +468,10 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 let arms = when
                     .arms()
                     .map(|arm| {
-                        let conds = arm.conds().map(|cond| self.when_cond(&cond)).collect();
+                        let conds = arm
+                            .conds()
+                            .map(|cond| self.when_cond(&cond, subject.is_some()))
+                            .collect();
                         let at = self.span(&arm);
                         let body = self.expr_or_missing(arm.body(), at);
                         WhenArm { conds, body }
@@ -477,6 +480,7 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 ExprKind::When { subject, arms }
             }
             ast::Expr::SpecializeExpr(spec) => {
+                self.check_fast_path(spec);
                 let subject = self.expr_or_missing(spec.subject(), span);
                 let arms = spec
                     .arms()
@@ -591,11 +595,50 @@ impl<'r, 'db> Lowerer<'r, 'db> {
         ExprKind::String(parts)
     }
 
-    fn when_cond(&mut self, cond: &ast::WhenCond) -> WhenCond {
+    /// Reports a `specialize` without a `// FAST PATH: <reason>` comment directly above it.
+    fn check_fast_path(&mut self, spec: &ast::SpecializeExpr) {
+        let Some(keyword) = spec
+            .syntax()
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.kind() == SyntaxKind::SpecializeKw)
+        else {
+            return;
+        };
+        if has_fast_path_comment(&keyword) {
+            return;
+        }
+        let span = token_span(self.file, &keyword);
+        self.r.error(
+            Diagnostic::error(
+                MISSING_FAST_PATH,
+                span,
+                "`specialize` needs a `// FAST PATH:` comment saying why",
+            )
+            .with_label(span, "no `// FAST PATH: <reason>` comment directly above")
+            .with_help(
+                "put a comment starting with `// FAST PATH:` and giving the reason on the line \
+                 directly above, for example `// FAST PATH: most shapes are circles`",
+            ),
+        );
+    }
+
+    fn when_cond(&mut self, cond: &ast::WhenCond, has_subject: bool) -> WhenCond {
         let span = self.span(cond);
         if cond.is_else() {
             WhenCond::Else
         } else if cond.is_type_test() {
+            if !has_subject {
+                self.r.error(
+                    Diagnostic::error(
+                        IS_WITHOUT_SUBJECT,
+                        span,
+                        "an `is` arm needs a `when` subject to test",
+                    )
+                    .with_label(span, "nothing to test")
+                    .with_help("write the value after `when`: `when x { is T => … }`"),
+                );
+            }
             WhenCond::Is {
                 ty: self.ty(cond.ty(), span),
                 negated: cond.is_negated(),
@@ -900,6 +943,49 @@ fn decode_escape(text: &str) -> Option<char> {
             char::from_u32(u32::from_str_radix(hex, 16).ok()?)
         }
     }
+}
+
+/// Whether a `// FAST PATH:` comment sits directly above the line holding `keyword` (§3.8.1): the
+/// run of line comments that ends on the line above must start with `// FAST PATH:`, and the
+/// reason after it, which may continue on the run's later lines, must not be empty.
+fn has_fast_path_comment(keyword: &SyntaxToken) -> bool {
+    let breaks_line =
+        |t: &SyntaxToken| t.kind() == SyntaxKind::Whitespace && t.text().contains('\n');
+    // The line break that ends the previous line.
+    let mut gap = keyword.prev_token();
+    while let Some(token) = gap.as_ref().filter(|t| !breaks_line(t)) {
+        gap = token.prev_token();
+    }
+    let mut lines = Vec::new();
+    while let Some(space) = gap {
+        // A blank line ends the run.
+        if space.text().matches('\n').count() != 1 {
+            break;
+        }
+        let Some(comment) = space
+            .prev_token()
+            .filter(|t| t.kind() == SyntaxKind::LineComment)
+        else {
+            break;
+        };
+        let before = comment.prev_token();
+        // Only a comment alone on its line counts.
+        if before.as_ref().is_some_and(|t| !breaks_line(t)) {
+            break;
+        }
+        lines.push(comment.text().to_owned());
+        gap = before;
+    }
+    let Some((first, rest)) = lines.split_last() else {
+        return false;
+    };
+    let Some(reason) = first.strip_prefix("// FAST PATH:") else {
+        return false;
+    };
+    !reason.trim().is_empty()
+        || rest
+            .iter()
+            .any(|line| !line.trim_start_matches('/').trim().is_empty())
 }
 
 #[cfg(test)]

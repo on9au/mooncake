@@ -202,7 +202,7 @@ fn assign(name: &str, value: Expr) -> Stmt {
 #[derive(Debug, Clone, Copy)]
 pub(super) enum SafeMethod<'n> {
     Builtin(Builtin),
-    /// A method of a user class or interface, by Luau name.
+    /// A method of a user class or interface, by its mooncake name.
     Object(&'n str, Dispatch),
 }
 

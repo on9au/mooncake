@@ -1,0 +1,175 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/sealed/errors/type_tests.server.mc
+---
+error[E0410]: cannot test `is Slime` on a value of type `Enemy`
+    ╭─[ sealed/errors/type_tests.server.mc:22:13 ]
+    │
+ 22 │     if e is Slime { 3 } else { 1 }
+    │        ┬    ──┬──  
+    │        ╰─────────── this is an `Enemy`
+    │               │    
+    │               ╰──── not allowed here
+    │ 
+    │ Help: add a method to `impl Enemy` and override it in `impl Enemy for Slime`, or make `Enemy` sealed if its subclasses are a fixed set
+    │ 
+    │ Note: `Enemy` is an open class: any file could add a subclass, so this check can't be exhaustive
+────╯
+error[E0410]: cannot test `is Circle` on a value of type `HasArea`
+    ╭─[ sealed/errors/type_tests.server.mc:26:10 ]
+    │
+ 26 │     a is Circle
+    │     ┬    ───┬──  
+    │     ╰──────────── this is a `HasArea`
+    │             │    
+    │             ╰──── not allowed here
+    │ 
+    │ Help: add a method to `HasArea` and implement it for `Circle`
+    │ 
+    │ Note: `HasArea` is an interface: any class could implement it, so this check can't be exhaustive
+────╯
+error[E0410]: cannot test `is Int` on a value of type `Number`
+    ╭─[ sealed/errors/type_tests.server.mc:30:10 ]
+    │
+ 30 │     n is Int
+    │     ┬    ─┬─  
+    │     ╰───────── this is a `Number`
+    │           │   
+    │           ╰─── not allowed here
+    │ 
+    │ Help: add a method instead
+    │ 
+    │ Note: type tests work on sealed classes and engine classes
+────╯
+error[E0411]: `is Shape` always passes on a `Shape?`
+    ╭─[ sealed/errors/type_tests.server.mc:34:10 ]
+    │
+ 34 │     s is Shape || c is Circle
+    │     ┬    ──┬──  
+    │     ╰─────────── this is a `Shape?`
+    │            │    
+    │            ╰──── passes for every value that isn't nil
+    │ 
+    │ Help: to check for nil, compare with `nil`
+────╯
+error[E0411]: `is Circle` always passes on a `Circle`
+    ╭─[ sealed/errors/type_tests.server.mc:34:24 ]
+    │
+ 34 │     s is Shape || c is Circle
+    │                   ┬    ───┬──  
+    │                   ╰──────────── this is a `Circle`
+    │                           │    
+    │                           ╰──── passes for every value
+    │ 
+    │ Help: remove the test
+────╯
+error[E0411]: `is Circle` never passes on a `Curve`
+    ╭─[ sealed/errors/type_tests.server.mc:38:10 ]
+    │
+ 38 │     s is Circle
+    │     ┬    ───┬──  
+    │     ╰──────────── this is a `Curve`
+    │             │    
+    │             ╰──── `Circle` isn't a subclass of `Curve`
+────╯
+error[E0413]: a type test can't name a nullable type
+    ╭─[ sealed/errors/type_tests.server.mc:42:10 ]
+    │
+ 42 │     s is Circle?
+    │          ───┬───  
+    │             ╰───── remove the `?`
+    │ 
+    │ Help: test for nil separately: `x == nil || x is T`, or a `nil` arm in `when`
+────╯
+error[E0402]: `when` over `Shape?` is not exhaustive
+    ╭─[ sealed/errors/type_tests.server.mc:46:5 ]
+    │
+ 46 │     when s {
+    │     ──┬─  
+    │       ╰─── missing cases: `is Square`, `is Wave`, `nil`
+    │ 
+    │ Help: a `when` that produces a value needs an arm for every case; add the missing arms
+────╯
+error[E0402]: `when` over `Shape` is not exhaustive
+    ╭─[ sealed/errors/type_tests.server.mc:53:5 ]
+    │
+ 53 │     when s {
+    │     ──┬─  
+    │       ╰─── missing case: `is Curve`
+    │ 
+    │ Help: add the missing arms
+────╯
+warning[W0401]: this arm can never run
+    ╭─[ sealed/errors/type_tests.server.mc:63:19 ]
+    │
+ 63 │         is Arc => 3,
+    │                   ┬  
+    │                   ╰── earlier arms already cover every case it matches
+    │ 
+    │ Help: remove it
+────╯
+error[E0415]: an `is` arm needs a `when` subject to test
+    ╭─[ sealed/errors/type_tests.server.mc:69:9 ]
+    │
+ 69 │         is Circle => 1,
+    │         ────┬────  
+    │             ╰────── nothing to test
+    │ 
+    │ Help: write the value after `when`: `when x { is T => … }`
+────╯
+error[E0412]: `specialize` needs a `// FAST PATH:` comment saying why
+    ╭─[ sealed/errors/type_tests.server.mc:75:5 ]
+    │
+ 75 │     specialize a {
+    │     ─────┬────  
+    │          ╰────── no `// FAST PATH: <reason>` comment directly above
+    │ 
+    │ Help: put a comment starting with `// FAST PATH:` and giving the reason on the line directly above, for example `// FAST PATH: most shapes are circles`
+────╯
+error[E0412]: `specialize` needs a `// FAST PATH:` comment saying why
+    ╭─[ sealed/errors/type_tests.server.mc:84:5 ]
+    │
+ 84 │     specialize a {
+    │     ─────┬────  
+    │          ╰────── no `// FAST PATH: <reason>` comment directly above
+    │ 
+    │ Help: put a comment starting with `// FAST PATH:` and giving the reason on the line directly above, for example `// FAST PATH: most shapes are circles`
+────╯
+error[E0412]: `specialize` needs a `// FAST PATH:` comment saying why
+    ╭─[ sealed/errors/type_tests.server.mc:92:5 ]
+    │
+ 92 │     specialize a {
+    │     ─────┬────  
+    │          ╰────── no `// FAST PATH: <reason>` comment directly above
+    │ 
+    │ Help: put a comment starting with `// FAST PATH:` and giving the reason on the line directly above, for example `// FAST PATH: most shapes are circles`
+────╯
+error[E0412]: `specialize` needs a `// FAST PATH:` comment saying why
+     ╭─[ sealed/errors/type_tests.server.mc:101:5 ]
+     │
+ 101 │     specialize a {
+     │     ─────┬────  
+     │          ╰────── no `// FAST PATH: <reason>` comment directly above
+     │ 
+     │ Help: put a comment starting with `// FAST PATH:` and giving the reason on the line directly above, for example `// FAST PATH: most shapes are circles`
+─────╯
+error[E0414]: `specialize` can't target `Curve`, which is a sealed class
+     ╭─[ sealed/errors/type_tests.server.mc:110:12 ]
+     │
+ 110 │         is Curve => 1,
+     │            ──┬──  
+     │              ╰──── not a concrete class
+     │ 
+     │ Help: a fast path is for one concrete class: a final class, a final subclass of a sealed class, or an engine class
+─────╯
+error[E0411]: `is Square` never passes on a `HasArea`
+     ╭─[ sealed/errors/type_tests.server.mc:119:12 ]
+     │
+ 118 │     specialize a {
+     │                ┬  
+     │                ╰── this is a `HasArea`
+ 119 │         is Square => 1,
+     │            ───┬──  
+     │               ╰──── `Square` isn't a subclass of `HasArea`
+─────╯

@@ -8,7 +8,9 @@ use mooncake_sema::ty::TyKind;
 
 use super::{Block, BodyLowerer, Dest, Result};
 use crate::Unsupported;
-use crate::ast::{BinOp, Expr, ExprKind as Luau, InterpPart, Stmt, StmtKind as LuauStmt, UnOp};
+use crate::ast::{
+    BinOp, Expr, ExprKind as Luau, InterpPart, Stmt, StmtKind as LuauStmt, Type, UnOp,
+};
 
 impl BodyLowerer<'_, '_> {
     pub(crate) fn stmt(&mut self, id: StmtId, out: &mut Block) -> Result<()> {
@@ -173,6 +175,13 @@ impl BodyLowerer<'_, '_> {
                 let object = self.lower_expr(*base, out)?;
                 let object = self.stabilize(object, out);
                 let name = self.file.names.member(&self.file.hir.def(field).name);
+                // A sealed tagged class is a union of tables in Luau, and the old solver rejects
+                // writing a field through a union.
+                let object = if self.is_tagged_union(self.types.expr(*base)) {
+                    Expr::new(Luau::Cast(Box::new(object), Type::Named("any")), None)
+                } else {
+                    object
+                };
                 Expr::field(object, &name)
             }
             _ => return Err(Unsupported::new(span, "this assignment")),
@@ -435,5 +444,23 @@ impl BodyLowerer<'_, '_> {
             }
         }
         uses == index_uses
+    }
+}
+
+impl BodyLowerer<'_, '_> {
+    /// Whether values of the type are a union of tables in Luau: a sealed class with tagged
+    /// objects (§4.7).
+    fn is_tagged_union(&self, ty: mooncake_sema::ty::TyId) -> bool {
+        let hir = self.file.hir;
+        match self.tcx().kind(self.tcx().non_null(ty)) {
+            TyKind::Adt { def, .. } => {
+                matches!(
+                    &hir.def(*def).kind,
+                    DefKind::Class(c) if c.modifier == mooncake_sema::hir::ClassModifier::Sealed
+                ) && self.file.typeck.hierarchy().repr(*def)
+                    == mooncake_sema::hierarchy::ClassRepr::Tagged
+            }
+            _ => false,
+        }
     }
 }

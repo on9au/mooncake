@@ -1,0 +1,114 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/lambdas.server.mc
+---
+error[E0309]: cannot infer the type of the parameter `x`
+    ╭─[ types/errors/lambdas.server.mc:22:16 ]
+    │
+ 22 │ let unknown = |x| x + 1;
+    │                ┬  
+    │                ╰── the lambda's type isn't known here
+    │ 
+    │ Help: annotate it: `|x: Int|`
+────╯
+error[E0302]: expected `fn(Int, Int) -> Int`, which takes 2 parameters, but this lambda takes 1
+    ╭─[ types/errors/lambdas.server.mc:24:13 ]
+    │
+ 24 │ print(twice(|x| x));
+    │             ──┬──  
+    │               ╰──── takes 1 parameter
+────╯
+error[E0302]: mismatched types: expected `Int`, found `String`
+    ╭─[ types/errors/lambdas.server.mc:26:17 ]
+    │
+ 26 │ print(apply(|x| "text", 1));
+    │                 ───┬──  
+    │                    ╰──── expected `Int`, found `String`
+────╯
+error[E0327]: this lambda waits, but `fn(Int) -> Int` is a function type that can't yield
+    ╭─[ types/errors/lambdas.server.mc:29:5 ]
+    │
+ 29 │     await task.wait(1);
+    │     ─────────┬────────  
+    │              ╰────────── it waits here
+    │ 
+    │ Help: a function that waits can only go where its type says `yields`, since its caller must expect other code to run in between
+────╯
+error[E0302]: this lambda returns both `Int` and `String`
+    ╭─[ types/errors/lambdas.server.mc:33:13 ]
+    │
+ 33 │ ╭─▶ let mixed = |n: Int| {
+    ┆ ┆   
+ 38 │ ├─▶ };
+    │ │        
+    │ ╰──────── its result type can't be inferred
+    │     
+    │     Help: declare it: `|x: Int| -> T { … }`
+────╯
+error[E0310]: this lambda has no result, so `return` can't take a value
+    ╭─[ types/errors/lambdas.server.mc:41:12 ]
+    │
+ 41 │     return n;
+    │            ┬  
+    │            ╰── this is an `Int`
+────╯
+error[E0209]: `bump` is a method; methods aren't values
+    ╭─[ types/errors/lambdas.server.mc:45:20 ]
+    │
+ 45 │ let bump = counter.bump;
+    │                    ──┬─  
+    │                      ╰─── used as a value here
+    │ 
+    │ Help: add parentheses to call it: `.bump()`
+────╯
+error[E0209]: `math.max` can't be used as a value
+    ╭─[ types/errors/lambdas.server.mc:46:12 ]
+    │
+ 46 │ let pick = math.max;
+    │            ────┬───  
+    │                ╰───── it takes any number of arguments, and nothing here says how many
+    │ 
+    │ Help: give it a function type that says, as in `let f: fn(String) = math.max;`, or wrap a call in a lambda
+────╯
+error[E0209]: `print` can't be used as a value
+    ╭─[ types/errors/lambdas.server.mc:48:11 ]
+    │
+ 48 │ let say = print;
+    │           ──┬──  
+    │             ╰──── it takes any number of arguments, and nothing here says how many
+    │ 
+    │ Help: give it a function type that says, as in `let f: fn(String) = print;`, or wrap a call in a lambda
+────╯
+error[E0302]: mismatched types: expected `fn(Int)`, found `fn(Int) -> Int`
+    ╭─[ types/errors/lambdas.server.mc:53:21 ]
+    │
+ 53 │ let drop: fn(Int) = double;
+    │                     ───┬──  
+    │                        ╰──── expected `fn(Int)`, found `fn(Int) -> Int`
+────╯
+error[E0301]: value of type `fn()?` may be nil
+    ╭─[ types/errors/lambdas.server.mc:56:1 ]
+    │
+ 56 │ maybe();
+    │ ──┬──  
+    │   ╰──── this may be nil
+    │ 
+    │ Help: check it first (`if x != nil { … }`), or use `?.` or `?:`
+────╯
+error[E0319]: `wait` yields, so this call must be awaited
+    ╭─[ types/errors/lambdas.server.mc:61:1 ]
+    │
+ 61 │ wait();
+    │ ───┬──  
+    │    ╰──── other code can run while this call waits
+    │ 
+    │ Help: write `await` before the call
+────╯
+error[E0201]: cannot find `missing` in this scope
+    ╭─[ types/errors/lambdas.server.mc:64:24 ]
+    │
+ 64 │ let words = xs.map(|x| missing(x));
+    │                        ───┬───  
+    │                           ╰───── not found
+────╯

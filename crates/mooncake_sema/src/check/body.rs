@@ -17,6 +17,15 @@ use crate::hir::{
 };
 use crate::ty::{TyId, TyKind};
 
+/// Why checks don't narrow a local where it's read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unnarrowed {
+    /// A lambda assigns it.
+    AssignedByLambda,
+    /// It's a `let mut` local of the code around the lambda being checked.
+    OutsideLambda,
+}
+
 /// What the surrounding code does with an expression's value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Expect {
@@ -44,6 +53,8 @@ pub(super) struct BodyChecker<'c, 'h> {
     pub(super) self_ty: Option<TyId>,
     /// Reads of nullable `let mut` fields by span, which can't be smart-cast (§3.4).
     pub(super) mutable_fields: FxHashMap<Span, String>,
+    /// Reads of nullable locals that checks can't narrow because of a lambda, by span.
+    pub(super) unnarrowed_locals: FxHashMap<Span, (String, Unnarrowed)>,
     /// The type each `is` expression narrows its value to when it passes.
     pub(super) test_narrowing: FxHashMap<ExprId, TyId>,
     /// Where the body runs (§3.10).
@@ -56,6 +67,8 @@ pub(super) struct BodyChecker<'c, 'h> {
     inferred_ints: FxHashMap<LocalId, ExprId>,
     /// The value being assigned to one of `inferred_ints`, for the help when it's a `Number`.
     int_assignment: Option<(Span, LocalId)>,
+    /// The lambdas enclosing the expression being checked, innermost last.
+    pub(super) lambdas: Vec<super::lambda::LambdaFrame>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -84,12 +97,14 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             facts: Facts::default(),
             self_ty: None,
             mutable_fields: FxHashMap::default(),
+            unnarrowed_locals: FxHashMap::default(),
             test_narrowing: FxHashMap::default(),
             context: Context::Shared,
             awaited: FxHashSet::default(),
             yielding_calls: FxHashSet::default(),
             inferred_ints: FxHashMap::default(),
             int_assignment: None,
+            lambdas: Vec::new(),
         }
     }
 
@@ -296,10 +311,20 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
     /// How to handle a value that may be nil. Checks don't narrow a `let mut` field, because
     /// anything could change it in between (§3.4).
     fn nil_help(&self, span: Span) -> String {
-        match self.mutable_fields.get(&span) {
-            Some(name) => format!(
+        if let Some(name) = self.mutable_fields.get(&span) {
+            return format!(
                 "`{name}` is a `let mut` field, so checks don't narrow it; copy it into a local \
                  first (`let {name} = x.{name};`) and check that"
+            );
+        }
+        match self.unnarrowed_locals.get(&span) {
+            Some((name, Unnarrowed::AssignedByLambda)) => format!(
+                "a lambda assigns `{name}` and may run at any time, so checks don't narrow it; \
+                 copy it into a local first (`let value = {name};`) and check that"
+            ),
+            Some((name, Unnarrowed::OutsideLambda)) => format!(
+                "checks outside a lambda don't hold inside it for the `let mut` local `{name}`, \
+                 which may change before the lambda runs; check it inside the lambda"
             ),
             None => "check it first (`if x != nil { … }`), or use `?.` or `?:`".to_owned(),
         }
@@ -344,6 +369,14 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         ty
     }
 
+    /// Checks an expression with an expectation that may still mention type parameters being
+    /// inferred, without comparing the result against it.
+    pub(super) fn expr_uncoerced(&mut self, id: ExprId, expect: Expect) -> TyId {
+        let ty = self.expr_kind(id, expect);
+        self.types.expr_tys[id.index()] = ty;
+        ty
+    }
+
     fn expr_kind(&mut self, id: ExprId, expect: Expect) -> TyId {
         let span = self.span(id);
         let tcx = &self.cx.tcx;
@@ -370,7 +403,12 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 }
                 self.cx.tcx.string
             }
-            ExprKind::Path { res, .. } => self.path(id, *res, span),
+            ExprKind::Path { res, .. } => self.path(id, *res, span, expect),
+            ExprKind::Lambda {
+                params,
+                ret,
+                body: lambda_body,
+            } => self.lambda(id, params, ret.as_ref(), *lambda_body, expect),
             ExprKind::Field {
                 base,
                 name,
@@ -462,7 +500,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
     }
 
     /// A name used as a value.
-    fn path(&mut self, id: ExprId, res: Res, span: Span) -> TyId {
+    fn path(&mut self, id: ExprId, res: Res, span: Span, expect: Expect) -> TyId {
         let def = match res {
             Res::Local(local) => return self.read_local(id, local),
             Res::Error => return self.cx.tcx.error,
@@ -475,9 +513,10 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 self.check_engine_use(def, span);
                 return self.cx.lower_ty(&global.ty);
             }
+            DefKind::Fn(f) if !f.is_method() => return self.fn_value(def, span, expect),
             DefKind::Fn(_) => (
-                format!("`{name}` is a function; functions aren't values"),
-                format!("call it: `{name}(…)`"),
+                format!("`{name}` is a method; methods aren't values"),
+                "wrap the call in a lambda: `|x| self.method(x)`".to_owned(),
             ),
             DefKind::Class(_) if self.is_service(def) => return self.service_value(def, span),
             DefKind::Class(_) => (
@@ -837,6 +876,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
     }
 
     fn return_expr(&mut self, value: Option<ExprId>, span: Span) {
+        if self.lambda_return(value, span) {
+            return;
+        }
         let ret = self.ret;
         match value {
             Some(value) if self.is_unit(ret) => {
@@ -1083,7 +1125,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 let local_def = self.body.local(*local);
                 if !local_def.mutable {
                     let (message, help) = match local_def.kind {
-                        LocalKind::Param | LocalKind::CtorParam => (
+                        LocalKind::Param | LocalKind::CtorParam | LocalKind::LambdaParam => (
                             format!("cannot assign to the parameter `{}`", local_def.name),
                             "parameters can't be reassigned; copy it into a `let mut` local",
                         ),

@@ -235,6 +235,8 @@ pub(crate) enum ExprKind {
     MethodCall(Box<Expr>, String, Vec<Expr>),
     /// A table with string keys on one line: `{ x = 1, y = 2 }`.
     Constructor(Vec<(String, Expr)>),
+    /// An anonymous function: `function(x: number): number … end`. Its name is empty.
+    Function(Box<Function>),
 }
 
 /// A piece of an interpolated string.
@@ -317,13 +319,16 @@ pub(crate) enum Type {
     Array(Box<Type>),
     /// `{[K]: V}`.
     Map(Box<Type>, Box<Type>),
-    /// `(name: T) -> R`, with `()` for no result.
+    /// `(name: T) -> R`, with `()` for no result. A parameter with an empty name is written as
+    /// its type alone.
     Function {
         params: Vec<(String, Type)>,
         ret: Option<Box<Type>>,
     },
     /// A user-defined type by name: a class or an interface.
     Ref(String),
+    /// A generic engine type with its arguments: `RBXScriptSignal<Player>`.
+    Generic(String, Vec<Type>),
     /// `A | B | …`.
     Union(Vec<Type>),
     /// A string singleton: `"Circle"`.

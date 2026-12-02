@@ -48,6 +48,19 @@ pub enum TyKind {
     },
     /// A type parameter of an extern class or function.
     Param(DefId),
+    /// `fn(A, B) yields -> R`.
+    Fn {
+        /// The parameter types.
+        params: Vec<TyId>,
+        /// The result type, `Unit` for a procedure.
+        ret: TyId,
+        /// Whether calling it yields.
+        yields: bool,
+    },
+    /// The types a type parameter pack stands for. It only appears as the last type argument of
+    /// a class with a pack (`Signal<A, B>` holds `Pack([A, B])`), and as the result of a call to
+    /// a function declared `-> ..T`, before the checker unpacks it.
+    Pack(Vec<TyId>),
 }
 
 /// Owns every type of a compilation.
@@ -198,8 +211,46 @@ impl TyCtx {
                 let args = args.iter().map(|&arg| self.subst(arg, subst)).collect();
                 self.intern(TyKind::Adt { def, args })
             }
+            TyKind::Fn {
+                params,
+                ret,
+                yields,
+            } => {
+                // A pack spread into the parameters, `fn(..T)`, becomes one parameter per type.
+                let mut new_params = Vec::with_capacity(params.len());
+                for param in params {
+                    let param = self.subst(param, subst);
+                    match self.kind(param) {
+                        TyKind::Pack(types) => new_params.extend(types.iter().copied()),
+                        _ => new_params.push(param),
+                    }
+                }
+                let ret = self.subst(ret, subst);
+                self.intern(TyKind::Fn {
+                    params: new_params,
+                    ret,
+                    yields,
+                })
+            }
+            TyKind::Pack(types) => {
+                let types = types.iter().map(|&ty| self.subst(ty, subst)).collect();
+                self.intern(TyKind::Pack(types))
+            }
             _ => ty,
         }
+    }
+
+    /// The types of a class's type arguments, with a trailing pack spread out: `Signal<A, B>`
+    /// gives `[A, B]`.
+    pub fn flat_args(&self, args: &[TyId]) -> Vec<TyId> {
+        let mut flat = Vec::with_capacity(args.len());
+        for &arg in args {
+            match self.kind(arg) {
+                TyKind::Pack(types) => flat.extend(types.iter().copied()),
+                _ => flat.push(arg),
+            }
+        }
+        flat
     }
 
     /// Whether every value of `sub` is a value of `sup` (§3.2). `{error}` is compatible both
@@ -223,11 +274,63 @@ impl TyCtx {
             (TyKind::Map(ka, va) | TyKind::MutMap(ka, va), TyKind::Map(kb, vb)) => {
                 ka == kb && self.is_subtype(hir, *va, *vb)
             }
+            // The type arguments of an extern generic class, such as `Signal<Player>`, must
+            // match exactly.
+            (
+                TyKind::Adt {
+                    def: a,
+                    args: a_args,
+                },
+                TyKind::Adt {
+                    def: b,
+                    args: b_args,
+                },
+            ) if a == b => {
+                a_args.len() == b_args.len()
+                    && a_args
+                        .iter()
+                        .zip(b_args)
+                        .all(|(&x, &y)| self.is_equivalent(hir, x, y))
+            }
             (TyKind::Adt { def: a, .. }, TyKind::Adt { def: b, .. }) => {
                 is_nominal_subtype(hir, *a, *b)
             }
+            (TyKind::Pack(a), TyKind::Pack(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(&x, &y)| self.is_equivalent(hir, x, y))
+            }
+            // Parameters are contravariant and the result covariant. A function that doesn't
+            // yield can stand in for one that may, but not the other way round. A result is never
+            // dropped: `fn() -> Int` isn't a `fn()`.
+            (
+                TyKind::Fn {
+                    params: sub_params,
+                    ret: sub_ret,
+                    yields: sub_yields,
+                },
+                TyKind::Fn {
+                    params: sup_params,
+                    ret: sup_ret,
+                    yields: sup_yields,
+                },
+            ) => {
+                (!sub_yields || *sup_yields)
+                    && sub_params.len() == sup_params.len()
+                    && sub_params
+                        .iter()
+                        .zip(sup_params)
+                        .all(|(&sub_param, &sup_param)| self.is_subtype(hir, sup_param, sub_param))
+                    && self.is_subtype(hir, *sub_ret, *sup_ret)
+            }
             _ => false,
         }
+    }
+
+    /// Whether each type is a subtype of the other.
+    fn is_equivalent(&self, hir: &Hir, a: TyId, b: TyId) -> bool {
+        self.is_subtype(hir, a, b) && self.is_subtype(hir, b, a)
     }
 
     /// The least upper bound of two types (§3.3), or `None` when there's no unique one.
@@ -283,12 +386,35 @@ impl TyCtx {
             TyKind::MutArray(elem) => format!("MutArray<{}>", show(*elem)),
             TyKind::Map(key, value) => format!("Map<{}, {}>", show(*key), show(*value)),
             TyKind::MutMap(key, value) => format!("MutMap<{}, {}>", show(*key), show(*value)),
-            TyKind::Adt { def, args } if args.is_empty() => hir.path(*def),
             TyKind::Adt { def, args } => {
-                let args: Vec<String> = args.iter().map(|&arg| show(arg)).collect();
-                format!("{}<{}>", hir.path(*def), args.join(", "))
+                let args: Vec<String> = self.flat_args(args).into_iter().map(show).collect();
+                if args.is_empty() {
+                    hir.path(*def)
+                } else {
+                    format!("{}<{}>", hir.path(*def), args.join(", "))
+                }
             }
             TyKind::Param(def) => hir.def(*def).name.clone(),
+            TyKind::Fn {
+                params,
+                ret,
+                yields,
+            } => {
+                let params: Vec<String> = params.iter().map(|&param| show(param)).collect();
+                let mut text = format!("fn({})", params.join(", "));
+                if *yields {
+                    text.push_str(" yields");
+                }
+                if *ret != self.unit {
+                    text.push_str(" -> ");
+                    text.push_str(&show(*ret));
+                }
+                text
+            }
+            TyKind::Pack(types) => {
+                let types: Vec<String> = types.iter().map(|&ty| show(ty)).collect();
+                format!("({})", types.join(", "))
+            }
         }
     }
 }
@@ -341,6 +467,22 @@ impl TyCtx {
             (Map(ka, va) | MutMap(ka, va), Map(kb, vb) | MutMap(kb, vb)) => {
                 self.same_luau_shape(*ka, *kb) && self.same_luau_shape(*va, *vb)
             }
+            (
+                TyKind::Fn {
+                    params: pa,
+                    ret: ra,
+                    ..
+                },
+                TyKind::Fn {
+                    params: pb,
+                    ret: rb,
+                    ..
+                },
+            ) => {
+                pa.len() == pb.len()
+                    && pa.iter().zip(pb).all(|(&x, &y)| self.same_luau_shape(x, y))
+                    && self.same_luau_shape(*ra, *rb)
+            }
             _ => a == b,
         }
     }
@@ -380,6 +522,37 @@ mod tests {
         assert!(tcx.is_subtype(&hir, int, int_opt));
         assert!(!tcx.is_subtype(&hir, int_opt, int));
         assert!(!tcx.is_subtype(&hir, tcx.unit, tcx.unknown));
+    }
+
+    #[test]
+    fn function_types_are_contravariant_in_parameters() {
+        let hir = Hir::default();
+        let mut tcx = TyCtx::new();
+        let (int, number, unit) = (tcx.int, tcx.number, tcx.unit);
+        let mut func = |params: Vec<TyId>, ret: TyId, yields: bool| {
+            tcx.intern(TyKind::Fn {
+                params,
+                ret,
+                yields,
+            })
+        };
+        let takes_number = func(vec![number], unit, false);
+        let takes_int = func(vec![int], unit, false);
+        let takes_int_yields = func(vec![int], unit, true);
+        let gives_int = func(Vec::new(), int, false);
+        let gives_number = func(Vec::new(), number, false);
+        let procedure = func(Vec::new(), unit, false);
+        let two_ints = func(vec![int, int], unit, false);
+        assert!(tcx.is_subtype(&hir, takes_number, takes_int));
+        assert!(!tcx.is_subtype(&hir, takes_int, takes_number));
+        assert!(tcx.is_subtype(&hir, gives_int, gives_number));
+        assert!(!tcx.is_subtype(&hir, gives_number, gives_int));
+        assert!(tcx.is_subtype(&hir, takes_int, takes_int_yields));
+        assert!(!tcx.is_subtype(&hir, takes_int_yields, takes_int));
+        assert!(!tcx.is_subtype(&hir, gives_int, procedure));
+        assert!(!tcx.is_subtype(&hir, takes_int, two_ints));
+        assert_eq!(tcx.display(&hir, takes_int_yields), "fn(Int) yields");
+        assert_eq!(tcx.display(&hir, gives_int), "fn() -> Int");
     }
 
     #[test]

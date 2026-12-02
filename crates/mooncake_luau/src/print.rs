@@ -314,10 +314,28 @@ impl<'db> Printer<'db> {
             if index > 0 {
                 self.write(", ");
             }
-            self.write(name);
-            self.write(": ");
+            if !name.is_empty() {
+                self.write(name);
+                self.write(": ");
+            }
             self.ty(ty);
         }
+    }
+
+    /// `function(params): ret`, its body on the following lines, and `end` with nothing after
+    /// it, since the expression continues.
+    fn function_expr(&mut self, function: &Function) {
+        self.write("function(");
+        self.params(&function.params);
+        self.write(")");
+        if let Some(ret) = &function.ret {
+            self.write(": ");
+            self.ty(ret);
+        }
+        self.newline();
+        self.block(&function.body);
+        self.start_line();
+        self.write("end");
     }
 
     // ---- expressions ----------------------------------------------------------------------
@@ -449,6 +467,7 @@ impl<'db> Printer<'db> {
                     self.write(")");
                 }
             }
+            ExprKind::Function(function) => self.function_expr(function),
             ExprKind::Constructor(entries) => {
                 if entries.is_empty() {
                     self.write("{}");
@@ -614,6 +633,17 @@ impl<'db> Printer<'db> {
                 }
             }
             Type::Ref(name) => self.write(name),
+            Type::Generic(name, args) => {
+                self.write(name);
+                self.write("<");
+                for (index, arg) in args.iter().enumerate() {
+                    if index > 0 {
+                        self.write(", ");
+                    }
+                    self.ty(arg);
+                }
+                self.write(">");
+            }
             Type::Singleton(text) => self.write(&quote(text)),
             Type::Union(parts) => {
                 for (index, part) in parts.iter().enumerate() {

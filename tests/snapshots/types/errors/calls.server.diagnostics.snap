@@ -42,15 +42,6 @@ error[E0307]: a `String` can't be called
     │         ┬  
     │         ╰── this is a `String`, not a function
 ────╯
-error[E0209]: `add` is a function; functions aren't values
-    ╭─[ types/errors/calls.server.mc:14:9 ]
-    │
- 14 │ let f = add;
-    │         ─┬─  
-    │          ╰─── used as a value here
-    │ 
-    │ Help: call it: `add(…)`
-────╯
 error[E0306]: `math.max` takes at least 1 argument, but 0 were given
     ╭─[ types/errors/calls.server.mc:15:9 ]
     │

@@ -304,7 +304,11 @@ impl Resolver<'_> {
             }
             ast::Extern::ExternFn(f) => {
                 let params = self.extern_params(f.param_list(), scope, file);
-                let ret = f.ret_type().map(|ty| self.lower_type(Some(&ty), scope, at));
+                let ret = f.ret_type().map(|ty| match &ty {
+                    // `-> ..T`: one value per type in the pack.
+                    ast::Type::SpreadType(spread) => self.lower_spread(spread, scope, file),
+                    _ => self.lower_type(Some(&ty), scope, at),
+                });
                 let attrs = self.lower_attrs(f.attrs(), file);
                 if let DefKind::Fn(fn_def) = &mut self.hir.def_mut(def).kind {
                     fn_def.params = params;

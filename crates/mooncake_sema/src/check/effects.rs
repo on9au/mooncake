@@ -6,6 +6,7 @@
 //! implement, must write `yields`, and overrides must match the method they override.
 
 use mooncake_span::{Diagnostic, Span};
+use rustc_hash::FxHashSet;
 
 use super::Checker;
 use super::body::{BodyChecker, Expect};
@@ -13,7 +14,7 @@ use crate::codes::{
     AWAIT_NOT_CALL, MISSING_AWAIT, NEEDLESS_AWAIT, UNDECLARED_YIELDS, YIELD_IN_CONSTRUCTOR,
 };
 use crate::hir::{
-    Body, BodyOwner, DefId, DefKind, ExprId, ExprKind, MethodModifier, Origin, Visibility,
+    Body, BodyOwner, DefId, DefKind, ExprId, ExprKind, MethodModifier, Node, Origin, Visibility,
 };
 use crate::ty::TyId;
 
@@ -76,10 +77,21 @@ impl Checker<'_> {
     }
 }
 
-/// The first `await` in a body, if any.
+/// The first `await` in a body, outside the lambdas in it, if any.
 fn first_await(body: &Body) -> Option<Span> {
+    let mut in_lambdas = FxHashSet::default();
+    for (_, expr) in body.exprs() {
+        if let ExprKind::Lambda { body: inner, .. } = expr.kind {
+            body.walk(inner, &mut |node| {
+                if let Node::Expr(id) = node {
+                    in_lambdas.insert(id);
+                }
+                true
+            });
+        }
+    }
     body.exprs()
-        .find(|(_, expr)| matches!(expr.kind, ExprKind::Await(_)))
+        .find(|(id, expr)| matches!(expr.kind, ExprKind::Await(_)) && !in_lambdas.contains(id))
         .map(|(_, expr)| expr.span)
 }
 
@@ -87,7 +99,15 @@ impl BodyChecker<'_, '_> {
     /// `await call`.
     pub(super) fn await_expr(&mut self, id: ExprId, inner: ExprId, expect: Expect) -> TyId {
         let span = self.span(id);
-        if matches!(self.body.owner, BodyOwner::Ctor(_)) {
+        // An `await` in a lambda makes the lambda yield, not the code around it.
+        let in_lambda = match self.lambdas.last_mut() {
+            Some(frame) => {
+                frame.awaits.get_or_insert(span);
+                true
+            }
+            None => false,
+        };
+        if !in_lambda && matches!(self.body.owner, BodyOwner::Ctor(_)) {
             self.error(
                 Diagnostic::error(
                     YIELD_IN_CONSTRUCTOR,

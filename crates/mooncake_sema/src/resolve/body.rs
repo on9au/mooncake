@@ -11,8 +11,8 @@ use crate::codes::{
 };
 use crate::hir::{
     AssignOp, BinaryOp, Body, BodyId, BodyOwner, BodyRoot, CtorBody, DefId, DefKind, Expr, ExprId,
-    ExprKind, ForPat, Literal, Local, LocalId, LocalKind, Res, SpecializeArm, Stmt, StmtId,
-    StmtKind, StrPart, TypeRef, UnaryOp, WhenArm, WhenCond,
+    ExprKind, ForPat, LambdaParam, Literal, Local, LocalId, LocalKind, Res, SpecializeArm, Stmt,
+    StmtId, StmtKind, StrPart, TypeRef, UnaryOp, WhenArm, WhenCond,
 };
 
 impl Resolver<'_> {
@@ -111,9 +111,12 @@ impl Resolver<'_> {
             let span = node_span(file, call.syntax());
             let (res, callee_span) = match &superclass {
                 Some(TypeRef::Path { def, span, .. }) => (Res::Def(*def), *span),
-                Some(TypeRef::Nullable { span, .. } | TypeRef::Error { span }) => {
-                    (Res::Error, *span)
-                }
+                Some(
+                    TypeRef::Nullable { span, .. }
+                    | TypeRef::Fn { span, .. }
+                    | TypeRef::Spread { span, .. }
+                    | TypeRef::Error { span },
+                ) => (Res::Error, *span),
                 None => (Res::Error, span),
             };
             let callee = lowerer.add_expr(
@@ -290,6 +293,11 @@ struct Lowerer<'r, 'db> {
     scopes: Vec<Vec<(String, LocalId)>>,
     /// How many loops enclose the current expression.
     loops: u32,
+    /// For each lambda enclosing the current expression, the number of locals declared before
+    /// it, innermost last.
+    lambdas: Vec<usize>,
+    /// The loops around the enclosing lambdas, which `break` and `continue` can't reach.
+    hidden_loops: u32,
     this: This,
     /// The class whose method, constructor or `init` this is.
     class: Option<DefId>,
@@ -314,6 +322,8 @@ impl<'r, 'db> Lowerer<'r, 'db> {
             body: Body::new(owner),
             scopes: vec![Vec::new()],
             loops: 0,
+            lambdas: Vec::new(),
+            hidden_loops: 0,
             this,
             class,
             in_item,
@@ -342,6 +352,7 @@ impl<'r, 'db> Lowerer<'r, 'db> {
             span,
             mutable,
             kind,
+            assigned_by_lambda: false,
         });
         if let Some(scope) = self.scopes.last_mut() {
             scope.push((name, local));
@@ -426,6 +437,7 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                     _ => AssignOp::Assign,
                 };
                 let value = self.expr_or_missing(a.value(), span);
+                self.note_assignment(target);
                 StmtKind::Assign { target, op, value }
             }
             ast::Stmt::WhileStmt(w) => {
@@ -638,8 +650,57 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                     negated: is.is_negated(),
                 }
             }
+            ast::Expr::LambdaExpr(lambda) => self.lambda(lambda, span),
         };
         self.add_expr(kind, span)
+    }
+
+    /// `|params| body`. Its parameters are locals of this body, and `break` and `continue` can't
+    /// leave it.
+    fn lambda(&mut self, lambda: &ast::LambdaExpr, span: Span) -> ExprKind {
+        let outer_loops = std::mem::take(&mut self.loops);
+        self.hidden_loops += outer_loops;
+        self.lambdas.push(self.body.local_count());
+        self.scopes.push(Vec::new());
+        let mut params: Vec<LambdaParam> = Vec::new();
+        for param in lambda.params() {
+            let ty = param.ty().map(|ty| self.ty(Some(ty), span));
+            if let Some((text, name_span)) = name_of(param.name(), self.file)
+                && let Some(first) = params
+                    .iter()
+                    .map(|p| self.body.local(p.local))
+                    .find(|l| l.name == text)
+                    .map(|l| l.span)
+            {
+                self.r.duplicate(&text, name_span, first, "parameter");
+                continue;
+            }
+            if let Some(local) = self.declare(param.name(), false, LocalKind::LambdaParam) {
+                params.push(LambdaParam { local, ty });
+            }
+        }
+        let ret = lambda.ret_type().map(|ty| self.ty(Some(ty), span));
+        let body = self.expr_or_missing(lambda.body(), span);
+        self.scopes.pop();
+        self.lambdas.pop();
+        self.hidden_loops -= outer_loops;
+        self.loops = outer_loops;
+        ExprKind::Lambda { params, ret, body }
+    }
+
+    /// Records that an assignment inside a lambda writes `target`, a local declared outside it.
+    fn note_assignment(&mut self, target: ExprId) {
+        let Some(&first) = self.lambdas.last() else {
+            return;
+        };
+        if let ExprKind::Path {
+            res: Res::Local(local),
+            ..
+        } = self.body.expr(target).kind
+            && local.index() < first
+        {
+            self.body.local_mut(local).assigned_by_lambda = true;
+        }
     }
 
     fn string(&mut self, string: &ast::StringLit) -> ExprKind {
@@ -728,14 +789,25 @@ impl<'r, 'db> Lowerer<'r, 'db> {
         if self.loops > 0 {
             return kind;
         }
-        self.r.error(
+        let diagnostic = if self.hidden_loops > 0 {
+            Diagnostic::error(
+                LOOP_CONTROL_OUTSIDE_LOOP,
+                span,
+                format!("`{keyword}` can't leave a lambda"),
+            )
+            .with_label(span, "the loop is outside this lambda")
+            .with_help(
+                "a lambda may run after the loop has finished; use `return` to leave the lambda",
+            )
+        } else {
             Diagnostic::error(
                 LOOP_CONTROL_OUTSIDE_LOOP,
                 span,
                 format!("`{keyword}` outside of a loop"),
             )
-            .with_label(span, "only allowed inside `while` or `for`"),
-        );
+            .with_label(span, "only allowed inside `while` or `for`")
+        };
+        self.r.error(diagnostic);
         ExprKind::Missing
     }
 
@@ -915,7 +987,7 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 format!("`{name}` is an interface, not a value"),
                 "interfaces can't be constructed and have no associated functions".to_owned(),
             ),
-            DefKind::TypeParam => (
+            DefKind::TypeParam { .. } => (
                 format!("`{name}` is a type parameter, not a value"),
                 "type parameters can only be used as types".to_owned(),
             ),
@@ -969,7 +1041,8 @@ impl<'r, 'db> Lowerer<'r, 'db> {
 
 fn binary_op(kind: SyntaxKind) -> Option<BinaryOp> {
     let op = match kind {
-        SyntaxKind::PipePipe => BinaryOp::Or,
+        // A single `|` was reported by the parser as a mistyped `||`.
+        SyntaxKind::PipePipe | SyntaxKind::Pipe => BinaryOp::Or,
         SyntaxKind::AmpAmp => BinaryOp::And,
         SyntaxKind::EqEq => BinaryOp::Eq,
         SyntaxKind::BangEq => BinaryOp::Ne,

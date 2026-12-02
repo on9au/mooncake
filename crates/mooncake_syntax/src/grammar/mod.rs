@@ -144,7 +144,9 @@ pub(super) fn delimited(
     // In a declaration header or pattern, a `{` or `->` means the list was left unclosed; in an
     // argument or array list a `{` may start a block expression.
     let header_stops: &[SyntaxKind] = match node {
-        ParamList | CtorParamList | TypeParamList | TuplePat => &[LBrace, Arrow, InKw],
+        ParamList | CtorParamList | TypeParamList | TuplePat | FnTypeParamList => {
+            &[LBrace, Arrow, InKw]
+        }
         _ => &[],
     };
     let at_stop = |p: &mut Parser<'_>| at_list_stop(p) || p.at_any(header_stops);

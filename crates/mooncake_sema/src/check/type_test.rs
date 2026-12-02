@@ -78,7 +78,9 @@ impl BodyChecker<'_, '_> {
                 );
                 return CheckedTest::default();
             }
-            TypeRef::Path { span, .. } => *span,
+            TypeRef::Path { span, .. }
+            | TypeRef::Fn { span, .. }
+            | TypeRef::Spread { span, .. } => *span,
         };
         let target_ty = self.cx.lower_ty(target);
         if self.is_error(value) || self.is_error(target_ty) {

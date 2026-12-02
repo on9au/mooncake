@@ -14,6 +14,7 @@ mod control;
 mod effects;
 mod engine;
 mod flow;
+mod lambda;
 mod members;
 mod nullable;
 mod type_test;
@@ -242,6 +243,9 @@ pub enum CallRes {
     /// A typed lookup (§4.8), with the class its type argument names. The receiver is the
     /// callee's base.
     Intrinsic(Intrinsic, DefId),
+    /// A function value: a lambda, a named function used as a value, or a field holding one.
+    /// The callee is evaluated and called with the arguments.
+    Value,
 }
 
 /// The typed lookups on engine instances (§4.8).
@@ -448,6 +452,24 @@ impl Checker<'_> {
     fn lower_ty(&mut self, ty: &TypeRef) -> TyId {
         match ty {
             TypeRef::Error { .. } => self.tcx.error,
+            TypeRef::Spread { def, .. } => self.tcx.intern(TyKind::Param(*def)),
+            TypeRef::Fn {
+                params,
+                ret,
+                yields,
+                ..
+            } => {
+                let params = params.iter().map(|param| self.lower_ty(param)).collect();
+                let ret = match ret {
+                    Some(ret) => self.lower_ty(ret),
+                    None => self.tcx.unit,
+                };
+                self.tcx.intern(TyKind::Fn {
+                    params,
+                    ret,
+                    yields: *yields,
+                })
+            }
             TypeRef::Nullable { inner, .. } => {
                 let inner = self.lower_ty(inner);
                 self.tcx.nullable(inner)
@@ -496,13 +518,25 @@ impl Checker<'_> {
                     }
                 } else {
                     match &self.hir.def(*def).kind {
-                        DefKind::TypeParam => TyKind::Param(*def),
+                        DefKind::TypeParam { .. } => TyKind::Param(*def),
                         DefKind::Class(_) | DefKind::Interface(_) => {
-                            if args.len() != self.type_param_count(*def) {
+                            let count = self.type_param_count(*def);
+                            let args: Vec<TyId> =
+                                args.iter().map(|arg| self.lower_ty(arg)).collect();
+                            if self.has_pack(*def) {
+                                // The arguments from the pack's position on are the pack's.
+                                if args.len() + 1 < count {
+                                    return self.tcx.error;
+                                }
+                                let (fixed, rest) = args.split_at(count - 1);
+                                let pack = self.tcx.intern(TyKind::Pack(rest.to_vec()));
+                                let args = fixed.iter().copied().chain([pack]).collect();
+                                TyKind::Adt { def: *def, args }
+                            } else if args.len() == count {
+                                TyKind::Adt { def: *def, args }
+                            } else {
                                 return self.tcx.error;
                             }
-                            let args = args.iter().map(|arg| self.lower_ty(arg)).collect();
-                            TyKind::Adt { def: *def, args }
                         }
                         _ => return self.tcx.error,
                     }
@@ -526,16 +560,35 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether a class's last type parameter is a pack, `..T`.
+    fn has_pack(&self, def: DefId) -> bool {
+        match &self.hir.def(def).kind {
+            DefKind::Class(class) => class.type_params.last().is_some_and(|&param| {
+                matches!(self.hir.def(param).kind, DefKind::TypeParam { pack: true })
+            }),
+            _ => false,
+        }
+    }
+
     /// Reports a wrong number of type arguments, nullable collection elements (§3.1) and `Unit`
     /// outside a result type.
     fn validate_ty(&mut self, ty: &TypeRef, pos: TyPos) {
         match ty {
-            TypeRef::Error { .. } => {}
+            TypeRef::Error { .. } | TypeRef::Spread { .. } => {}
             TypeRef::Nullable { inner, .. } => self.validate_ty(inner, TyPos::Value),
+            TypeRef::Fn { params, ret, .. } => {
+                for param in params {
+                    self.validate_ty(param, TyPos::Value);
+                }
+                if let Some(ret) = ret {
+                    self.validate_ty(ret, TyPos::Return);
+                }
+            }
             TypeRef::Path { def, args, span } => {
                 let expected = self.type_param_count(*def);
                 let name = self.hir.def(*def).name.clone();
-                if args.len() != expected {
+                let packed = self.has_pack(*def) && args.len() + 1 >= expected;
+                if args.len() != expected && !packed {
                     let message = match (expected, args.len()) {
                         (0, _) => format!("`{name}` takes no type arguments"),
                         (1, 0) => format!("`{name}` needs a type argument"),
@@ -630,7 +683,7 @@ impl Checker<'_> {
                 DefKind::Interface(_)
                 | DefKind::Impl(_)
                 | DefKind::Namespace(_)
-                | DefKind::TypeParam => {}
+                | DefKind::TypeParam { .. } => {}
             }
         }
     }

@@ -341,6 +341,11 @@ mod tests {
             "+",
             "+=",
             "&&",
+            "|",
+            "||",
+            "yields",
+            "fn",
+            "..T",
             "'q'",
             "/* c */",
             "\n",
@@ -401,7 +406,7 @@ mod tests {
                       class Sq(pub let s: Int) : Po();\n\
                       impl Sh for Sq { fn area(self) -> Int { self.s * self.s } }\n\
                       let mut sh: Sh? = Ci(2);\nlet t: Sh = Sq(3);\n\
-                      let LIMIT = [10, 20];\nfn lim() -> Int { LIMIT[0] ?: 0 }\n";
+                      let LIMIT = [10, 20];\nfn lim() -> Int { LIMIT[0] ?: 0 }\nlet pt2 = Part();\n";
         let fragments = [
             "let a = 1;",
             "b += a;",
@@ -462,6 +467,16 @@ mod tests {
             "let cf = CFrame(Vector3(a, b, 0)) * CFrame.Angles(0, 1, 0); print(cf.Position);",
             "let bc = BrickColor(\"Bright red\"); let bn = BrickColor(a); print(bc.Name, bn.Number);",
             "print(Roblox.Vector3.zero, Roblox.workspace.Name, Roblox.Enum.Material.Neon);",
+            "let f = |x: Int| x + b; b += f(a);",
+            "let g: fn(Int) -> Int = |x| { if x > 1 { return x; } x * 2 }; print(g(b));",
+            "xs.forEach(|x| { b += x; });",
+            "print(xs.map(|x| x * b).len(), xs.filter(|x| x > a).len(), xs.any(|x| x == b));",
+            "let s = xs.fold(0, |acc, x| acc + x) + (xs.find(|x| x > 1) ?: 0);",
+            "let h = || nm; if nm != nil { print(h()); }",
+            "let k = |x: Int| -> Int { b }; nm = if b > 1 { k(1) } else { nil };",
+            "pt2.Touched.Connect(|hit| { print(hit.Name); await task.wait(1); });",
+            "Players.PlayerAdded.Connect(|pl| print(pl.Name)); task.delay(1, || print(b));",
+            "let w = [lim].map(|q| q()); print(w.len());",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()

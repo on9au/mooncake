@@ -16,7 +16,7 @@ pub(crate) use crate::codes::{
     EXPECTED_TOKEN, EXPECTED_TYPE, FOREIGN_KEYWORD, GENERICS_IN_SOURCE, INVALID_ASSIGNMENT_TARGET,
     INVALID_OPERATOR, KEYWORD_AS_NAME, KEYWORD_INTERPOLATION, METHOD_IN_CLASS_BODY,
     MISPLACED_ATTRIBUTE, MISPLACED_MODIFIER, OVERRIDE_KEYWORD, RANGE_OUTSIDE_FOR, REDUNDANT_PARENS,
-    SINGLE_POSTFIX_BANG, SPECIALIZE_ELSE, UNCLOSED_DELIMITER, WRONG_FILE_KIND,
+    SINGLE_PIPE, SINGLE_POSTFIX_BANG, SPECIALIZE_ELSE, UNCLOSED_DELIMITER, WRONG_FILE_KIND,
 };
 
 /// How many times the parser may look at the same token before it is considered stuck. A stuck
@@ -336,6 +336,7 @@ impl Parser<'_> {
         let open_text = match close {
             SyntaxKind::RParen => "(",
             SyntaxKind::RBracket => "[",
+            SyntaxKind::Pipe => "|",
             _ => "{",
         };
         let at = self.expected_at();

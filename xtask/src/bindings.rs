@@ -193,6 +193,7 @@ pub(crate) fn generate(input: &Input) -> Result<String, GenError> {
 
     let mut cx = Context {
         overrides: &overrides,
+        defs: &defs,
         bound: bound.iter().copied().collect(),
         datatypes,
         enum_names,
@@ -285,6 +286,9 @@ fn in_roblox_namespace(body: &str) -> String {
 
 struct Context<'a> {
     overrides: &'a Overrides,
+    /// luau-lsp's definitions, for the types the dump doesn't describe: events and function
+    /// parameters.
+    defs: &'a luau_defs::Defs,
     bound: BTreeSet<&'a str>,
     datatypes: BTreeSet<String>,
     /// Every enum in the dump.
@@ -296,7 +300,7 @@ struct Context<'a> {
 /// A member's type, or why it can't be bound.
 type Mapped = Result<String, &'static str>;
 
-impl Context<'_> {
+impl<'a> Context<'a> {
     fn class(&mut self, out: &mut String, class: &DumpClass, object: Option<&DumpClass>) {
         let name = class.name.as_str();
         let mut attrs = Vec::new();
@@ -407,14 +411,19 @@ impl Context<'_> {
                 if security.is_some_and(|s| s != "None") {
                     return Err("needs a security level");
                 }
+                let defs_params: Vec<LuauType> = match self.defs_member(key).map(|m| &m.kind) {
+                    Some(MemberKind::Method(f)) => f.params.iter().map(|p| p.ty.clone()).collect(),
+                    _ => Vec::new(),
+                };
                 let mut params = Vec::new();
-                for param in member
+                for (index, param) in member
                     .get("Parameters")
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
+                    .enumerate()
                 {
-                    params.push(self.param(param)?);
+                    params.push(self.param(param, defs_params.get(index))?);
                 }
                 let ret = match member.get("ReturnType") {
                     Some(Value::Array(_)) => return Err("several results"),
@@ -427,7 +436,21 @@ impl Context<'_> {
                 };
                 format!("fn {name}({}){arrow};", params.join(", "))
             }
-            Some("Event") => return Err("event"),
+            Some("Event") => {
+                let security = member.get("Security").and_then(Value::as_str);
+                if security.is_some_and(|s| s != "None") {
+                    return Err("needs a security level");
+                }
+                // The dump doesn't say which arguments may be nil; the definitions do.
+                let Some(MemberKind::Property(ty)) = self.defs_member(key).map(|m| &m.kind) else {
+                    return Err("event missing from the definitions");
+                };
+                let ty = self.luau(ty)?;
+                if !ty.starts_with("Signal") {
+                    return Err("event");
+                }
+                format!("let {name}: {ty};")
+            }
             Some("Callback") => return Err("callback"),
             _ => return Err("unknown member kind"),
         };
@@ -435,13 +458,39 @@ impl Context<'_> {
         Ok(attrs.join(" "))
     }
 
-    fn param(&mut self, param: &Value) -> Result<String, &'static str> {
+    /// The definitions' member for a dump member `Class.Name`, looked up through the class's
+    /// superclasses.
+    fn defs_member(&self, key: &str) -> Option<&'a luau_defs::Member> {
+        let (class, name) = key.split_once('.')?;
+        let mut current = Some(class);
+        while let Some(class) = current {
+            let ty = self.defs.types.get(class)?;
+            if let Some(member) = ty.members.iter().find(|m| m.name == name) {
+                return Some(member);
+            }
+            current = ty.extends.as_deref();
+        }
+        None
+    }
+
+    /// One parameter. `defs` is its type in the definitions, which describes a function
+    /// parameter that the dump only calls `Function`.
+    fn param(&mut self, param: &Value, defs: Option<&LuauType>) -> Result<String, &'static str> {
         let name = param.get("Name").and_then(Value::as_str).unwrap_or("arg");
         let name = if is_keyword(name) {
             format!("{name}_")
         } else {
             name.to_owned()
         };
+        let is_function = param
+            .get("Type")
+            .and_then(|ty| ty.get("Name"))
+            .and_then(Value::as_str)
+            == Some("Function");
+        if is_function {
+            let ty = self.luau(defs.ok_or("function type")?)?;
+            return Ok(format!("{name}: {ty}"));
+        }
         // Parameters of class type don't accept nil unless they default to it.
         let mut ty = self.value_type(param.get("Type"), true)?;
         let default = match param.get("Default").and_then(Value::as_str) {
@@ -732,6 +781,47 @@ impl Context<'_> {
     /// The declaration-file type of a Luau type.
     fn luau(&mut self, ty: &LuauType) -> Mapped {
         Ok(match ty {
+            // An event: `RBXScriptSignal<(BasePart, BasePart)>` is `Signal<BasePart, BasePart>`.
+            // A bare `RBXScriptSignal` passes values of any type, which a listener may ignore.
+            LuauType::Name(name, args) if name == "RBXScriptSignal" => {
+                let mut types = Vec::new();
+                for arg in args {
+                    let parts = match arg {
+                        LuauType::Pack(parts) => parts.as_slice(),
+                        other => std::slice::from_ref(other),
+                    };
+                    for part in parts {
+                        if matches!(part, LuauType::Variadic) {
+                            return Err("event with arguments of any type");
+                        }
+                        types.push(self.luau(part)?);
+                    }
+                }
+                if types.is_empty() {
+                    "Signal".to_owned()
+                } else {
+                    format!("Signal<{}>", types.join(", "))
+                }
+            }
+            LuauType::Name(name, args) if name == "RBXScriptConnection" && args.is_empty() => {
+                "Connection".to_owned()
+            }
+            // A callback the engine calls, such as `BindToRenderStep`'s. It must not yield.
+            LuauType::Function(function) => {
+                if function.params.iter().any(|p| p.variadic) || function.results.len() > 1 {
+                    return Err("function type");
+                }
+                let mut params = Vec::new();
+                for param in &function.params {
+                    params.push(self.luau(&param.ty)?);
+                }
+                let ret = match function.results.first() {
+                    None => String::new(),
+                    Some(LuauType::Pack(parts)) if parts.is_empty() => String::new(),
+                    Some(result) => format!(" -> {}", self.luau(result)?),
+                };
+                format!("fn({}){ret}", params.join(", "))
+            }
             LuauType::Name(name, args) if args.is_empty() => match name.as_str() {
                 "number" => "Number".to_owned(),
                 "string" => "String".to_owned(),
@@ -780,7 +870,6 @@ impl Context<'_> {
                     ty
                 }
             }
-            LuauType::Function(_) => return Err("function type"),
             _ => return Err("unbound type"),
         })
     }

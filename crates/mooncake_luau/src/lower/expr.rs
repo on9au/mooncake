@@ -272,6 +272,7 @@ impl BodyLowerer<'_, '_> {
                 }
                 Res::Def(def) => match &self.file.hir.def(*def).kind {
                     DefKind::Class(_) if self.file.is_service(*def) => self.file.service(*def),
+                    DefKind::Fn(_) => self.fn_ref(*def),
                     DefKind::Global(_) => {
                         let path = self.file.hir.path(*def);
                         let mut segments = path.split('.');
@@ -329,6 +330,11 @@ impl BodyLowerer<'_, '_> {
             ExprKind::Await(inner) => return self.lower_expr(*inner, out),
             ExprKind::NonNull(inner) => return self.non_null(expr, *inner, out),
             ExprKind::Try(_) => return unsupported("`?` operators"),
+            ExprKind::Lambda {
+                params,
+                body: lambda_body,
+                ..
+            } => self.lambda(expr, params, *lambda_body)?,
             ExprKind::Range { .. } | ExprKind::Missing => return unsupported("invalid code"),
         };
         Ok(lowered.with_span(span))
@@ -508,31 +514,7 @@ impl BodyLowerer<'_, '_> {
         let span = self.span(expr);
         match self.types.call(expr) {
             Some(CallRes::Fn(def)) => {
-                let hir = self.file.hir;
-                let callee = if Some(def) == hir.lang.panic {
-                    Expr::name("error")
-                } else {
-                    match &hir.def(def).kind {
-                        // An associated function lives in its class's table: `Point.origin`.
-                        DefKind::Fn(f) if f.origin == mooncake_sema::hir::Origin::User => {
-                            let name = Expr::name(self.file.names.luau(&hir.def(def).name));
-                            match self.assoc_class(def) {
-                                Some(class) => Expr::field(
-                                    Expr::name(self.file.names.luau(&hir.def(class).name)),
-                                    self.file.names.luau(&hir.def(def).name),
-                                ),
-                                None => name,
-                            }
-                        }
-                        _ => {
-                            let path = hir.path(def);
-                            let mut segments = path.split('.');
-                            let first = segments.next().unwrap_or_default();
-                            segments.fold(Expr::name(first), Expr::field)
-                        }
-                    }
-                }
-                .with_span(self.span(callee));
+                let callee = self.fn_ref(def).with_span(self.span(callee));
                 let args = self.lower_operands(args, out)?;
                 Ok(Expr::call(callee, args))
             }
@@ -543,6 +525,25 @@ impl BodyLowerer<'_, '_> {
                 if safe {
                     return self.safe_call(expr, base, args, SafeMethod::Builtin(builtin), out);
                 }
+                // A lambda written in the call is lowered into the loop.
+                if Self::loops_over(builtin)
+                    && let Some((&last, leading)) = args.split_last()
+                    && let Some(callback) = self.inline_callback(last)
+                {
+                    let operands: Vec<ExprId> = std::iter::once(base)
+                        .chain(leading.iter().copied())
+                        .collect();
+                    let mut values = self.lower_operands(&operands, out)?;
+                    let recv = values.remove(0);
+                    let initial = values.pop();
+                    let recv = if initial.as_ref().is_some_and(|v| !self.is_stable(v)) {
+                        self.stabilize(recv, out)
+                    } else {
+                        recv
+                    };
+                    let initial = initial.map(|value| self.stabilize(value, out));
+                    return self.higher_order(builtin, expr, recv, initial, callback, out);
+                }
                 let operands: Vec<ExprId> =
                     std::iter::once(base).chain(args.iter().copied()).collect();
                 let mut values = self.lower_operands(&operands, out)?;
@@ -550,6 +551,7 @@ impl BodyLowerer<'_, '_> {
                 self.builtin(builtin, expr, receiver, values, out)
             }
             Some(CallRes::NewMap) => Ok(Expr::new(Luau::Table(Vec::new()), None)),
+            Some(CallRes::Value) => self.call_value(callee, args, out),
             Some(CallRes::Method(dispatch)) => self.method_call(expr, callee, args, dispatch, out),
             Some(CallRes::Engine(_)) => self.engine_call(expr, callee, args, out),
             Some(CallRes::Intrinsic(kind, class)) => {
@@ -938,6 +940,8 @@ fn contains_call(expr: &Expr) -> bool {
         }
         Luau::Table(items) => items.iter().any(contains_call),
         Luau::Constructor(entries) => entries.iter().any(|(_, v)| contains_call(v)),
+        // Creating a function runs nothing.
+        Luau::Function(_) => false,
         Luau::Record(entries) => entries.iter().any(|(_, v)| contains_call(v)),
     }
 }

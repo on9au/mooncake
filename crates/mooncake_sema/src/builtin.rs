@@ -32,17 +32,28 @@ pub enum Builtin {
     Contains,
     IndexOf,
     Enumerate,
+    ForEach,
+    MapArray,
+    Filter,
+    Any,
+    All,
+    FindFirst,
+    FindIndex,
+    Fold,
     // MutArray
     Push,
     Pop,
     Insert,
     RemoveAt,
+    Sort,
     // MutArray and MutMap
     Clear,
     // Map
     ContainsKey,
     Keys,
     Values,
+    MapForEach,
+    MapFilter,
     // MutMap
     Remove,
 }
@@ -82,6 +93,14 @@ impl Builtin {
                 "contains" => Self::Contains,
                 "indexOf" => Self::IndexOf,
                 "enumerate" => Self::Enumerate,
+                "forEach" => Self::ForEach,
+                "map" => Self::MapArray,
+                "filter" => Self::Filter,
+                "any" => Self::Any,
+                "all" => Self::All,
+                "find" => Self::FindFirst,
+                "findIndex" => Self::FindIndex,
+                "fold" => Self::Fold,
                 _ => return None,
             }
         } else if is(lang.mut_array) {
@@ -90,6 +109,7 @@ impl Builtin {
                 "pop" => Self::Pop,
                 "insert" => Self::Insert,
                 "removeAt" => Self::RemoveAt,
+                "sort" => Self::Sort,
                 "clear" => Self::Clear,
                 _ => return None,
             }
@@ -98,6 +118,8 @@ impl Builtin {
                 "containsKey" => Self::ContainsKey,
                 "keys" => Self::Keys,
                 "values" => Self::Values,
+                "forEach" => Self::MapForEach,
+                "filter" => Self::MapFilter,
                 _ => return None,
             }
         } else if is(lang.mut_map) {

@@ -1,0 +1,46 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/lambdas.server.mc
+---
+fn outer(limit: Int) -> Int
+  block
+    let mut total#1 = (assigned by a lambda)
+      int 0
+    let add#3 =
+      lambda |x#2: Int|
+        block
+          assign +=
+            local total#1
+            local x#2
+    let scale#5 =
+      lambda |x#4: Int| -> Int
+        block
+          binary *
+            local x#4
+            local limit#0
+    expr
+      call
+        local add#3
+        call
+          local scale#5
+          int 2
+    local total#1
+script
+  block
+    let x#0 =
+      int 1
+    let shadow#2 =
+      lambda |x#1: Int|
+        binary +
+          local x#1
+          int 1
+    expr
+      call
+        function print (prelude.d.mc)
+        call
+          local shadow#2
+          local x#0
+        call
+          function outer
+          int 3

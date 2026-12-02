@@ -9,8 +9,8 @@ use super::body::BodyChecker;
 use super::members::Access;
 use super::{A, CallRes, Context, Intrinsic};
 use crate::codes::{
-    DEPRECATED_MEMBER, HIDDEN_MEMBER, INVALID_ASSIGNMENT, INVALID_TYPE_ARG, NO_SUCH_MEMBER,
-    NOT_A_VALUE, NOT_CALLABLE, WRONG_CONTEXT,
+    DEPRECATED_MEMBER, HIDDEN_MEMBER, INVALID_ASSIGNMENT, INVALID_TYPE_ARG, MULTIPLE_RESULTS,
+    NO_SUCH_MEMBER, NOT_A_VALUE, NOT_CALLABLE, WRONG_CONTEXT,
 };
 use crate::hir::{Attr, AttrArg, BinaryOp, DefId, DefKind, ExprId, ExprKind, Operator, Origin};
 use crate::ty::{TyId, TyKind, is_nominal_subtype};
@@ -307,7 +307,7 @@ impl BodyChecker<'_, '_> {
             .any(|a| a.name == "intrinsic")
             .then(|| Intrinsic::from_name(access.name))
             .flatten();
-        let mut subst = Vec::new();
+        let subst;
         let callee_name = self.cx.hir.path(method);
         match intrinsic {
             Some(kind) => {
@@ -341,6 +341,7 @@ impl BodyChecker<'_, '_> {
                     );
                 }
                 self.types.calls.insert(access.id, CallRes::Engine(method));
+                subst = self.receiver_subst(access.base);
             }
         }
         self.finish_engine_call(access.id, method, &callee_name, args, &subst)
@@ -407,7 +408,49 @@ impl BodyChecker<'_, '_> {
         if self.fn_yields(function) {
             self.yielding_call(id, name);
         }
-        self.cx.tcx.subst(sig.ret, subst)
+        let ret = self.cx.tcx.subst(sig.ret, subst);
+        // `-> ..T`: no value, one value, or several, which can't be held yet.
+        match self.kind(ret).clone() {
+            TyKind::Pack(types) => match types.as_slice() {
+                [] => self.cx.tcx.unit,
+                [one] => *one,
+                _ => {
+                    let shown: Vec<String> = types
+                        .iter()
+                        .map(|&ty| format!("`{}`", self.show(ty)))
+                        .collect();
+                    self.error(
+                        Diagnostic::error(
+                            MULTIPLE_RESULTS,
+                            span,
+                            format!("`{name}` returns {} values here", types.len()),
+                        )
+                        .with_label(span, format!("returns {}", shown.join(", ")))
+                        .with_help("mooncake can't hold several values in one expression yet"),
+                    );
+                    self.cx.tcx.error
+                }
+            },
+            _ => ret,
+        }
+    }
+
+    /// The type arguments of a generic engine receiver, such as the `Player` of a
+    /// `Signal<Player>`, for its class's type parameters.
+    fn receiver_subst(&self, base: ExprId) -> Vec<(DefId, TyId)> {
+        let recv = self.cx.tcx.non_null(self.types.expr(base));
+        let TyKind::Adt { def, args } = self.kind(recv) else {
+            return Vec::new();
+        };
+        match &self.cx.hir.def(*def).kind {
+            DefKind::Class(class) => class
+                .type_params
+                .iter()
+                .copied()
+                .zip(args.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// The class a typed lookup's type argument names, which must be an engine class below the
@@ -632,6 +675,8 @@ fn type_arg_span(ty: &crate::hir::TypeRef) -> Span {
     match ty {
         crate::hir::TypeRef::Path { span, .. }
         | crate::hir::TypeRef::Nullable { span, .. }
+        | crate::hir::TypeRef::Fn { span, .. }
+        | crate::hir::TypeRef::Spread { span, .. }
         | crate::hir::TypeRef::Error { span } => *span,
     }
 }

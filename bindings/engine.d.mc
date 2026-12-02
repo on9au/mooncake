@@ -486,16 +486,18 @@
     }
 
     class AnimationNode {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type).
+        // Skipped: GetPropertyChangedSignal (unbound data type).
     }
 
     class Capture {
         @thread_safety(ReadSafe) let CaptureTime: DateTime;
         @thread_safety(ReadSafe) let CaptureType: Enum.CaptureType;
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @thread_safety(ReadSafe) let LocalId: String;
@@ -503,7 +505,7 @@
         @thread_safety(ReadSafe) let SourceUniverseId: Int;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), FilePathString (needs a security level),
+        // Skipped: FilePathString (needs a security level),
         // GetPropertyChangedSignal (unbound data type).
     }
 
@@ -516,18 +518,21 @@
     }
 
     class ConfigSnapshot {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(ReadSafe) let Error: Enum.ConfigSnapshotErrorState;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @thread_safety(ReadSafe) let Outdated: Bool;
         @thread_safety(Unsafe) fn Refresh();
+        @thread_safety(Unsafe) let UpdateAvailable: Signal;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type),
-        // GetValue (unbound type), GetValueChangedSignal (unbound data type), UpdateAvailable (event).
+        // Skipped: GetPropertyChangedSignal (unbound data type), GetValue (unbound type),
+        // GetValueChangedSignal (unbound data type).
     }
 
     class EditableImage {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Unsafe) fn Destroy();
         @thread_safety(Unsafe) fn DrawCircle(center: Vector2, radius: Int, color: Color3, transparency: Number = 0, combineType: Enum.ImageCombineType? = nil, antiAliasing: Enum.AntiAliasing? = nil, alphaBlendType: Enum.ImageAlphaType? = nil);
@@ -538,10 +543,10 @@
         @thread_safety(ReadSafe) let Size: Vector2;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), DrawImageProjected (unbound class),
-        // DrawImageTransformed (unbound type), DrawTriangle (needs a security level),
-        // GetPropertyChangedSignal (unbound data type), ReadPixelsBuffer (unbound data type),
-        // SampleImageProjected (unbound class), WritePixelsBuffer (unbound data type).
+        // Skipped: DrawImageProjected (unbound class), DrawImageTransformed (unbound type),
+        // DrawTriangle (needs a security level), GetPropertyChangedSignal (unbound data type),
+        // ReadPixelsBuffer (unbound data type), SampleImageProjected (unbound class),
+        // WritePixelsBuffer (unbound data type).
     }
 
     class EditableMesh {
@@ -550,6 +555,7 @@
         @thread_safety(Unsafe) fn AddTriangle(vertexId0: Int, vertexId1: Int, vertexId2: Int) -> Int;
         @thread_safety(Unsafe) fn AddUV(uv: Vector2) -> Int;
         @thread_safety(Unsafe) fn AddVertex(p: Vector3) -> Int;
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Unsafe) fn Clear();
         @thread_safety(Unsafe) fn Destroy();
@@ -595,7 +601,7 @@
         // BatchGetFaceAttributes (unbound type), BatchGetValues (unbound type),
         // BatchGetVertexAttributes (unbound type), BatchGetVertexFaceAttributes (unbound type),
         // BatchRemove (unbound type), BatchSetFaceAttributes (unbound type),
-        // BatchSetValues (unbound type), BatchSetVertexFaceAttributes (unbound type), Changed (event),
+        // BatchSetValues (unbound type), BatchSetVertexFaceAttributes (unbound type),
         // FindClosestPointOnSurface (unbound type), FindVerticesWithinSphere (unbound type),
         // GetAdjacentFaces (unbound type), GetAdjacentVertices (unbound type), GetBones (unbound type),
         // GetColors (unbound type), GetFaceColors (unbound type), GetFaceNormals (unbound type),
@@ -618,23 +624,33 @@
     }
 
     class ExecutedRemoteCommand {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @thread_safety(Unsafe) fn Stop();
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type),
-        // ReceivedUpdate (event), RunMoreCode (unbound type), SendUpdate (unbound type).
+        // Skipped: GetPropertyChangedSignal (unbound data type),
+        // ReceivedUpdate (event with arguments of any type), RunMoreCode (unbound type),
+        // SendUpdate (unbound type).
     }
 
     class Instance {
         @thread_safety(Unsafe) fn AddTag(tag: String);
+        @thread_safety(Unsafe) let AncestryChanged: Signal<Instance, Instance?>;
         @thread_safety(ReadSafe) let mut Archivable: Bool;
+        @thread_safety(Unsafe) let AttributeChanged: Signal<String>;
         @thread_safety(ReadSafe) let mut Capabilities: SecurityCapabilities;
+        @thread_safety(Unsafe) let Changed: Signal<String>;
+        @thread_safety(Unsafe) let ChildAdded: Signal<Instance>;
+        @thread_safety(Unsafe) let ChildRemoved: Signal<Instance>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Unsafe) fn ClearAllChildren();
         @thread_safety(Unsafe) fn Clone() -> Instance?;
+        @thread_safety(Unsafe) let DescendantAdded: Signal<Instance>;
+        @thread_safety(Unsafe) let DescendantRemoving: Signal<Instance>;
         @thread_safety(Unsafe) fn Destroy();
+        @thread_safety(Unsafe) let Destroying: Signal;
         @thread_safety(Safe) fn FindFirstAncestor(name: String) -> Instance?;
         @hidden @thread_safety(Safe) fn FindFirstAncestorOfClass(className: String) -> Instance?;
         @hidden @thread_safety(Safe) fn FindFirstAncestorWhichIsA(className: String) -> Instance?;
@@ -658,6 +674,7 @@
         @thread_safety(Unsafe) fn RemoveTag(tag: String);
         @thread_safety(Unsafe) fn ResetPropertyToDefault(property: String);
         @thread_safety(ReadSafe) let mut Sandboxed: Bool;
+        @thread_safety(Unsafe) let StyledPropertiesChanged: Signal;
         @yields @thread_safety(Unsafe) fn WaitForChild(childName: String) -> Instance;
         @deprecated @thread_safety(ReadSafe) let mut archivable: Bool;
         @deprecated @thread_safety(Unsafe) fn children() -> Array<Instance>;
@@ -675,17 +692,14 @@
         @intrinsic fn childrenOf<T>() -> Array<T>;
         @intrinsic fn descendantsOf<T>() -> Array<T>;
         @intrinsic @yields fn waitForChild<T>(name: String) -> T;
-        // Skipped: AncestryChanged (event), AttributeChanged (event), Changed (event),
-        // ChildAdded (event), ChildRemoved (event), DataCost (needs a security level),
-        // DescendantAdded (event), DescendantRemoving (event), Destroying (event),
-        // GetAttribute (unbound type), GetAttributeChangedSignal (unbound data type),
-        // GetAttributes (unbound type), GetDebugId (needs a security level),
-        // GetPropertyChangedSignal (unbound data type), GetStyled (unbound type),
-        // GetStyledPropertyChangedSignal (unbound data type), GetTags (unbound type),
-        // IsInSandbox (not scriptable), PredictionMode (not scriptable),
+        // Skipped: DataCost (needs a security level), GetAttribute (unbound type),
+        // GetAttributeChangedSignal (unbound data type), GetAttributes (unbound type),
+        // GetDebugId (needs a security level), GetPropertyChangedSignal (unbound data type),
+        // GetStyled (unbound type), GetStyledPropertyChangedSignal (unbound data type),
+        // GetTags (unbound type), IsInSandbox (not scriptable), PredictionMode (not scriptable),
         // RobloxLocked (needs a security level), SetAttribute (unbound type),
-        // SourceAssetId (needs a security level), StyledPropertiesChanged (event),
-        // UniqueId (needs a security level), childAdded (event).
+        // SourceAssetId (needs a security level), UniqueId (needs a security level),
+        // childAdded (event missing from the definitions).
     }
 
     @creatable class AccessoryDescription : Instance {
@@ -708,7 +722,7 @@
         // GetDeviceAccessToken (needs a security level),
         // GetDeviceIntegrityToken (needs a security level),
         // GetDeviceIntegrityTokenYield (needs a security level), MagicLogin (needs a security level),
-        // MagicLoginEvent (event).
+        // MagicLoginEvent (needs a security level).
     }
 
     @creatable class Accoutrement : Instance {
@@ -732,7 +746,7 @@
     }
 
     @service class ActivityHistoryEventService : Instance {
-        // Skipped: WriteActivityHistoryEventFromStudio (event).
+        // Skipped: WriteActivityHistoryEventFromStudio (needs a security level).
     }
 
     @creatable class AdPortal : Instance {
@@ -746,7 +760,8 @@
         @thread_safety(Unsafe) fn RegisterImpressionSource(instance: Instance, adIntegrationPlacementId: String);
         @deprecated @thread_safety(Unsafe) fn ShowVideoAd();
         @thread_safety(Unsafe) fn UnregisterAdOpportunity(instance: Instance);
-        // Skipped: AdTeleportEnded (event), AdTeleportInitiated (event),
+        // Skipped: AdTeleportEnded (needs a security level),
+        // AdTeleportInitiated (needs a security level),
         // CompleteRewardedVideoGrant (needs a security level),
         // CreateAdRewardFromDevProductId (unbound data type), GetAdAvailabilityNowAsync (unbound type),
         // GetAdAvailabilityNowForUniverseAsync (needs a security level),
@@ -758,14 +773,16 @@
         // OnDemandVideoCompleteFromUI (needs a security level),
         // OnImmersiveBrandedAdDisclosureButtonActivated (callback), OnRewardedVideoAdResult (callback),
         // OnShowRewardedVideoAd (callback), PlayRewardedVideoAdOnClient (needs a security level),
-        // ReturnToPublisherExperience (needs a security level), RewardedVideoAdEnded (event),
-        // RewardedVideoAdStarted (event),
+        // ReturnToPublisherExperience (needs a security level),
+        // RewardedVideoAdEnded (needs a security level),
+        // RewardedVideoAdStarted (needs a security level),
         // SetAdGuiInteractivityHandlerInitialized (needs a security level),
-        // ShowDynamicEudsaDisclosure (event), ShowReportAdPopup (event),
-        // ShowRewardedVideoAdAsync (unbound data type),
+        // ShowDynamicEudsaDisclosure (needs a security level),
+        // ShowReportAdPopup (needs a security level), ShowRewardedVideoAdAsync (unbound data type),
         // ShowRewardedVideoAdAtClientAsync (needs a security level),
-        // SubmitAdNotification (needs a security level), VideoAdClosed (event),
-        // adGuiRegisterUI (event), onDemandVideoPlayInUI (callback).
+        // SubmitAdNotification (needs a security level),
+        // VideoAdClosed (event missing from the definitions), adGuiRegisterUI (needs a security level),
+        // onDemandVideoPlayInUI (callback).
     }
 
     @creatable class AdvancedDragger : Instance {
@@ -830,7 +847,8 @@
 
     @creatable class AnimationController : Instance {
         @deprecated @thread_safety(Unsafe) fn LoadAnimation(animation: Animation) -> AnimationTrack?;
-        // Skipped: AnimationPlayed (event), GetPlayingAnimationTracks (unbound type).
+        // Skipped: AnimationPlayed (event missing from the definitions),
+        // GetPlayingAnimationTracks (unbound type).
     }
 
     @service class AnimationFromVideoCreatorService : Instance {
@@ -848,7 +866,8 @@
         @thread_safety(ReadSafe) let mut NodeId: String;
         @thread_safety(ReadSafe) let mut NodeType: Enum.AnimationNodeType;
         @thread_safety(Unsafe) fn RemoveInputPin(pin: String);
-        // Skipped: GetOrderedInputPinNames (unbound type), InputPinsChanged (event),
+        // Skipped: GetOrderedInputPinNames (unbound type),
+        // InputPinsChanged (event missing from the definitions),
         // SetOrderedInputPinNames (unbound type).
     }
 
@@ -870,16 +889,20 @@
         @thread_safety(ReadSafe) let WeightTarget: Number;
         // Skipped: AdjustWeight (needs a security level), GetActive (needs a security level),
         // GetTrackerData (needs a security level), Play (needs a security level),
-        // Stop (needs a security level), Stopped (event), TogglePause (needs a security level).
+        // Stop (needs a security level), Stopped (needs a security level),
+        // TogglePause (needs a security level).
     }
 
     class AnimationTrack : Instance {
         @thread_safety(Unsafe) fn AdjustSpeed(speed: Number = 1);
         @thread_safety(Unsafe) fn AdjustWeight(weight: Number = 1, fadeTime: Number = 0.100000001);
         @thread_safety(ReadSafe) let Animation: Animation?;
+        @thread_safety(Unsafe) let DidLoop: Signal;
+        @thread_safety(Unsafe) let Ended: Signal;
         @thread_safety(Unsafe) fn GetTargetInstance(name: String) -> Instance?;
         @thread_safety(Unsafe) fn GetTimeOfKeyframe(keyframeName: String) -> Number;
         @thread_safety(ReadSafe) let IsPlaying: Bool;
+        @thread_safety(Unsafe) let KeyframeReached: Signal<String>;
         @thread_safety(ReadSafe) let Length: Number;
         @thread_safety(ReadSafe) let mut Looped: Bool;
         @thread_safety(Unsafe) fn Play(fadeTime: Number = 0.100000001, weight: Number = 1, speed: Number = 1);
@@ -887,18 +910,20 @@
         @thread_safety(Unsafe) fn SetTargetInstance(name: String, target: Instance);
         @thread_safety(ReadSafe) let Speed: Number;
         @thread_safety(Unsafe) fn Stop(fadeTime: Number = 0.100000001);
+        @thread_safety(Unsafe) let Stopped: Signal;
         @thread_safety(ReadSafe) let mut TimePosition: Number;
         @thread_safety(ReadSafe) let WeightCurrent: Number;
         @thread_safety(ReadSafe) let WeightTarget: Number;
-        // Skipped: DidLoop (event), Ended (event), GetDebugData (needs a security level),
-        // GetMarkerReachedSignal (unbound data type), GetParameter (unbound type),
-        // GetParameterDefaults (unbound type), GetTargetNames (unbound type), KeyframeReached (event),
-        // ParameterChanged (event), ResetGraph (needs a security level), SetParameter (unbound type),
-        // Stopped (event), UpdateGraphNodeDefinition (needs a security level),
+        // Skipped: GetDebugData (needs a security level), GetMarkerReachedSignal (unbound data type),
+        // GetParameter (unbound type), GetParameterDefaults (unbound type),
+        // GetTargetNames (unbound type), ParameterChanged (needs a security level),
+        // ResetGraph (needs a security level), SetParameter (unbound type),
+        // UpdateGraphNodeDefinition (needs a security level),
         // UpdateGraphNodeProperty (needs a security level).
     }
 
     @creatable class Animator : Instance {
+        @thread_safety(Unsafe) let AnimationPlayed: Signal<AnimationTrack>;
         @thread_safety(Safe) let EvaluationThrottled: Bool;
         @thread_safety(Unsafe) fn GetTrackByAnimationId(animationId: String) -> AnimationTrack?;
         @thread_safety(Unsafe) fn LoadAnimation(animation: Animation) -> AnimationTrack?;
@@ -906,15 +931,15 @@
         @thread_safety(Safe) let RootMotion: CFrame;
         @thread_safety(Safe) let RootMotionWeight: Number;
         @thread_safety(Unsafe) fn StepAnimations(deltaTime: Number);
-        // Skipped: AnimationPlayed (event), AnimationPlayedCoreScript (event),
-        // AnimationStreamTrackPlayed (event), ApplyJointVelocities (unbound type),
+        // Skipped: AnimationPlayedCoreScript (needs a security level),
+        // AnimationStreamTrackPlayed (needs a security level), ApplyJointVelocities (unbound type),
         // GetPlayingAnimationTracks (unbound type),
         // GetPlayingAnimationTracksCoreScript (needs a security level),
         // LoadAnimationCoreScript (needs a security level),
         // LoadStreamAnimation (needs a security level),
         // LoadStreamAnimationForSelfieView_deprecated (needs a security level),
         // LoadStreamAnimationV2 (needs a security level),
-        // RegisterEvaluationParallelCallback (unbound data type),
+        // RegisterEvaluationParallelCallback (function type),
         // StepAnimationsInternal (needs a security level), SynchronizeWith (needs a security level).
     }
 
@@ -924,8 +949,9 @@
         // CreationTimeUnix (needs a security level), GetRequests (needs a security level),
         // GetStringUniqueId (needs a security level), IsThreadParent (needs a security level),
         // LastModifiedTimeUnix (needs a security level), LoadingReplies (needs a security level),
-        // ReplyCount (needs a security level), RequestCompleted (event), RequestInitiated (event),
-        // Resolved (needs a security level), TaggedUsers (needs a security level).
+        // ReplyCount (needs a security level), RequestCompleted (needs a security level),
+        // RequestInitiated (needs a security level), Resolved (needs a security level),
+        // TaggedUsers (needs a security level).
     }
 
     @creatable class WorkspaceAnnotation : Annotation {
@@ -935,8 +961,10 @@
     }
 
     @service class AnnotationsService : Instance {
-        // Skipped: AnnotationAdded (event), AnnotationDeleted (event), AnnotationEdited (event),
-        // AnnotationResolved (event), AnnotationsLoadingStatus (needs a security level),
+        // Skipped: AnnotationAdded (needs a security level),
+        // AnnotationDeleted (needs a security level), AnnotationEdited (needs a security level),
+        // AnnotationResolved (needs a security level),
+        // AnnotationsLoadingStatus (needs a security level),
         // AnnotationsVisible (needs a security level), CreateAnnotation (needs a security level),
         // CreateOrUpdateChannelPreferenceAsync (needs a security level),
         // CreateOrUpdatePlacePreference (needs a security level),
@@ -949,8 +977,9 @@
         // LoadAnnotationReplies (needs a security level), LoadAnnotations (needs a security level),
         // LoadResolvedAnnotations (needs a security level), Mode (needs a security level),
         // ResolveAnnotation (needs a security level), ResolvedLoadingStatus (needs a security level),
-        // Selected (needs a security level), ServerLoadAnnotationReplies (event),
-        // ServerLoadAnnotations (event), ServerLoadResolvedAnnotations (event).
+        // Selected (needs a security level), ServerLoadAnnotationReplies (needs a security level),
+        // ServerLoadAnnotations (needs a security level),
+        // ServerLoadResolvedAnnotations (needs a security level).
     }
 
     @service class AppAgeSignalsService : Instance {
@@ -960,16 +989,18 @@
 
     @service class AppLifecycleObserverService : Instance {
         // Skipped: GetCurrentState (needs a security level),
-        // IsDidDetachSupported (needs a security level), OnBecomeActive (event), OnDetach (event),
-        // OnHide (event), OnResignActive (event), OnStart (event), OnUnhide (event),
-        // TriggerOnLandingPageMount (needs a security level),
+        // IsDidDetachSupported (needs a security level), OnBecomeActive (needs a security level),
+        // OnDetach (needs a security level), OnHide (needs a security level),
+        // OnResignActive (needs a security level), OnStart (needs a security level),
+        // OnUnhide (needs a security level), TriggerOnLandingPageMount (needs a security level),
         // TriggerOnLuaAppInteractive (needs a security level),
         // TriggerOnLuaAppReadyToRender (needs a security level),
         // TriggerOnPageMilestone (needs a security level).
     }
 
     @service class AppRatingPromptService : Instance {
-        // Skipped: OnGameLeft (event), isAppRatingPromptAvailable (needs a security level),
+        // Skipped: OnGameLeft (needs a security level),
+        // isAppRatingPromptAvailable (needs a security level),
         // showAppRatingPrompt (needs a security level).
     }
 
@@ -1000,10 +1031,10 @@
         // PickMultipleFilesWithPrompt (needs a security level),
         // PickTextDocumentFileWithPromptAsync (needs a security level),
         // RemovePreset (needs a security level), SavePreset (needs a security level),
-        // SingleFileChanged (event), StartSessionWithPath (needs a security level),
+        // SingleFileChanged (needs a security level), StartSessionWithPath (needs a security level),
         // StartSessionWithPathAsync (needs a security level),
-        // StartSingleFileWatch (needs a security level), StartSingleMeshImport (event),
-        // StopSingleFileWatch (needs a security level),
+        // StartSingleFileWatch (needs a security level),
+        // StartSingleMeshImport (needs a security level), StopSingleFileWatch (needs a security level),
         // UploadAssetFromContentAsync (needs a security level),
         // UploadAssetFromPathAsync (needs a security level),
         // UploadVersionedAssetFromContentAsync (needs a security level),
@@ -1011,13 +1042,14 @@
     }
 
     @service class AssetManagerService : Instance {
-        // Skipped: AddNewPlace (needs a security level), AssetImportedSignal (event),
+        // Skipped: AddNewPlace (needs a security level), AssetImportedSignal (needs a security level),
         // CreateAlias (needs a security level), DeleteAlias (needs a security level),
         // GetMeshIdFromAliasName (needs a security level),
         // GetMeshIdFromAssetId (needs a security level),
         // GetTextureIdFromAliasName (needs a security level),
-        // GetTextureIdFromAssetId (needs a security level), ImportSessionFinished (event),
-        // ImportSessionStarted (event), InsertAudio (needs a security level),
+        // GetTextureIdFromAssetId (needs a security level),
+        // ImportSessionFinished (needs a security level),
+        // ImportSessionStarted (needs a security level), InsertAudio (needs a security level),
         // InsertImage (needs a security level), InsertImages (needs a security level),
         // InsertMesh (needs a security level), InsertMeshesWithLocation (needs a security level),
         // InsertModel (needs a security level), InsertPackage (needs a security level),
@@ -1054,8 +1086,10 @@
         @yields @thread_safety(Unsafe) fn LoadAssetAsync(assetId: Int) -> Instance?;
         @deprecated @yields @thread_safety(Unsafe) fn SearchAudio(searchParameters: AudioSearchParams) -> AudioPages?;
         @yields @thread_safety(Unsafe) fn SearchAudioAsync(searchParameters: AudioSearchParams) -> AudioPages?;
-        // Skipped: AllowInsertFreeAssets (needs a security level), AudioMetadataFailedResponse (event),
-        // AudioMetadataRequest (event), AudioMetadataResponse (event),
+        // Skipped: AllowInsertFreeAssets (needs a security level),
+        // AudioMetadataFailedResponse (needs a security level),
+        // AudioMetadataRequest (needs a security level),
+        // AudioMetadataResponse (needs a security level),
         // CachePartOperationsAsync (needs a security level),
         // CanEditAssetAsync (needs a security level), ComposeDecalAsync (unbound type),
         // CreateAssetAsync (unbound class), CreateAssetVersionAsync (unbound class),
@@ -1068,9 +1102,10 @@
         // DeserializeInstance (needs a security level), FetchAssetWithFormat (needs a security level),
         // GetAssetIdsForPackage (unbound type), GetAssetIdsForPackageAsync (unbound type),
         // GetAudioMetadataAsync (unbound type), GetBundleDetailsAsync (unbound type),
-        // GetOpaqueContentMetadataMap (needs a security level), OpenPublishResultModal (event),
+        // GetOpaqueContentMetadataMap (needs a security level),
+        // OpenPublishResultModal (needs a security level),
         // PromptCreatePlatformContentAsync (unbound class),
-        // PromptImportAnimationClipFromVideoAsync (unbound data type),
+        // PromptImportAnimationClipFromVideoAsync (function type),
         // ReadTextContentAsync (needs a security level), SavePlaceAsync (unbound type).
     }
 
@@ -1116,20 +1151,23 @@
         @thread_safety(ReadSafe) let RmsLevel: Number;
         @thread_safety(ReadSafe) let mut SpectrumEnabled: Bool;
         @thread_safety(ReadSafe) let mut WindowSize: Enum.AudioWindowSize;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type),
-        // GetSpectrum (unbound type), WiringChanged (event).
+        // GetSpectrum (unbound type).
     }
 
     @creatable class AudioChannelMixer : Instance {
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Layout: Enum.AudioChannelLayout;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioChannelSplitter : Instance {
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Layout: Enum.AudioChannelLayout;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioChorus : Instance {
@@ -1138,7 +1176,8 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Mix: Number;
         @thread_safety(ReadSafe) let mut Rate: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioCompressor : Instance {
@@ -1149,8 +1188,9 @@
         @thread_safety(ReadSafe) let mut Ratio: Number;
         @thread_safety(ReadSafe) let mut Release: Number;
         @thread_safety(ReadSafe) let mut Threshold: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: Editor (needs a security level), GetInputPins (unbound type),
-        // GetOutputPins (unbound type), WiringChanged (event).
+        // GetOutputPins (unbound type).
     }
 
     @creatable class AudioDeviceInput : Instance {
@@ -1160,26 +1200,28 @@
         @thread_safety(ReadSafe) let mut Muted: Bool;
         @thread_safety(ReadSafe) let mut Player: Player?;
         @thread_safety(ReadSafe) let mut Volume: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: DictationEnabled (needs a security level),
         // EchoCancellation (needs a security level), GainControl (needs a security level),
         // GetInputPins (unbound type), GetOutputPins (unbound type),
         // GetUserIdAccessList (unbound type), IsReady (needs a security level),
         // MutedByLocalUser (needs a security level), NoiseSuppression (needs a security level),
-        // SetUserIdAccessList (unbound type), Streaming (needs a security level),
-        // WiringChanged (event).
+        // SetUserIdAccessList (unbound type), Streaming (needs a security level).
     }
 
     @creatable class AudioDeviceOutput : Instance {
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Player: Player?;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioDistortion : Instance {
         @thread_safety(ReadSafe) let mut Bypass: Bool;
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Level: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioEcho : Instance {
@@ -1190,8 +1232,9 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut RampTime: Number;
         @thread_safety(ReadSafe) let mut WetLevel: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type),
-        // Reset (needs a security level), WiringChanged (event).
+        // Reset (needs a security level).
     }
 
     @creatable class AudioEmitter : Instance {
@@ -1208,12 +1251,12 @@
         @thread_safety(ReadSafe) let mut PositionType: Enum.EmitterPositionType;
         @thread_safety(ReadSafe) let mut ReverbEnabled: Enum.SimulationMode;
         @deprecated @thread_safety(ReadSafe) let mut SimulationFidelity: Enum.AudioSimulationFidelity;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: AngleAttenuation (needs a security level),
         // DistanceAttenuation (needs a security level), GetAngleAttenuation (unbound type),
         // GetDistanceAttenuation (unbound type), GetInputPins (unbound type),
         // GetOutputPins (unbound type), GetWorldCFrame (needs a security level),
-        // SetAngleAttenuation (unbound type), SetDistanceAttenuation (unbound type),
-        // WiringChanged (event).
+        // SetAngleAttenuation (unbound type), SetDistanceAttenuation (unbound type).
     }
 
     @creatable class AudioEqualizer : Instance {
@@ -1223,15 +1266,17 @@
         @thread_safety(ReadSafe) let mut LowGain: Number;
         @thread_safety(ReadSafe) let mut MidGain: Number;
         @thread_safety(ReadSafe) let mut MidRange: NumberRange;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: Editor (needs a security level), GetInputPins (unbound type),
-        // GetOutputPins (unbound type), WiringChanged (event).
+        // GetOutputPins (unbound type).
     }
 
     @creatable class AudioFader : Instance {
         @thread_safety(ReadSafe) let mut Bypass: Bool;
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Volume: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioFilter : Instance {
@@ -1242,8 +1287,9 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(Unsafe) fn GetGainAt(frequency: Number) -> Number;
         @thread_safety(ReadSafe) let mut Q: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: Editor (needs a security level), GetInputPins (unbound type),
-        // GetOutputPins (unbound type), WiringChanged (event).
+        // GetOutputPins (unbound type).
     }
 
     @creatable class AudioFlanger : Instance {
@@ -1252,13 +1298,15 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Mix: Number;
         @thread_safety(ReadSafe) let mut Rate: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @service class AudioFocusService : Instance {
         // Skipped: AcquireFocus (needs a security level), GetFocusedContextId (needs a security level),
-        // GetRegisteredContexts (needs a security level), OnContextRegistered (event),
-        // OnContextUnregistered (event), OnDeafenVoiceAudio (event), OnUndeafenVoiceAudio (event),
+        // GetRegisteredContexts (needs a security level), OnContextRegistered (needs a security level),
+        // OnContextUnregistered (needs a security level), OnDeafenVoiceAudio (needs a security level),
+        // OnUndeafenVoiceAudio (needs a security level),
         // RegisterContextIdFromLua (needs a security level), RequestFocus (needs a security level).
     }
 
@@ -1268,8 +1316,9 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Release: Number;
         @thread_safety(ReadSafe) let mut Threshold: NumberRange;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type),
-        // Reset (needs a security level), WiringChanged (event).
+        // Reset (needs a security level).
     }
 
     @creatable class AudioLimiter : Instance {
@@ -1277,8 +1326,9 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut MaxLevel: Number;
         @thread_safety(ReadSafe) let mut Release: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: Editor (needs a security level), GetInputPins (unbound type),
-        // GetOutputPins (unbound type), WiringChanged (event).
+        // GetOutputPins (unbound type).
     }
 
     @creatable class AudioListener : Instance {
@@ -1293,12 +1343,13 @@
         @thread_safety(ReadSafe) let mut PositionType: Enum.ListenerPositionType;
         @thread_safety(ReadSafe) let mut ReverbEnabled: Enum.SimulationMode;
         @deprecated @thread_safety(ReadSafe) let mut SimulationFidelity: Enum.AudioSimulationFidelity;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: AngleAttenuation (needs a security level),
         // DistanceAttenuation (needs a security level), GetAngleAttenuation (unbound type),
         // GetDistanceAttenuation (unbound type), GetInputPins (unbound type),
         // GetOutputPins (unbound type), GetWorldCFrame (needs a security level),
         // Reset (needs a security level), SetAngleAttenuation (unbound type),
-        // SetDistanceAttenuation (unbound type), WiringChanged (event).
+        // SetDistanceAttenuation (unbound type).
     }
 
     @creatable class AudioPitchShifter : Instance {
@@ -1306,7 +1357,8 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Pitch: Number;
         @thread_safety(ReadSafe) let mut WindowSize: Enum.AudioWindowSize;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioPlayer : Instance {
@@ -1316,10 +1368,12 @@
         @thread_safety(ReadSafe) let mut AutoLoad: Bool;
         @thread_safety(ReadSafe) let mut AutoPlay: Bool;
         @thread_safety(Unsafe) fn Cancel(actionId: Int?) -> Bool;
+        @thread_safety(Unsafe) let Ended: Signal;
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let IsPlaying: Bool;
         @thread_safety(ReadSafe) let IsReady: Bool;
         @thread_safety(ReadSafe) let mut LoopRegion: NumberRange;
+        @thread_safety(Unsafe) let Looped: Signal;
         @thread_safety(ReadSafe) let mut Looping: Bool;
         @thread_safety(Unsafe) fn Play(atTime: Number?) -> Int?;
         @thread_safety(ReadSafe) let mut PlaybackRegion: NumberRange;
@@ -1328,10 +1382,10 @@
         @thread_safety(ReadSafe) let TimeLength: Number;
         @thread_safety(ReadSafe) let mut TimePosition: Number;
         @thread_safety(ReadSafe) let mut Volume: Number;
-        // Skipped: AssetRepresentation (needs a security level), Ended (event),
-        // GetInputPins (unbound type), GetOutputPins (unbound type),
-        // GetPlaybackState (needs a security level), GetWaveformAsync (unbound type), Looped (event),
-        // WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: AssetRepresentation (needs a security level), GetInputPins (unbound type),
+        // GetOutputPins (unbound type), GetPlaybackState (needs a security level),
+        // GetWaveformAsync (unbound type).
     }
 
     @creatable class AudioRecorder : Instance {
@@ -1344,7 +1398,8 @@
         @yields @thread_safety(Unsafe) fn RecordAsync();
         @thread_safety(Unsafe) fn Stop();
         @thread_safety(ReadSafe) let TimeLength: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class AudioReverb : Instance {
@@ -1362,8 +1417,9 @@
         @thread_safety(ReadSafe) let mut LowShelfGain: Number;
         @thread_safety(ReadSafe) let mut ReferenceFrequency: Number;
         @thread_safety(ReadSafe) let mut WetLevel: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type),
-        // Reset (needs a security level), WiringChanged (event).
+        // Reset (needs a security level).
     }
 
     @creatable class AudioSearchParams : Instance {
@@ -1385,19 +1441,22 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut Text: String;
         @thread_safety(ReadSafe) let VoiceDetected: Bool;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: DictationEnabled (needs a security level),
         // DisableVoiceDetection (needs a security level), EnableVolumeCheck (needs a security level),
         // GetInputPins (unbound type), GetOutputPins (unbound type), Locale (needs a security level),
         // Streaming (needs a security level), UsageType (needs a security level),
-        // VoiceDetectedOverride (needs a security level), WiringChanged (event).
+        // VoiceDetectedOverride (needs a security level).
     }
 
     @creatable class AudioTextToSpeech : Instance {
         @thread_safety(ReadSafe) let mut AutoLocalize: Bool;
+        @thread_safety(Unsafe) let Ended: Signal;
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let IsLoaded: Bool;
         @thread_safety(ReadSafe) let IsPlaying: Bool;
         @yields @thread_safety(Unsafe) fn LoadAsync() -> Enum.AssetFetchStatus;
+        @thread_safety(Unsafe) let Looped: Signal;
         @thread_safety(ReadSafe) let mut Looping: Bool;
         @thread_safety(Unsafe) fn Pause();
         @thread_safety(ReadSafe) let mut Pitch: Number;
@@ -1410,9 +1469,9 @@
         @thread_safety(Unsafe) fn Unload();
         @thread_safety(ReadSafe) let mut VoiceId: String;
         @thread_safety(ReadSafe) let mut Volume: Number;
-        // Skipped: Ended (event), GetInputPins (unbound type), GetOutputPins (unbound type),
-        // GetWaveformAsync (unbound type), LoadPlatformAsync (needs a security level), Looped (event),
-        // WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type),
+        // GetWaveformAsync (unbound type), LoadPlatformAsync (needs a security level).
     }
 
     @creatable class AudioTremolo : Instance {
@@ -1424,7 +1483,8 @@
         @thread_safety(ReadSafe) let mut Shape: Number;
         @thread_safety(ReadSafe) let mut Skew: Number;
         @thread_safety(ReadSafe) let mut Square: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @deprecated class AuroraScriptObject : Instance {
@@ -1556,8 +1616,9 @@
         // EnableVoice (needs a security level), GetClientFeaturesAsync (needs a security level),
         // GetServerFeaturesAsync (needs a security level), IsEnabled (needs a security level),
         // IsPlaceEnabled (needs a security level), IsUniverseEnabled (needs a security level),
-        // PlayerClientFeaturesResolved (event), PollClientFeatures (needs a security level),
-        // PollServerFeatures (needs a security level), ServerFeatures (needs a security level),
+        // PlayerClientFeaturesResolved (needs a security level),
+        // PollClientFeatures (needs a security level), PollServerFeatures (needs a security level),
+        // ServerFeatures (needs a security level),
         // deviceMeetsRequirementsForFeature (needs a security level).
     }
 
@@ -1615,22 +1676,25 @@
     }
 
     @service class AvatarCreationService : Instance {
+        @thread_safety(Unsafe) let AvatarAssetModerationCompleted: Signal<Number, Enum.ModerationStatus>;
+        @thread_safety(Unsafe) let AvatarModerationCompleted: Signal<Number, Enum.ModerationStatus>;
         @yields @thread_safety(Unsafe) fn LoadAvatar2DPreviewAsync(previewId: String) -> EditableImage?;
         @yields @thread_safety(Unsafe) fn LoadGeneratedAvatarAsync(generationId: String) -> HumanoidDescription?;
         @yields @thread_safety(Unsafe) fn PrepareAvatarForPreviewAsync(humanoidModel: Model);
         @yields @thread_safety(Unsafe) fn PromptSelectAvatarGenerationImageAsync(player: Player) -> String;
-        // Skipped: AutoSetupAvatarAsync (unbound type), AvatarAssetModerationCompleted (event),
-        // AvatarModerationCompleted (event), AvatarOutfitModerationCompleted (event),
+        // Skipped: AutoSetupAvatarAsync (unbound type),
+        // AvatarOutfitModerationCompleted (event missing from the definitions),
         // CreateCageMeshPartsWithScaleForExportAsync (needs a security level),
         // DeserializeAvatarModel (needs a security level), GenerateAvatar2DPreviewAsync (unbound type),
         // GenerateAvatarAsync (unbound type), GetBatchTokenDetailsAsync (unbound type),
         // GetValidationRules (unbound type), HandleSelfieConsentResult (needs a security level),
-        // HandleSelfieQRResult (needs a security level), OpenSelfieConsent (event),
-        // OpenSelfieQRCode (event), PromptCreateAvatarAssetAsync (unbound type),
+        // HandleSelfieQRResult (needs a security level), OpenSelfieConsent (needs a security level),
+        // OpenSelfieQRCode (needs a security level), PromptCreateAvatarAssetAsync (unbound type),
         // PromptCreateAvatarAsync (unbound type), PromptCreateMakeupAsync (unbound type),
-        // RequestAvatarGenerationSessionAsync (unbound data type), UgcValidationFailure (event),
-        // UgcValidationSuccess (event), ValidateUGCAccessoryAsync (unbound type),
-        // ValidateUGCBodyPartAsync (unbound type), ValidateUGCFullBodyAsync (unbound type).
+        // RequestAvatarGenerationSessionAsync (function type),
+        // UgcValidationFailure (needs a security level), UgcValidationSuccess (needs a security level),
+        // ValidateUGCAccessoryAsync (unbound type), ValidateUGCBodyPartAsync (unbound type),
+        // ValidateUGCFullBodyAsync (unbound type).
     }
 
     @service class AvatarEditorService : Instance {
@@ -1645,11 +1709,18 @@
         @deprecated @yields @thread_safety(Unsafe) fn GetOutfits(outfitSource: Enum.OutfitSource? = nil, outfitType: Enum.OutfitType? = nil) -> OutfitPages?;
         @yields @thread_safety(Unsafe) fn GetOutfitsAsync(outfitSource: Enum.OutfitSource? = nil, outfitType: Enum.OutfitType? = nil) -> OutfitPages?;
         @thread_safety(Unsafe) fn PromptAllowInventoryReadAccess();
+        @thread_safety(Unsafe) let PromptAllowInventoryReadAccessCompleted: Signal<Enum.AvatarPromptResult>;
+        @thread_safety(Unsafe) let PromptCreateOutfitCompleted: Signal<Enum.AvatarPromptResult, Unknown>;
         @thread_safety(Unsafe) fn PromptDeleteOutfit(outfitId: Int);
+        @thread_safety(Unsafe) let PromptDeleteOutfitCompleted: Signal<Enum.AvatarPromptResult>;
         @thread_safety(Unsafe) fn PromptRenameOutfit(outfitId: Int);
+        @thread_safety(Unsafe) let PromptRenameOutfitCompleted: Signal<Enum.AvatarPromptResult>;
         @thread_safety(Unsafe) fn PromptSaveAvatar(humanoidDescription: HumanoidDescription, rigType: Enum.HumanoidRigType);
+        @thread_safety(Unsafe) let PromptSaveAvatarCompleted: Signal<Enum.AvatarPromptResult, HumanoidDescription>;
         @thread_safety(Unsafe) fn PromptSetFavorite(itemId: Int, itemType: Enum.AvatarItemType, shouldFavorite: Bool);
+        @thread_safety(Unsafe) let PromptSetFavoriteCompleted: Signal<Enum.AvatarPromptResult>;
         @thread_safety(Unsafe) fn PromptUpdateOutfit(outfitId: Int, updatedOutfit: HumanoidDescription, rigType: Enum.HumanoidRigType);
+        @thread_safety(Unsafe) let PromptUpdateOutfitCompleted: Signal<Enum.AvatarPromptResult>;
         @deprecated @yields @thread_safety(Unsafe) fn SearchCatalog(searchParameters: CatalogSearchParams) -> CatalogPages?;
         @yields @thread_safety(Unsafe) fn SearchCatalogAsync(searchParameters: CatalogSearchParams) -> CatalogPages?;
         // Skipped: BustAvatarFetchCache (needs a security level), GetAvatarRules (unbound type),
@@ -1665,19 +1736,21 @@
         // NoPromptRenameOutfit (needs a security level), NoPromptSaveAvatar (needs a security level),
         // NoPromptSaveAvatarThumbnailCustomization (needs a security level),
         // NoPromptSetFavorite (needs a security level), NoPromptUpdateOutfit (needs a security level),
-        // OpenAllowInventoryReadAccess (event), OpenPromptCreateOufit (event),
-        // OpenPromptDeleteOutfit (event), OpenPromptRenameOutfit (event), OpenPromptSaveAvatar (event),
-        // OpenPromptSetFavorite (event), OpenPromptUpdateOutfit (event),
+        // OpenAllowInventoryReadAccess (needs a security level),
+        // OpenPromptCreateOufit (needs a security level),
+        // OpenPromptDeleteOutfit (needs a security level),
+        // OpenPromptRenameOutfit (needs a security level),
+        // OpenPromptSaveAvatar (needs a security level),
+        // OpenPromptSetFavorite (needs a security level),
+        // OpenPromptUpdateOutfit (needs a security level),
         // PerformCreateOutfitWithDescription (needs a security level),
         // PerformDeleteOutfit (needs a security level), PerformRenameOutfit (needs a security level),
         // PerformSaveAvatarWithDescription (needs a security level),
         // PerformSetFavorite (needs a security level), PerformUpdateOutfit (needs a security level),
-        // PromptAllowInventoryReadAccessCompleted (event),
-        // PromptApplyProfileConfigurationCompleted (event), PromptCreateOutfit (unbound type),
-        // PromptCreateOutfitCompleted (event), PromptDeleteOutfitCompleted (event),
-        // PromptRenameOutfitCompleted (event), PromptSaveAvatarCompleted (event),
-        // PromptSaveAvatarThumbnailCustomizationCompleted (event), PromptSetFavoriteCompleted (event),
-        // PromptUpdateOutfitCompleted (event), SetAllowInventoryReadAccess (needs a security level),
+        // PromptApplyProfileConfigurationCompleted (needs a security level),
+        // PromptCreateOutfit (unbound type),
+        // PromptSaveAvatarThumbnailCustomizationCompleted (needs a security level),
+        // SetAllowInventoryReadAccess (needs a security level),
         // SignalCreateOutfitFailed (needs a security level),
         // SignalCreateOutfitPermissionDenied (needs a security level),
         // SignalDeleteOutfitFailed (needs a security level),
@@ -1707,7 +1780,7 @@
 
     @service class AvatarSettings : Instance {
         // Skipped: Discard (needs a security level), Loaded (needs a security level),
-        // Publish (needs a security level), RefreshPluginState (event),
+        // Publish (needs a security level), RefreshPluginState (needs a security level),
         // RulesSchemaVersion (needs a security level).
     }
 
@@ -1721,8 +1794,9 @@
         @deprecated @yields @thread_safety(Unsafe) fn IsLegal(badgeId: Int) -> Bool;
         @deprecated @yields @thread_safety(Unsafe) fn UserHasBadge(userId: User, badgeId: Int) -> Bool;
         @yields @thread_safety(Unsafe) fn UserHasBadgeAsync(userId: User, badgeId: Int) -> Bool;
-        // Skipped: BadgeAwarded (event), CheckUserBadgesAsync (unbound type),
-        // GetBadgeInfoAsync (unbound type), GetUserBadgesAsync (unbound type), OnBadgeAwarded (event).
+        // Skipped: BadgeAwarded (needs a security level), CheckUserBadgesAsync (unbound type),
+        // GetBadgeInfoAsync (unbound type), GetUserBadgesAsync (unbound type),
+        // OnBadgeAwarded (needs a security level).
     }
 
     class BaseCoreGuiConfiguration : Instance {
@@ -1745,8 +1819,10 @@
         @thread_safety(ReadSafe) let Id: String;
         @thread_safety(ReadSafe) let mut ImportName: String;
         @thread_safety(ReadSafe) let mut ShouldImport: Bool;
+        @thread_safety(Unsafe) let StatusRemoved: Signal<Map<String, Unknown>>;
+        @thread_safety(Unsafe) let StatusReported: Signal<Map<String, Unknown>>;
         // Skipped: CreatePresetFromData (needs a security level), GetPreview (needs a security level),
-        // GetStatuses (needs a security level), StatusRemoved (event), StatusReported (event).
+        // GetStatuses (needs a security level).
     }
 
     class AnimationImportData : BaseImportData {
@@ -1842,7 +1918,7 @@
         @thread_safety(ReadSafe) let Version: Int;
         // Skipped: SelectionImageObject (needs a security level),
         // SetUserGuiRendering (needs a security level), TakeScreenshot (needs a security level),
-        // ToggleRecording (needs a security level), UserGuiRenderingChanged (event).
+        // ToggleRecording (needs a security level), UserGuiRenderingChanged (needs a security level).
     }
 
     class PlayerGui : BasePlayerGui {
@@ -1851,7 +1927,7 @@
         @thread_safety(ReadSafe) let mut ScreenOrientation: Enum.ScreenOrientation;
         @thread_safety(ReadSafe) let mut SelectionImageObject: GuiObject?;
         @deprecated @thread_safety(Unsafe) fn SetTopbarTransparency(transparency: Number);
-        // Skipped: TopbarTransparencyChangedSignal (event).
+        // Skipped: TopbarTransparencyChangedSignal (event missing from the definitions).
     }
 
     @service class StarterGui : BasePlayerGui {
@@ -1860,11 +1936,11 @@
         @thread_safety(ReadSafe) let mut ScreenOrientation: Enum.ScreenOrientation;
         @thread_safety(Unsafe) fn SetCoreGuiEnabled(coreGuiType: Enum.CoreGuiType, enabled: Bool);
         @thread_safety(ReadSafe) let mut ShowDevelopmentGui: Bool;
-        // Skipped: ClipsDescendantsSupportsRotation (not scriptable), CoreGuiChangedSignal (event),
-        // GetCore (unbound type), ProcessUserInput (needs a security level),
-        // RegisterGetCore (needs a security level), RegisterSetCore (needs a security level),
-        // RtlTextSupport (not scriptable), SetCore (unbound type),
-        // StudioDefaultStyleSheet (needs a security level),
+        // Skipped: ClipsDescendantsSupportsRotation (not scriptable),
+        // CoreGuiChangedSignal (needs a security level), GetCore (unbound type),
+        // ProcessUserInput (needs a security level), RegisterGetCore (needs a security level),
+        // RegisterSetCore (needs a security level), RtlTextSupport (not scriptable),
+        // SetCore (unbound type), StudioDefaultStyleSheet (needs a security level),
         // StudioInsertWidgetLayerCollectorAutoLinkStyleSheet (needs a security level),
         // VirtualCursorMode (not scriptable).
     }
@@ -1874,12 +1950,12 @@
 
     @creatable class RemoteEvent : BaseRemoteEvent {
         // Skipped: FireAllClients (unbound type), FireClient (unbound type), FireServer (unbound type),
-        // OnClientEvent (event), OnServerEvent (event).
+        // OnClientEvent (event with arguments of any type), OnServerEvent (unbound type).
     }
 
     @creatable class UnreliableRemoteEvent : BaseRemoteEvent {
         // Skipped: FireAllClients (unbound type), FireClient (unbound type), FireServer (unbound type),
-        // OnClientEvent (event), OnServerEvent (event).
+        // OnClientEvent (event with arguments of any type), OnServerEvent (unbound type).
     }
 
     class BaseWrap : Instance {
@@ -1893,7 +1969,7 @@
         // GetUVs (needs a security level), GetVertices (needs a security level),
         // HSRAssetId (needs a security level), HSRContent (needs a security level),
         // IsHSRReady (needs a security level), ModifyVertices (needs a security level),
-        // VerticesModified (event).
+        // VerticesModified (needs a security level).
     }
 
     @creatable class WrapDeformer : BaseWrap {
@@ -1954,7 +2030,7 @@
     }
 
     @creatable class BindableEvent : Instance {
-        // Skipped: Event (event), Fire (unbound type).
+        // Skipped: Event (event with arguments of any type), Fire (unbound type).
     }
 
     @creatable class BindableFunction : Instance {
@@ -1992,10 +2068,10 @@
         @thread_safety(ReadSafe) let mut MaxForce: Vector3;
         @thread_safety(ReadSafe) let mut P: Number;
         @thread_safety(ReadSafe) let mut Position: Vector3;
+        @thread_safety(Unsafe) let ReachedTarget: Signal;
         @deprecated @thread_safety(Unsafe) fn lastForce() -> Vector3;
         @deprecated @thread_safety(ReadSafe) let mut maxForce: Vector3;
         @deprecated @thread_safety(ReadSafe) let mut position: Vector3;
-        // Skipped: ReachedTarget (event).
     }
 
     @creatable @deprecated class BodyThrust : BodyMover {
@@ -2022,6 +2098,7 @@
         @thread_safety(ReadSafe) let mut MaxSpeed: Number;
         @thread_safety(ReadSafe) let mut MaxThrust: Number;
         @thread_safety(ReadSafe) let mut MaxTorque: Vector3;
+        @thread_safety(Unsafe) let ReachedTarget: Signal;
         @thread_safety(ReadSafe) let mut Target: BasePart?;
         @thread_safety(ReadSafe) let mut TargetOffset: Vector3;
         @thread_safety(ReadSafe) let mut TargetRadius: Number;
@@ -2030,7 +2107,6 @@
         @thread_safety(ReadSafe) let mut TurnD: Number;
         @thread_safety(ReadSafe) let mut TurnP: Number;
         @deprecated @thread_safety(Unsafe) fn fire();
-        // Skipped: ReachedTarget (event).
     }
 
     @creatable class BodyPartDescription : Instance {
@@ -2050,17 +2126,19 @@
     }
 
     @service class BrowserService : Instance {
-        // Skipped: AuthCookieCopiedToEngine (event), BrowserWindowClosed (event),
-        // BrowserWindowWillNavigate (event), CloseBrowserWindow (needs a security level),
+        // Skipped: AuthCookieCopiedToEngine (needs a security level),
+        // BrowserWindowClosed (needs a security level),
+        // BrowserWindowWillNavigate (needs a security level),
+        // CloseBrowserWindow (needs a security level),
         // CopyAuthCookieFromBrowserToEngine (needs a security level),
         // EmitHybridEvent (needs a security level), ExecuteJavaScript (needs a security level),
-        // JavaScriptCallback (event), OpenBrowserWindow (needs a security level),
+        // JavaScriptCallback (needs a security level), OpenBrowserWindow (needs a security level),
         // OpenNativeOverlay (needs a security level), OpenWeChatAuthWindow (needs a security level),
         // ReturnToJavaScript (needs a security level), SendCommand (needs a security level).
     }
 
     @service class BugReporterService : Instance {
-        // Skipped: BugReportRequested (event), IsAvailable (needs a security level).
+        // Skipped: BugReportRequested (needs a security level), IsAvailable (needs a security level).
     }
 
     @service class CacheableContentProvider : Instance {
@@ -2086,13 +2164,16 @@
     }
 
     @service class CaptureService : Instance {
+        @thread_safety(Unsafe) let CaptureBegan: Signal<Enum.CaptureType>;
+        @thread_safety(Unsafe) let CaptureEnded: Signal<Enum.CaptureType>;
         @yields @thread_safety(Unsafe) fn InternalCheckPlayabilityAsync(universeId: Int) -> Bool;
         @yields @thread_safety(Unsafe) fn InternalGetStartPlaceIdAsync(universeId: Int) -> Int;
         @yields @thread_safety(Unsafe) fn PromptCaptureGalleryPermissionAsync(captureGalleryPermission: Enum.CaptureGalleryPermission) -> Bool;
         @thread_safety(Unsafe) fn StopVideoCapture();
-        // Skipped: CanCaptureVideo (needs a security level), CaptureBegan (event),
-        // CaptureEnded (event), CaptureObjectSavedInternal (event), CaptureSaved (event),
-        // CaptureSavedInternal (event), CaptureScreenshot (unbound data type),
+        // Skipped: CanCaptureVideo (needs a security level),
+        // CaptureObjectSavedInternal (needs a security level),
+        // CaptureSaved (event missing from the definitions),
+        // CaptureSavedInternal (needs a security level), CaptureScreenshot (function type),
         // CheckMomentTextStatusAsync (needs a security level),
         // CheckUploadCaptureStatusAsync (unbound type),
         // CheckUploadCaptureStatusForSupportTicketAsync (needs a security level),
@@ -2111,11 +2192,13 @@
         // OnCapturePermissionsPromptFinished (needs a security level),
         // OnCaptureShared (needs a security level), OnSavePromptFinished (needs a security level),
         // OnSharePromptFinished (needs a security level),
-        // OnVideoCaptureShared (needs a security level), OpenCapturePermissionsPrompt (event),
-        // OpenSaveCapturesPrompt (event), OpenShareCapturePrompt (event),
-        // PreCaptureShared (needs a security level), PreVideoCaptureShared (needs a security level),
-        // PromptSaveCapturesToGallery (unbound type), PromptShareCapture (unbound data type),
-        // ReadCapturesFromGalleryAsync (unbound type), RetrieveCaptures (needs a security level),
+        // OnVideoCaptureShared (needs a security level),
+        // OpenCapturePermissionsPrompt (needs a security level),
+        // OpenSaveCapturesPrompt (needs a security level),
+        // OpenShareCapturePrompt (needs a security level), PreCaptureShared (needs a security level),
+        // PreVideoCaptureShared (needs a security level), PromptSaveCapturesToGallery (unbound type),
+        // PromptShareCapture (function type), ReadCapturesFromGalleryAsync (unbound type),
+        // RetrieveCaptures (needs a security level),
         // SaveCaptureObjectToExternalStorage (needs a security level),
         // SaveCaptureToExternalStorage (needs a security level),
         // SaveCapturesToExternalStorageAsync (needs a security level),
@@ -2123,30 +2206,33 @@
         // SaveVideoCaptureToExternalStorage (needs a security level),
         // StartUploadCaptureAsync (unbound type),
         // StartUploadCaptureForSupportTicketAsync (needs a security level),
-        // StartVideoCaptureAsync (unbound data type),
-        // StartVideoCaptureForMCPAsync (needs a security level),
+        // StartVideoCaptureAsync (unbound type), StartVideoCaptureForMCPAsync (needs a security level),
         // StartVideoCaptureInternalAsync (needs a security level),
         // StopVideoCaptureForMCP (needs a security level),
         // StopVideoCaptureInternal (needs a security level),
-        // TakeScreenshotCaptureAsync (unbound data type),
+        // TakeScreenshotCaptureAsync (function type),
         // UploadCaptureAndPostMoment (needs a security level), UploadCaptureAsync (unbound type),
-        // UploadPostAsync (needs a security level), UserCaptureSaved (event),
-        // UserVideoCaptureFailed (event), UserVideoCaptureStartFailed (event),
-        // VideoCaptureInProgress (event).
+        // UploadPostAsync (needs a security level), UserCaptureSaved (unbound type),
+        // UserVideoCaptureFailed (needs a security level),
+        // UserVideoCaptureStartFailed (needs a security level),
+        // VideoCaptureInProgress (needs a security level).
     }
 
     @service class ChangeHistoryService : Instance {
         // Skipped: FinishRecording (needs a security level), GetCanRedo (needs a security level),
         // GetCanUndo (needs a security level), IsRecordingInProgress (needs a security level),
-        // OnRecordingFinished (event), OnRecordingStarted (event), OnRedo (event), OnUndo (event),
+        // OnRecordingFinished (needs a security level), OnRecordingStarted (needs a security level),
+        // OnRedo (needs a security level), OnUndo (needs a security level),
         // Redo (needs a security level), ResetWaypoints (needs a security level),
         // SetEnabled (needs a security level), SetWaypoint (needs a security level),
         // TryBeginRecording (needs a security level), Undo (needs a security level).
     }
 
     @service class ChangeHistoryStreamingService : Instance {
-        // Skipped: SendCreateInstanceFromStudio (event), SendDeleteInstanceFromStudio (event),
-        // SendReparentInstanceFromStudio (event), SendTerrainChangeFromStudio (event).
+        // Skipped: SendCreateInstanceFromStudio (needs a security level),
+        // SendDeleteInstanceFromStudio (needs a security level),
+        // SendReparentInstanceFromStudio (needs a security level),
+        // SendTerrainChangeFromStudio (needs a security level).
     }
 
     class CharacterAppearance : Instance {
@@ -2206,26 +2292,31 @@
         @yields @thread_safety(Unsafe) fn CanUserChatAsync(userId: Int) -> Bool;
         @yields @thread_safety(Unsafe) fn CanUsersChatAsync(userIdFrom: Int, userIdTo: Int) -> Bool;
         @thread_safety(Unsafe) fn Chat(partOrCharacter: Instance, message: String, color: Enum.ChatColor? = nil);
+        @thread_safety(Unsafe) let Chatted: Signal<BasePart, String, Enum.ChatColor>;
         @yields @thread_safety(Unsafe) fn FilterStringAsync(stringToFilter: String, playerFrom: Player, playerTo: Player) -> String;
         @yields @thread_safety(Unsafe) fn FilterStringForBroadcast(stringToFilter: String, playerFrom: Player) -> String;
         @deprecated @yields @thread_safety(Unsafe) fn FilterStringForPlayerAsync(stringToFilter: String, playerToFilterFor: Player) -> String;
         @thread_safety(ReadSafe) let mut LoadDefaultChat: Bool;
-        // Skipped: BubbleChatSettingsChanged (event), ChatLocal (needs a security level),
-        // Chatted (event), GetShouldUseLuaChat (needs a security level),
+        // Skipped: BubbleChatSettingsChanged (needs a security level),
+        // ChatLocal (needs a security level), GetShouldUseLuaChat (needs a security level),
         // InvokeChatCallback (unbound type), IsAutoMigrated (needs a security level),
-        // ModerationMode (needs a security level), PlayerChatAvailabilityStatusChanged (event),
+        // ModerationMode (needs a security level),
+        // PlayerChatAvailabilityStatusChanged (needs a security level),
         // ReconcileCommunicationAccess (needs a security level),
-        // ReconcileCommunicationAccessCompleted (event), RegisterChatCallback (unbound data type),
-        // RequestModerationModeEnabled (needs a security level), SetBubbleChatSettings (unbound type),
-        // TimeoutChatAttempt (event).
+        // ReconcileCommunicationAccessCompleted (needs a security level),
+        // RegisterChatCallback (function type), RequestModerationModeEnabled (needs a security level),
+        // SetBubbleChatSettings (unbound type), TimeoutChatAttempt (needs a security level).
     }
 
     @creatable class ClickDetector : Instance {
         @thread_safety(ReadSafe) let mut CursorIcon: String;
         @thread_safety(ReadSafe) let mut CursorIconContent: String;
         @thread_safety(ReadSafe) let mut MaxActivationDistance: Number;
-        // Skipped: MouseClick (event), MouseHoverEnter (event), MouseHoverLeave (event),
-        // RightMouseClick (event), mouseClick (event).
+        @thread_safety(Unsafe) let MouseClick: Signal<Player>;
+        @thread_safety(Unsafe) let MouseHoverEnter: Signal<Player>;
+        @thread_safety(Unsafe) let MouseHoverLeave: Signal<Player>;
+        @thread_safety(Unsafe) let RightMouseClick: Signal<Player>;
+        // Skipped: mouseClick (event missing from the definitions).
     }
 
     @creatable class DragDetector : ClickDetector {
@@ -2233,7 +2324,10 @@
         @thread_safety(ReadSafe) let mut ActivatedCursorIconContent: String;
         @thread_safety(ReadSafe) let mut ApplyAtCenterOfMass: Bool;
         @thread_safety(ReadSafe) let mut Axis: Vector3;
+        @thread_safety(Unsafe) let DragContinue: Signal<Player, Ray, CFrame, CFrame?, Bool>;
+        @thread_safety(Unsafe) let DragEnd: Signal<Player>;
         @thread_safety(ReadSafe) let mut DragFrame: CFrame;
+        @thread_safety(Unsafe) let DragStart: Signal<Player, Ray, CFrame, CFrame, BasePart, CFrame?, Bool>;
         @thread_safety(ReadSafe) let mut DragStyle: Enum.DragDetectorDragStyle;
         @thread_safety(ReadSafe) let mut Enabled: Bool;
         @thread_safety(ReadSafe) let mut GamepadModeSwitchKeyCode: Enum.KeyCode;
@@ -2258,9 +2352,8 @@
         @thread_safety(ReadSafe) let mut VRSwitchKeyCode: Enum.KeyCode;
         @thread_safety(ReadSafe) let mut WorldAxis: Vector3;
         @thread_safety(ReadSafe) let mut WorldSecondaryAxis: Vector3;
-        // Skipped: AddConstraintFunction (unbound data type), DragContinue (event), DragEnd (event),
-        // DragStart (event), SetDragStyleFunction (unbound data type),
-        // SetPermissionPolicyFunction (unbound data type).
+        // Skipped: AddConstraintFunction (function type), SetDragStyleFunction (function type),
+        // SetPermissionPolicyFunction (function type).
     }
 
     @service class ClientStorageService : Instance {
@@ -2297,14 +2390,18 @@
     }
 
     @service class CollaboratorsService : Instance {
-        // Skipped: CollaboratorIdleUpdate (event), CollaboratorInstanceCreatedSignal (event),
-        // CollaboratorInstanceDestroyedSignal (event), CollaboratorStatusUpdatedSignal (event),
+        // Skipped: CollaboratorIdleUpdate (needs a security level),
+        // CollaboratorInstanceCreatedSignal (needs a security level),
+        // CollaboratorInstanceDestroyedSignal (needs a security level),
+        // CollaboratorStatusUpdatedSignal (needs a security level),
         // GetCollaboratorsList (needs a security level),
         // GetSelectionHighlightsEnabled (needs a security level),
-        // MultiGetCanCollaborate (needs a security level), MultiGetCanCollaborateRetrieved (event),
+        // MultiGetCanCollaborate (needs a security level),
+        // MultiGetCanCollaborateRetrieved (needs a security level),
         // RequestFlyToCollaborator (needs a security level),
-        // ServerMultiGetCanCollaborateRequested (event),
-        // ToggleSelectionHighlights (needs a security level), ToggleSelectionHighlightsSignal (event),
+        // ServerMultiGetCanCollaborateRequested (needs a security level),
+        // ToggleSelectionHighlights (needs a security level),
+        // ToggleSelectionHighlightsSignal (needs a security level),
         // ToggleTeamCreate (needs a security level).
     }
 
@@ -2314,23 +2411,27 @@
         @thread_safety(Safe) fn GetTagged(tag: String) -> Array<Instance>;
         @thread_safety(Safe) fn HasTag(instance: Instance, tag: String) -> Bool;
         @thread_safety(Unsafe) fn RemoveTag(instance: Instance, tag: String);
+        @thread_safety(Unsafe) let TagAdded: Signal<String>;
+        @thread_safety(Unsafe) let TagRemoved: Signal<String>;
         // Skipped: CreateCollection (unbound data type), GetAllCollections (needs a security level),
         // GetAllTags (unbound type), GetCollections (unbound type),
         // GetInstanceAddedSignal (unbound data type), GetInstanceRemovedSignal (unbound data type),
         // GetTagAddedSignal (needs a security level), GetTagRemovedSignal (needs a security level),
-        // GetTags (unbound type), ItemAdded (event), ItemRemoved (event), TagAdded (event),
-        // TagRemoved (event).
+        // GetTags (unbound type), ItemAdded (event missing from the definitions),
+        // ItemRemoved (event missing from the definitions).
     }
 
     @service class CommerceService : Instance {
         @thread_safety(Unsafe) fn PromptCommerceProductPurchase(user: Player, commerceProductId: String);
+        @thread_safety(Unsafe) let PromptCommerceProductPurchaseFinished: Signal<Player, String>;
         @thread_safety(Unsafe) fn PromptRealWorldCommerceBrowser(player: Player, url: String);
         @yields @thread_safety(Unsafe) fn UserEligibleForRealWorldCommerceAsync() -> Bool;
-        // Skipped: BenefitStatusReceived (event), FetchReceipt (event),
-        // GetCommerceProductInfoAsync (unbound type), InExperienceBrowserRequested (event),
+        // Skipped: BenefitStatusReceived (needs a security level),
+        // FetchReceipt (needs a security level), GetCommerceProductInfoAsync (unbound type),
+        // InExperienceBrowserRequested (needs a security level),
         // PrepareCommerceProductPurchase (needs a security level),
-        // PromptCommerceProductPurchaseFinished (event),
-        // PromptCommerceProductPurchaseRequested (event), PurchaseBrowserClosed (event),
+        // PromptCommerceProductPurchaseRequested (needs a security level),
+        // PurchaseBrowserClosed (needs a security level),
         // SignalPromptCommerceProductPurchaseFinished (needs a security level).
     }
 
@@ -2604,7 +2705,8 @@
         @thread_safety(ReadSafe) let RequestQueueSize: Int;
         @thread_safety(Unsafe) fn UnregisterDefaultEncryptionKey();
         @thread_safety(Unsafe) fn UnregisterEncryptedAsset(assetId: String);
-        // Skipped: AssetFetchFailed (event), GetAssetFetchStatusChangedSignal (unbound data type),
+        // Skipped: AssetFetchFailed (unbound type),
+        // GetAssetFetchStatusChangedSignal (unbound data type),
         // GetDependencyContentIds (needs a security level),
         // GetDetailedFailedRequests (needs a security level),
         // GetFailedRequests (needs a security level), ListEncryptedAssets (unbound type),
@@ -2614,6 +2716,8 @@
     @service class ContextActionService : Instance {
         @yields @thread_safety(Unsafe) fn GetButton(actionName: String) -> Instance?;
         @thread_safety(Unsafe) fn GetCurrentLocalToolIcon() -> String;
+        @thread_safety(Unsafe) let LocalToolEquipped: Signal<Tool>;
+        @thread_safety(Unsafe) let LocalToolUnequipped: Signal<Tool>;
         @thread_safety(Unsafe) fn SetDescription(actionName: String, description: String);
         @thread_safety(Unsafe) fn SetImage(actionName: String, image: String);
         @thread_safety(Unsafe) fn SetPosition(actionName: String, position: UDim2);
@@ -2621,36 +2725,37 @@
         @thread_safety(Unsafe) fn UnbindAction(actionName: String);
         @thread_safety(Unsafe) fn UnbindActivate(userInputTypeForActivation: Enum.UserInputType, keyCodeForActivation: Enum.KeyCode? = nil);
         @thread_safety(Unsafe) fn UnbindAllActions();
-        // Skipped: BindAction (unbound data type), BindActionAtPriority (unbound data type),
-        // BindActionToInputTypes (unbound data type), BindActivate (unbound type),
+        // Skipped: BindAction (unbound type), BindActionAtPriority (unbound type),
+        // BindActionToInputTypes (function type), BindActivate (unbound type),
         // BindCoreAction (needs a security level), BindCoreActionAtPriority (needs a security level),
-        // BindCoreActivate (needs a security level), BoundActionAdded (event),
-        // BoundActionChanged (event), BoundActionRemoved (event),
+        // BindCoreActivate (needs a security level), BoundActionAdded (needs a security level),
+        // BoundActionChanged (needs a security level), BoundActionRemoved (needs a security level),
         // CallFunction (needs a security level), FireActionButtonFoundSignal (needs a security level),
-        // GetActionButtonEvent (event), GetAllBoundActionInfo (unbound type),
+        // GetActionButtonEvent (needs a security level), GetAllBoundActionInfo (unbound type),
         // GetAllBoundCoreActionInfo (needs a security level), GetBoundActionInfo (unbound type),
         // GetBoundCoreActionInfo (needs a security level), GetInputContexts (needs a security level),
-        // GetInputSchemaKeyCodeTree (needs a security level), InputContextsChanged (event),
-        // LocalToolEquipped (event), LocalToolUnequipped (event), OpenInputActionManagerSignal (event),
+        // GetInputSchemaKeyCodeTree (needs a security level),
+        // InputContextsChanged (needs a security level),
+        // OpenInputActionManagerSignal (needs a security level),
         // UnbindCoreAction (needs a security level), UnbindCoreActivate (needs a security level).
     }
 
     class Controller : Instance {
         @thread_safety(Unsafe) fn BindButton(button: Enum.Button, caption: String);
+        @thread_safety(Unsafe) let ButtonChanged: Signal<Enum.Button>;
         @thread_safety(Unsafe) fn GetButton(button: Enum.Button) -> Bool;
         @thread_safety(Unsafe) fn UnbindButton(button: Enum.Button);
         @deprecated @thread_safety(Unsafe) fn bindButton(button: Enum.Button, caption: String);
         @deprecated @thread_safety(Unsafe) fn getButton(button: Enum.Button) -> Bool;
-        // Skipped: ButtonChanged (event).
     }
 
     @creatable class HumanoidController : Controller {
     }
 
     @creatable class SkateboardController : Controller {
+        @thread_safety(Unsafe) let AxisChanged: Signal<String>;
         @thread_safety(ReadSafe) let Steer: Number;
         @thread_safety(ReadSafe) let Throttle: Number;
-        // Skipped: AxisChanged (event).
     }
 
     @creatable class VehicleController : Controller {
@@ -2746,21 +2851,24 @@
     }
 
     @service class CrossDMScriptChangeListener : Instance {
-        // Skipped: GuidLineContentsChanged (event), GuidNameChanged (event),
-        // IsWatchingScriptLine (needs a security level),
+        // Skipped: GuidLineContentsChanged (needs a security level),
+        // GuidNameChanged (needs a security level), IsWatchingScriptLine (needs a security level),
         // StartWatchingScriptLine (needs a security level).
     }
 
     @creatable @deprecated class CustomEvent : Instance {
         @thread_safety(Unsafe) fn GetAttachedReceivers() -> Array<Instance>;
+        @thread_safety(Unsafe) let ReceiverConnected: Signal<Instance>;
+        @thread_safety(Unsafe) let ReceiverDisconnected: Signal<Instance>;
         @thread_safety(Unsafe) fn SetValue(newValue: Number);
-        // Skipped: ReceiverConnected (event), ReceiverDisconnected (event).
     }
 
     @creatable @deprecated class CustomEventReceiver : Instance {
+        @thread_safety(Unsafe) let EventConnected: Signal<Instance>;
+        @thread_safety(Unsafe) let EventDisconnected: Signal<Instance>;
         @thread_safety(Unsafe) fn GetCurrentValue() -> Number;
         @thread_safety(ReadSafe) let mut Source: Instance?;
-        // Skipped: EventConnected (event), EventDisconnected (event), SourceValueChanged (event).
+        @thread_safety(Unsafe) let SourceValueChanged: Signal<Number>;
     }
 
     @creatable class CustomLog : Instance {
@@ -2798,8 +2906,8 @@
 
     class DataModelSession : Instance {
         // Skipped: CurrentDataModelType (needs a security level),
-        // CurrentDataModelTypeAboutToChange (event), CurrentDataModelTypeChanged (event),
-        // SessionId (needs a security level).
+        // CurrentDataModelTypeAboutToChange (needs a security level),
+        // CurrentDataModelTypeChanged (needs a security level), SessionId (needs a security level).
     }
 
     @creatable class DataStoreGetOptions : Instance {
@@ -2880,28 +2988,30 @@
     }
 
     class DebuggerConnection : Instance {
-        // Skipped: AddBreakpoint (needs a security level), BreakpointAdded (event),
-        // BreakpointChanged (event), BreakpointRemoved (event), Close (needs a security level),
-        // ErrorMessage (needs a security level), EvaluateWatch (needs a security level),
-        // GetFrameById (needs a security level), GetSource (needs a security level),
-        // GetThreadById (needs a security level), GetThreads (needs a security level),
-        // GetVariableById (needs a security level), HasError (needs a security level),
-        // Id (needs a security level), IsPaused (needs a security level),
-        // Pause (needs a security level), Paused (event), Populate (needs a security level),
-        // RemoveBreakpoint (needs a security level), Resume (needs a security level), Resumed (event),
-        // SetExceptionBreakMode (needs a security level), SetVariable (needs a security level),
-        // Step (needs a security level), StepIn (needs a security level),
-        // StepOut (needs a security level), UpdateSelectedFrame (needs a security level).
+        // Skipped: AddBreakpoint (needs a security level), BreakpointAdded (needs a security level),
+        // BreakpointChanged (needs a security level), BreakpointRemoved (needs a security level),
+        // Close (needs a security level), ErrorMessage (needs a security level),
+        // EvaluateWatch (needs a security level), GetFrameById (needs a security level),
+        // GetSource (needs a security level), GetThreadById (needs a security level),
+        // GetThreads (needs a security level), GetVariableById (needs a security level),
+        // HasError (needs a security level), Id (needs a security level),
+        // IsPaused (needs a security level), Pause (needs a security level),
+        // Paused (needs a security level), Populate (needs a security level),
+        // RemoveBreakpoint (needs a security level), Resume (needs a security level),
+        // Resumed (needs a security level), SetExceptionBreakMode (needs a security level),
+        // SetVariable (needs a security level), Step (needs a security level),
+        // StepIn (needs a security level), StepOut (needs a security level),
+        // UpdateSelectedFrame (needs a security level).
     }
 
     class LocalDebuggerConnection : DebuggerConnection {
     }
 
     @service class DebuggerConnectionManager : Instance {
-        // Skipped: ConnectLocal (needs a security level), ConnectionEnded (event),
-        // ConnectionStarted (event), FocusChanged (event), FocusConnection (needs a security level),
-        // GetAvailableConnection (needs a security level), GetConnectionById (needs a security level),
-        // Timeout (needs a security level).
+        // Skipped: ConnectLocal (needs a security level), ConnectionEnded (needs a security level),
+        // ConnectionStarted (needs a security level), FocusChanged (needs a security level),
+        // FocusConnection (needs a security level), GetAvailableConnection (needs a security level),
+        // GetConnectionById (needs a security level), Timeout (needs a security level).
     }
 
     class DebuggerLuaResponse : Instance {
@@ -2912,19 +3022,20 @@
 
     @service class DebuggerManager : Instance {
         @thread_safety(Unsafe) fn AddDebugger(script: Instance) -> Instance?;
+        @thread_safety(Unsafe) let DebuggerAdded: Signal<Instance>;
+        @thread_safety(Unsafe) let DebuggerRemoved: Signal<Instance>;
         @thread_safety(ReadSafe) let DebuggingEnabled: Bool;
         @thread_safety(Unsafe) fn GetDebuggers() -> Array<Instance>;
         @thread_safety(Unsafe) fn Resume();
         @deprecated @thread_safety(Unsafe) fn StepIn();
         @deprecated @thread_safety(Unsafe) fn StepOut();
         @deprecated @thread_safety(Unsafe) fn StepOver();
-        // Skipped: DebuggerAdded (event), DebuggerRemoved (event),
-        // EnableDebugging (needs a security level).
+        // Skipped: EnableDebugging (needs a security level).
     }
 
     @service class DebuggerUIService : Instance {
         // Skipped: EditBreakpoint (needs a security level), EditWatch (needs a security level),
-        // ExpressionAdded (event), ExpressionsCleared (event),
+        // ExpressionAdded (needs a security level), ExpressionsCleared (needs a security level),
         // IsConnectionForPlayDataModel (needs a security level),
         // OpenExceptionMessagePopup (needs a security level),
         // OpenScriptAtLine (needs a security level), Pause (needs a security level),
@@ -2948,7 +3059,8 @@
     @service class DeferredAssetManagerService : Instance {
         // Skipped: CancelPrefetch (needs a security level),
         // GetPrefetchDownloadStatus (needs a security level), JoiningPlaceId (needs a security level),
-        // JoiningUniverseId (needs a security level), PrefetchDownloadStatusChanged (event),
+        // JoiningUniverseId (needs a security level),
+        // PrefetchDownloadStatusChanged (needs a security level),
         // PregameLoadingScreenOnly (needs a security level).
     }
 
@@ -2967,6 +3079,7 @@
     @creatable class Dialog : Instance {
         @thread_safety(ReadSafe) let mut BehaviorType: Enum.DialogBehaviorType;
         @thread_safety(ReadSafe) let mut ConversationDistance: Number;
+        @thread_safety(Unsafe) let DialogChoiceSelected: Signal<Player, DialogChoice>;
         @thread_safety(Unsafe) fn GetCurrentPlayers() -> Array<Instance>;
         @thread_safety(ReadSafe) let mut GoodbyeChoiceActive: Bool;
         @thread_safety(ReadSafe) let mut GoodbyeDialog: String;
@@ -2976,8 +3089,7 @@
         @thread_safety(ReadSafe) let mut Tone: Enum.DialogTone;
         @thread_safety(ReadSafe) let mut TriggerDistance: Number;
         @thread_safety(ReadSafe) let mut TriggerOffset: Vector3;
-        // Skipped: DialogChoiceSelected (event), SetGuiObject (needs a security level),
-        // SetPlayerIsUsing (needs a security level),
+        // Skipped: SetGuiObject (needs a security level), SetPlayerIsUsing (needs a security level),
         // SignalDialogChoiceSelected (needs a security level).
     }
 
@@ -3043,15 +3155,15 @@
     }
 
     @service class DraftsService : Instance {
-        // Skipped: CommitEdits (needs a security level), CommitStatusChanged (event),
-        // DiscardEdits (needs a security level), DraftAdded (event), DraftRemoved (event),
-        // DraftStatusChanged (event), EditorsListChanged (event),
-        // GetDraftStatus (needs a security level), GetDrafts (needs a security level),
-        // GetEditors (needs a security level), RestoreScripts (needs a security level),
-        // ShowDiffsAgainstBase (needs a security level),
+        // Skipped: CommitEdits (needs a security level), CommitStatusChanged (needs a security level),
+        // DiscardEdits (needs a security level), DraftAdded (needs a security level),
+        // DraftRemoved (needs a security level), DraftStatusChanged (needs a security level),
+        // EditorsListChanged (needs a security level), GetDraftStatus (needs a security level),
+        // GetDrafts (needs a security level), GetEditors (needs a security level),
+        // RestoreScripts (needs a security level), ShowDiffsAgainstBase (needs a security level),
         // ShowDiffsAgainstServer (needs a security level),
-        // ShowSourceDiffsAgainstCurrent (needs a security level), UpdateStatusChanged (event),
-        // UpdateToLatestVersion (needs a security level).
+        // ShowSourceDiffsAgainstCurrent (needs a security level),
+        // UpdateStatusChanged (needs a security level), UpdateToLatestVersion (needs a security level).
     }
 
     @creatable class Dragger : Instance {
@@ -3108,11 +3220,12 @@
     }
 
     @service class ExampleV2Service : Instance {
-        // Skipped: OnPolo (event), PrintHello (needs a security level).
+        // Skipped: OnPolo (needs a security level), PrintHello (needs a security level).
     }
 
     @service class ExperienceAuthService : Instance {
-        // Skipped: OpenAuthPrompt (event), ScopeCheckUIComplete (needs a security level).
+        // Skipped: OpenAuthPrompt (needs a security level),
+        // ScopeCheckUIComplete (needs a security level).
     }
 
     @creatable class ExperienceInviteOptions : Instance {
@@ -3124,9 +3237,10 @@
 
     @service class ExperienceNotificationService : Instance {
         @yields @thread_safety(Unsafe) fn CanPromptOptInAsync() -> Bool;
+        @thread_safety(Unsafe) let OptInPromptClosed: Signal;
         @thread_safety(Unsafe) fn PromptOptIn();
-        // Skipped: InvokeOptInPromptClosed (needs a security level), OptInPromptClosed (event),
-        // PromptOptInRequested (event).
+        // Skipped: InvokeOptInPromptClosed (needs a security level),
+        // PromptOptInRequested (needs a security level).
     }
 
     @service class ExperienceService : Instance {
@@ -3139,9 +3253,12 @@
         // IsInExperience (needs a security level), LaunchExperience (needs a security level),
         // LaunchExperienceFromSource (needs a security level),
         // LaunchExperienceFromSourceWithCallback (needs a security level),
-        // LeaveExperienceWithReason (needs a security level), OnCrossExperienceStarted (event),
-        // OnCrossExperienceStopped (event), OnNewJoinAttempt (event), PlaceJoinStateChanged (event),
-        // QueuePositionChanged (event), RegisterForExperienceJoin (needs a security level),
+        // LeaveExperienceWithReason (needs a security level),
+        // OnCrossExperienceStarted (needs a security level),
+        // OnCrossExperienceStopped (needs a security level), OnNewJoinAttempt (needs a security level),
+        // PlaceJoinStateChanged (needs a security level),
+        // QueuePositionChanged (needs a security level),
+        // RegisterForExperienceJoin (needs a security level),
         // RegisterForExperienceLeave (needs a security level),
         // SetConnectedServerProbingActive (needs a security level),
         // StartCrossExperience (needs a security level), StopCrossExperience (needs a security level).
@@ -3150,7 +3267,7 @@
     @service class ExperienceStateCaptureService : Instance {
         // Skipped: CanEnterCaptureMode (needs a security level),
         // HiddenSelectionEnabled (needs a security level), IsInBackground (needs a security level),
-        // IsInCaptureMode (needs a security level), ItemSelectedInCaptureMode (event),
+        // IsInCaptureMode (needs a security level), ItemSelectedInCaptureMode (needs a security level),
         // ResetHighlight (needs a security level), SelectionMode (needs a security level),
         // ToggleCaptureMode (needs a security level).
     }
@@ -3159,7 +3276,7 @@
         // Skipped: ExitPlayback (needs a security level),
         // GetCurrentPlaybackRestartFrames (needs a security level),
         // GetPlaybackCurrentFrame (needs a security level), GetPlaybackMode (needs a security level),
-        // LoadPlaybackAsync (needs a security level), PlaybackStatusUpdated (event),
+        // LoadPlaybackAsync (needs a security level), PlaybackStatusUpdated (needs a security level),
         // SetPlaybackFrame (needs a security level), SetPlaybackMode (needs a security level),
         // SetPlaybackPercentage (needs a security level).
     }
@@ -3185,11 +3302,11 @@
         @thread_safety(ReadSafe) let mut BlastRadius: Number;
         @thread_safety(ReadSafe) let mut DestroyJointRadiusPercent: Number;
         @thread_safety(ReadSafe) let mut ExplosionType: Enum.ExplosionType;
+        @thread_safety(Unsafe) let Hit: Signal<BasePart, Number>;
         @thread_safety(ReadSafe) let mut LocalTransparencyModifier: Number;
         @thread_safety(ReadSafe) let mut Position: Vector3;
         @thread_safety(ReadSafe) let mut TimeScale: Number;
         @thread_safety(ReadSafe) let mut Visible: Bool;
-        // Skipped: Hit (event).
     }
 
     @service class FaceAnimatorService : Instance {
@@ -3198,8 +3315,9 @@
         // FlipHeadOrientation (needs a security level),
         // GetTrackerLodController (needs a security level), Init (needs a security level),
         // IsStarted (needs a security level), Start (needs a security level),
-        // Step (needs a security level), Stop (needs a security level), TrackerError (event),
-        // TrackerPrompt (event), VideoAnimationEnabled (needs a security level).
+        // Step (needs a security level), Stop (needs a security level),
+        // TrackerError (needs a security level), TrackerPrompt (needs a security level),
+        // VideoAnimationEnabled (needs a security level).
     }
 
     @creatable class FaceControls : Instance {
@@ -3253,7 +3371,8 @@
         @thread_safety(ReadSafe) let mut TongueOut: Number;
         @thread_safety(ReadSafe) let mut TongueUp: Number;
         @thread_safety(ReadSafe) let mut UpperLipSuck: Number;
-        // Skipped: HasOverrideFACSData (needs a security level), InternalFacsOverrideChanged (event).
+        // Skipped: HasOverrideFACSData (needs a security level),
+        // InternalFacsOverrideChanged (needs a security level).
     }
 
     class FaceInstance : Instance {
@@ -3334,9 +3453,11 @@
     }
 
     @service class FeatureRestrictionManager : Instance {
-        // Skipped: FeatureTimeoutAttempt (event), FeatureTimeoutRestored (event),
-        // ShowFeatureInterventionDetails (event), ShowFeatureInterventionDetailsV2 (event),
-        // TimeoutChatAttempt (event).
+        // Skipped: FeatureTimeoutAttempt (needs a security level),
+        // FeatureTimeoutRestored (needs a security level),
+        // ShowFeatureInterventionDetails (needs a security level),
+        // ShowFeatureInterventionDetailsV2 (needs a security level),
+        // TimeoutChatAttempt (needs a security level).
     }
 
     class File : Instance {
@@ -3400,7 +3521,8 @@
     }
 
     @service class FriendService : Instance {
-        // Skipped: FriendsUpdated (event), GetPlatformFriends (needs a security level).
+        // Skipped: FriendsUpdated (needs a security level),
+        // GetPlatformFriends (needs a security level).
     }
 
     @creatable @deprecated class FunctionalTest : Instance {
@@ -3417,14 +3539,16 @@
     }
 
     @service class GameSettings : Instance {
-        // Skipped: VideoCaptureEnabled (needs a security level), VideoRecordingChangeRequest (event).
+        // Skipped: VideoCaptureEnabled (needs a security level),
+        // VideoRecordingChangeRequest (needs a security level).
     }
 
     @service class GamepadService : Instance {
         @thread_safety(Unsafe) fn DisableGamepadCursor();
         @thread_safety(Unsafe) fn EnableGamepadCursor(guiObject: GuiObject? = nil);
         @thread_safety(ReadSafe) let GamepadCursorEnabled: Bool;
-        // Skipped: AutoSelectGui (needs a security level), GamepadThumbstick1Changed (event),
+        // Skipped: AutoSelectGui (needs a security level),
+        // GamepadThumbstick1Changed (needs a security level),
         // GetGamepadCursorPosition (needs a security level),
         // SetGamepadCursorPosition (needs a security level).
     }
@@ -3444,9 +3568,12 @@
     }
 
     @service class GenericChallengeService : Instance {
-        // Skipped: ChallengeAbandonedEvent (event), ChallengeCompletedEvent (event),
-        // ChallengeInvalidatedEvent (event), ChallengeLoadedEvent (event),
-        // ChallengeRequiredEvent (event), SignalChallengeAbandoned (needs a security level),
+        // Skipped: ChallengeAbandonedEvent (needs a security level),
+        // ChallengeCompletedEvent (needs a security level),
+        // ChallengeInvalidatedEvent (needs a security level),
+        // ChallengeLoadedEvent (needs a security level),
+        // ChallengeRequiredEvent (needs a security level),
+        // SignalChallengeAbandoned (needs a security level),
         // SignalChallengeCompleted (needs a security level),
         // SignalChallengeInvalidated (needs a security level),
         // SignalChallengeLoaded (needs a security level),
@@ -3476,8 +3603,8 @@
 
     class GlobalDataStore : Instance {
         // Skipped: BatchGetAsync (unbound type), GetAsync (unbound type),
-        // IncrementAsync (unbound type), OnUpdate (unbound data type), RemoveAsync (unbound type),
-        // SetAsync (unbound type), UpdateAsync (unbound data type).
+        // IncrementAsync (unbound type), OnUpdate (function type), RemoveAsync (unbound type),
+        // SetAsync (unbound type), UpdateAsync (function type).
     }
 
     class DataStore : GlobalDataStore {
@@ -3500,7 +3627,7 @@
         @yields @thread_safety(Unsafe) fn PromptJoinAsync(groupId: Int) -> Enum.GroupMembershipStatus;
         // Skipped: GetGroupInfoAsync (unbound type), GetGroupsAsync (unbound type),
         // GetRolesInGroupAsync (unbound type), PromptJoinCompleted (needs a security level),
-        // ShowJoinPrompt (event).
+        // ShowJoinPrompt (needs a security level).
     }
 
     class GuiBase : Instance {
@@ -3517,10 +3644,10 @@
         @thread_safety(ReadSafe) let mut SelectionBehaviorLeft: Enum.SelectionBehavior;
         @thread_safety(ReadSafe) let mut SelectionBehaviorRight: Enum.SelectionBehavior;
         @thread_safety(ReadSafe) let mut SelectionBehaviorUp: Enum.SelectionBehavior;
+        @thread_safety(Unsafe) let SelectionChanged: Signal<Bool, GuiObject, GuiObject>;
         @thread_safety(ReadSafe) let mut SelectionGroup: Bool;
         // Skipped: ClippedRect (needs a security level), IsNotOccluded (needs a security level),
-        // RawRect2D (needs a security level), SelectionChanged (event),
-        // TotalGroupScale (needs a security level).
+        // RawRect2D (needs a security level), TotalGroupScale (needs a security level).
     }
 
     class GuiObject : GuiBase2d {
@@ -3537,9 +3664,17 @@
         @thread_safety(ReadSafe) let mut ClipsDescendants: Bool;
         @deprecated @thread_safety(ReadSafe) let mut Draggable: Bool;
         @thread_safety(ReadSafe) let GuiState: Enum.GuiState;
+        @thread_safety(Unsafe) let InputBegan: Signal<InputObject>;
+        @thread_safety(Unsafe) let InputChanged: Signal<InputObject>;
+        @thread_safety(Unsafe) let InputEnded: Signal<InputObject>;
         @thread_safety(ReadSafe) let mut InputSink: Enum.InputSink;
         @thread_safety(ReadSafe) let mut Interactable: Bool;
         @thread_safety(ReadSafe) let mut LayoutOrder: Int;
+        @thread_safety(Unsafe) let MouseEnter: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseLeave: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseMoved: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseWheelBackward: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseWheelForward: Signal<Number, Number>;
         @thread_safety(ReadSafe) let mut NextSelectionDown: GuiObject?;
         @thread_safety(ReadSafe) let mut NextSelectionLeft: GuiObject?;
         @thread_safety(ReadSafe) let mut NextSelectionRight: GuiObject?;
@@ -3547,21 +3682,25 @@
         @thread_safety(ReadSafe) let mut Position: UDim2;
         @thread_safety(ReadSafe) let mut Rotation: Number;
         @thread_safety(ReadSafe) let mut Selectable: Bool;
+        @thread_safety(Unsafe) let SelectionGained: Signal;
         @thread_safety(ReadSafe) let mut SelectionImageObject: GuiObject?;
+        @thread_safety(Unsafe) let SelectionLost: Signal;
         @thread_safety(ReadSafe) let mut SelectionOrder: Int;
         @thread_safety(ReadSafe) let mut Size: UDim2;
         @thread_safety(ReadSafe) let mut SizeConstraint: Enum.SizeConstraint;
+        @thread_safety(Unsafe) let TouchLongPress: Signal<Array<Vector2>, Enum.UserInputState>;
+        @thread_safety(Unsafe) let TouchPan: Signal<Array<Vector2>, Vector2, Vector2, Enum.UserInputState>;
+        @thread_safety(Unsafe) let TouchPinch: Signal<Array<Vector2>, Number, Number, Enum.UserInputState>;
+        @thread_safety(Unsafe) let TouchRotate: Signal<Array<Vector2>, Number, Number, Enum.UserInputState>;
+        @thread_safety(Unsafe) let TouchSwipe: Signal<Enum.SwipeDirection, Number>;
+        @thread_safety(Unsafe) let TouchTap: Signal<Array<Vector2>>;
         @deprecated @thread_safety(ReadSafe) let mut Transparency: Number;
         @thread_safety(ReadSafe) let mut Visible: Bool;
         @thread_safety(ReadSafe) let mut ZIndex: Int;
-        // Skipped: DragBegin (event), DragStopped (event), InputBegan (event), InputChanged (event),
-        // InputEnded (event), MouseEnter (event), MouseLeave (event), MouseMoved (event),
-        // MouseWheelBackward (event), MouseWheelForward (event), SelectionGained (event),
-        // SelectionLost (event), SelectionRect2D (needs a security level), TouchLongPress (event),
-        // TouchPan (event), TouchPinch (event), TouchRotate (event), TouchSwipe (event),
-        // TouchTap (event), TweenPosition (unbound data type),
-        // TweenPositionInternal (needs a security level), TweenSize (unbound data type),
-        // TweenSizeAndPosition (unbound data type),
+        // Skipped: DragBegin (event missing from the definitions),
+        // DragStopped (event missing from the definitions), SelectionRect2D (needs a security level),
+        // TweenPosition (function type), TweenPositionInternal (needs a security level),
+        // TweenSize (function type), TweenSizeAndPosition (function type),
         // TweenSizeAndPositionInternal (needs a security level),
         // TweenSizeInternal (needs a security level).
     }
@@ -3577,15 +3716,20 @@
     }
 
     class GuiButton : GuiObject {
+        @thread_safety(Unsafe) let Activated: Signal<InputObject, Number>;
         @thread_safety(ReadSafe) let mut AutoButtonColor: Bool;
         @thread_safety(ReadSafe) let mut HoverHapticEffect: HapticEffect?;
         @thread_safety(ReadSafe) let mut Modal: Bool;
+        @thread_safety(Unsafe) let MouseButton1Click: Signal;
+        @thread_safety(Unsafe) let MouseButton1Down: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseButton1Up: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseButton2Click: Signal;
+        @thread_safety(Unsafe) let MouseButton2Down: Signal<Number, Number>;
+        @thread_safety(Unsafe) let MouseButton2Up: Signal<Number, Number>;
         @thread_safety(ReadSafe) let mut PressHapticEffect: HapticEffect?;
+        @thread_safety(Unsafe) let SecondaryActivated: Signal<InputObject>;
         @thread_safety(ReadSafe) let mut Selected: Bool;
         @thread_safety(ReadSafe) let mut Style: Enum.ButtonStyle;
-        // Skipped: Activated (event), MouseButton1Click (event), MouseButton1Down (event),
-        // MouseButton1Up (event), MouseButton2Click (event), MouseButton2Down (event),
-        // MouseButton2Up (event), SecondaryActivated (event).
     }
 
     @creatable class ImageButton : GuiButton {
@@ -3735,6 +3879,8 @@
         @thread_safety(ReadSafe) let mut ClearTextOnFocus: Bool;
         @thread_safety(ReadSafe) let ContentText: String;
         @thread_safety(ReadSafe) let mut CursorPosition: Int;
+        @thread_safety(Unsafe) let FocusLost: Signal<Bool, InputObject>;
+        @thread_safety(Unsafe) let Focused: Signal;
         @thread_safety(ReadSafe) let mut Font: Enum.Font;
         @thread_safety(ReadSafe) let mut FontFace: Font;
         @deprecated @thread_safety(ReadSafe) let mut FontSize: Enum.FontSize;
@@ -3747,6 +3893,7 @@
         @thread_safety(ReadSafe) let mut PlaceholderColor3: Color3;
         @thread_safety(ReadSafe) let mut PlaceholderText: String;
         @thread_safety(Unsafe) fn ReleaseFocus(submitted: Bool = false);
+        @thread_safety(Unsafe) let ReturnPressedFromOnScreenKeyboard: Signal;
         @thread_safety(ReadSafe) let mut RichText: Bool;
         @thread_safety(ReadSafe) let mut SelectionStart: Int;
         @thread_safety(ReadSafe) let mut ShowNativeInput: Bool;
@@ -3767,13 +3914,11 @@
         @thread_safety(ReadSafe) let mut TextWrapped: Bool;
         @thread_safety(ReadSafe) let mut TextXAlignment: Enum.TextXAlignment;
         @thread_safety(ReadSafe) let mut TextYAlignment: Enum.TextYAlignment;
-        // Skipped: FocusLost (event), Focused (event),
-        // LocalizationMatchIdentifier (needs a security level),
+        // Skipped: LocalizationMatchIdentifier (needs a security level),
         // LocalizationMatchedSourceText (needs a security level),
         // ManualFocusRelease (needs a security level), OverlayNativeInput (needs a security level),
         // ResetKeyboardMode (needs a security level), ReturnKeyType (needs a security level),
-        // ReturnPressedFromOnScreenKeyboard (event), SetTextFromInput (needs a security level),
-        // ShouldEmitReturnEvents (needs a security level),
+        // SetTextFromInput (needs a security level), ShouldEmitReturnEvents (needs a security level),
         // ShouldEmitTabEvents (needs a security level),
         // ShouldEmitUpAndDownArrowEvents (needs a security level),
         // TextInputType (needs a security level).
@@ -3795,16 +3940,22 @@
         @thread_safety(ReadSafe) let mut VideoRectOffset: Vector2;
         @thread_safety(ReadSafe) let mut VideoRectSize: Vector2;
         @thread_safety(ReadSafe) let mut VideoTransparency: Number;
-        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type), WiringChanged (event).
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: GetInputPins (unbound type), GetOutputPins (unbound type).
     }
 
     @creatable class VideoFrame : GuiObject {
+        @thread_safety(Unsafe) let DidLoop: Signal<String>;
+        @thread_safety(Unsafe) let Ended: Signal<String>;
         @thread_safety(ReadSafe) let mut InternalVideoUsage: Enum.InternalVideoUsage;
         @thread_safety(ReadSafe) let IsLoaded: Bool;
+        @thread_safety(Unsafe) let Loaded: Signal<String>;
         @thread_safety(ReadSafe) let mut Looped: Bool;
         @thread_safety(ReadSafe) let mut MaximumResolution: Enum.VideoSampleSize;
         @thread_safety(Unsafe) fn Pause();
+        @thread_safety(Unsafe) let Paused: Signal<String>;
         @thread_safety(Unsafe) fn Play();
+        @thread_safety(Unsafe) let Played: Signal<String>;
         @thread_safety(ReadSafe) let mut Playing: Bool;
         @thread_safety(ReadSafe) let Resolution: Vector2;
         @thread_safety(ReadSafe) let mut RollOffMaxDistance: Number;
@@ -3815,8 +3966,8 @@
         @thread_safety(ReadSafe) let mut Video: String;
         @thread_safety(ReadSafe) let mut VideoContent: String;
         @thread_safety(ReadSafe) let mut Volume: Number;
-        // Skipped: DidLoop (event), Ended (event), Loaded (event), Paused (event), Played (event),
-        // SetStudioPreview (needs a security level), SubtitlesChanged (event).
+        // Skipped: SetStudioPreview (needs a security level),
+        // SubtitlesChanged (event missing from the definitions).
     }
 
     @creatable class ViewportFrame : GuiObject {
@@ -3862,12 +4013,14 @@
 
     class PluginGui : LayerCollector {
         @thread_safety(ReadSafe) let mut Title: String;
-        // Skipped: BindToClose (unbound data type), GetRelativeMousePosition (needs a security level),
-        // InputBegan (event), InputChanged (event), InputEnded (event), MouseEnter (event),
-        // MouseLeave (event), OverrideStudioAction (needs a security level),
-        // Plugin (needs a security level), PluginDragDropped (event), PluginDragEntered (event),
-        // PluginDragLeft (event), PluginDragMoved (event), PointerAction (event),
-        // WindowFocusReleased (event), WindowFocused (event).
+        // Skipped: BindToClose (function type), GetRelativeMousePosition (needs a security level),
+        // InputBegan (needs a security level), InputChanged (needs a security level),
+        // InputEnded (needs a security level), MouseEnter (needs a security level),
+        // MouseLeave (needs a security level), OverrideStudioAction (needs a security level),
+        // Plugin (needs a security level), PluginDragDropped (needs a security level),
+        // PluginDragEntered (needs a security level), PluginDragLeft (needs a security level),
+        // PluginDragMoved (needs a security level), PointerAction (needs a security level),
+        // WindowFocusReleased (needs a security level), WindowFocused (needs a security level).
     }
 
     class DockWidgetPluginGui : PluginGui {
@@ -3905,8 +4058,8 @@
         @thread_safety(ReadSafe) let mut FallbackImageContent: String;
         @thread_safety(ReadSafe) let Status: Enum.AdUnitStatus;
         // Skipped: GetSingleReportAdInfo (needs a security level),
-        // HandleLuaUIEvent (needs a security level), OnAdEvent (callback), adGuiStateChanged (event),
-        // forwardStateToLuaUI (needs a security level).
+        // HandleLuaUIEvent (needs a security level), OnAdEvent (callback),
+        // adGuiStateChanged (needs a security level), forwardStateToLuaUI (needs a security level).
     }
 
     @creatable class SurfaceGui : SurfaceGuiBase {
@@ -3961,10 +4114,13 @@
         @thread_safety(ReadSafe) let mut AdornCullingMode: Enum.AdornCullingMode;
         @thread_safety(ReadSafe) let mut AlwaysOnTop: Bool;
         @thread_safety(ReadSafe) let mut CFrame: CFrame;
+        @thread_safety(Unsafe) let MouseButton1Down: Signal;
+        @thread_safety(Unsafe) let MouseButton1Up: Signal;
+        @thread_safety(Unsafe) let MouseEnter: Signal;
+        @thread_safety(Unsafe) let MouseLeave: Signal;
         @thread_safety(ReadSafe) let mut SizeRelativeOffset: Vector3;
         @thread_safety(ReadSafe) let mut ZIndex: Int;
-        // Skipped: GizmoReference (needs a security level), MouseButton1Down (event),
-        // MouseButton1Up (event), MouseEnter (event), MouseLeave (event).
+        // Skipped: GizmoReference (needs a security level).
     }
 
     @creatable class BoxHandleAdornment : HandleAdornment {
@@ -4046,15 +4202,21 @@
 
     @creatable class ArcHandles : HandlesBase {
         @thread_safety(ReadSafe) let mut Axes: Axes;
-        // Skipped: MouseButton1Down (event), MouseButton1Up (event), MouseDrag (event),
-        // MouseEnter (event), MouseLeave (event).
+        @thread_safety(Unsafe) let MouseButton1Down: Signal<Enum.Axis>;
+        @thread_safety(Unsafe) let MouseButton1Up: Signal<Enum.Axis>;
+        @thread_safety(Unsafe) let MouseDrag: Signal<Enum.Axis, Number, Number>;
+        @thread_safety(Unsafe) let MouseEnter: Signal<Enum.Axis>;
+        @thread_safety(Unsafe) let MouseLeave: Signal<Enum.Axis>;
     }
 
     @creatable class Handles : HandlesBase {
         @thread_safety(ReadSafe) let mut Faces: Faces;
+        @thread_safety(Unsafe) let MouseButton1Down: Signal<Enum.NormalId>;
+        @thread_safety(Unsafe) let MouseButton1Up: Signal<Enum.NormalId>;
+        @thread_safety(Unsafe) let MouseDrag: Signal<Enum.NormalId, Number>;
+        @thread_safety(Unsafe) let MouseEnter: Signal<Enum.NormalId>;
+        @thread_safety(Unsafe) let MouseLeave: Signal<Enum.NormalId>;
         @thread_safety(ReadSafe) let mut Style: Enum.HandlesStyle;
-        // Skipped: MouseButton1Down (event), MouseButton1Up (event), MouseDrag (event),
-        // MouseEnter (event), MouseLeave (event).
     }
 
     @creatable class SurfaceSelection : PartAdornment {
@@ -4076,6 +4238,7 @@
     @creatable class Path2D : GuiBase {
         @thread_safety(ReadSafe) let mut Closed: Bool;
         @thread_safety(ReadSafe) let mut Color3: Color3;
+        @thread_safety(Unsafe) let ControlPointChanged: Signal;
         @thread_safety(Unsafe) fn GetBoundingRect() -> Rect;
         @thread_safety(Unsafe) fn GetControlPoint(index: Int) -> Path2DControlPoint;
         @thread_safety(Unsafe) fn GetLength() -> Number;
@@ -4090,8 +4253,8 @@
         @thread_safety(Unsafe) fn UpdateControlPoint(index: Int, point: Path2DControlPoint);
         @thread_safety(ReadSafe) let mut Visible: Bool;
         @thread_safety(ReadSafe) let mut ZIndex: Int;
-        // Skipped: ControlPointChanged (event), GetControlPoints (unbound type),
-        // GetSegmentCount (needs a security level), SelectedControlPoint (needs a security level),
+        // Skipped: GetControlPoints (unbound type), GetSegmentCount (needs a security level),
+        // SelectedControlPoint (needs a security level),
         // SelectedControlPointData (needs a security level), SetControlPoints (unbound type),
         // Transparency (needs a security level).
     }
@@ -4112,7 +4275,9 @@
         @deprecated @thread_safety(ReadSafe) let IsModalDialog: Bool;
         @thread_safety(Unsafe) fn IsTenFootInterface() -> Bool;
         @deprecated @thread_safety(ReadSafe) let IsWindows: Bool;
+        @thread_safety(Unsafe) let MenuClosed: Signal;
         @thread_safety(ReadSafe) let MenuIsOpen: Bool;
+        @thread_safety(Unsafe) let MenuOpened: Signal;
         @thread_safety(ReadSafe) let PreferredTextSize: Enum.PreferredTextSize;
         @thread_safety(ReadSafe) let PreferredTransparency: Number;
         @thread_safety(ReadSafe) let ReducedMotionEnabled: Bool;
@@ -4127,13 +4292,13 @@
         @thread_safety(ReadSafe) let ViewportDisplaySize: Enum.DisplaySize;
         // Skipped: AddCenterDialog (needs a security level), AddKey (needs a security level),
         // AddSelectionTuple (unbound type), AddSpecialKey (needs a security level),
-        // BroadcastNotification (needs a security level), BrowserWindowClosed (event),
-        // ClearError (needs a security level), CloseInspectMenuRequest (event),
+        // BroadcastNotification (needs a security level), BrowserWindowClosed (needs a security level),
+        // ClearError (needs a security level), CloseInspectMenuRequest (needs a security level),
         // CloseStatsBasedOnInputString (needs a security level),
         // CoreEffectFolder (needs a security level), CoreGuiFolder (needs a security level),
-        // CoreGuiRenderOverflowed (event), DisplayScalingMode (needs a security level),
-        // EmotesMenuOpenChanged (event), ErrorMessageChanged (event),
-        // ForceTenFootInterface (needs a security level),
+        // CoreGuiRenderOverflowed (needs a security level),
+        // DisplayScalingMode (needs a security level), EmotesMenuOpenChanged (needs a security level),
+        // ErrorMessageChanged (needs a security level), ForceTenFootInterface (needs a security level),
         // GetAutoUIScaleHundredths (needs a security level), GetBrickCount (needs a security level),
         // GetClosestDialogToPosition (needs a security level),
         // GetClosestVisibleDialogToPosition (needs a security level),
@@ -4145,44 +4310,48 @@
         // GetNotificationTypeList (needs a security level), GetRawScreenScale (needs a security level),
         // GetResolutionScale (needs a security level), GetSafeZoneOffsets (needs a security level),
         // GetScreenResolution (needs a security level), GetUIScaleOptions (needs a security level),
-        // GetUiMessage (needs a security level), GuiVisibilityChangedSignal (event),
-        // InspectMenuEnabledChangedSignal (event), InspectPlayerFromHumanoidDescriptionRequest (event),
+        // GetUiMessage (needs a security level), GuiVisibilityChangedSignal (needs a security level),
+        // InspectMenuEnabledChangedSignal (needs a security level),
+        // InspectPlayerFromHumanoidDescriptionRequest (needs a security level),
         // InspectPlayerFromUserIdWithCtx (needs a security level),
-        // InspectPlayerFromUserIdWithCtxRequest (event),
-        // IsMemoryTrackerEnabled (needs a security level), KeyPressed (event), MenuClosed (event),
-        // MenuOpened (event), NativeClose (event), NetworkPausedEnabledChanged (event),
+        // InspectPlayerFromUserIdWithCtxRequest (needs a security level),
+        // IsMemoryTrackerEnabled (needs a security level), KeyPressed (needs a security level),
+        // NativeClose (needs a security level), NetworkPausedEnabledChanged (needs a security level),
         // OnNotificationDisplayed (needs a security level),
-        // OnNotificationInteraction (needs a security level), Open9SliceEditor (event),
-        // OpenBrowserWindow (needs a security level), OpenNativeOverlay (needs a security level),
-        // OpenStyleEditor (event), PurchasePromptShown (event),
-        // RemoveCenterDialog (needs a security level), RemoveKey (needs a security level),
-        // RemoveSpecialKey (needs a security level), SafeZoneOffsetsChanged (event),
-        // ScrollStateChanged (event), SelectedCoreObject (needs a security level),
-        // SendCoreUiNotification (callback), SendNotification (unbound type),
+        // OnNotificationInteraction (needs a security level),
+        // Open9SliceEditor (needs a security level), OpenBrowserWindow (needs a security level),
+        // OpenNativeOverlay (needs a security level), OpenStyleEditor (needs a security level),
+        // PurchasePromptShown (needs a security level), RemoveCenterDialog (needs a security level),
+        // RemoveKey (needs a security level), RemoveSpecialKey (needs a security level),
+        // SafeZoneOffsetsChanged (needs a security level), ScrollStateChanged (needs a security level),
+        // SelectedCoreObject (needs a security level), SendCoreUiNotification (callback),
+        // SendNotification (unbound type),
         // SendUIOcclusionMetricsForQueryRegion (needs a security level),
         // SetGlobalGuiInset (needs a security level),
         // SetHardwareSafeAreaInsets (needs a security level), SetMenuIsOpen (needs a security level),
         // SetPurchasePromptIsShown (needs a security level),
         // SetSafeZoneOffsets (needs a security level), SetTopbarInset (needs a security level),
         // SetUIScaleMultiplier (needs a security level), SetUiMessage (needs a security level),
-        // ShowLeaveConfirmation (event), ShowStatsBasedOnInputString (needs a security level),
-        // SpecialKeyPressed (event), ToggleFullscreen (needs a security level),
+        // ShowLeaveConfirmation (needs a security level),
+        // ShowStatsBasedOnInputString (needs a security level),
+        // SpecialKeyPressed (needs a security level), ToggleFullscreen (needs a security level),
         // ToggleGuiIsVisibleForCaptures (needs a security level),
-        // ToggleGuiIsVisibleIfAllowed (needs a security level), UiMessageChanged (event),
-        // ViewportSizeInMM (needs a security level).
+        // ToggleGuiIsVisibleIfAllowed (needs a security level),
+        // UiMessageChanged (needs a security level), ViewportSizeInMM (needs a security level).
     }
 
     @service class GuidRegistryService : Instance {
     }
 
     @creatable class HapticEffect : Instance {
+        @thread_safety(Unsafe) let Ended: Signal;
         @thread_safety(ReadSafe) let mut Looped: Bool;
         @thread_safety(Unsafe) fn Play();
         @thread_safety(ReadSafe) let mut Position: Vector3;
         @thread_safety(ReadSafe) let mut Radius: Number;
         @thread_safety(Unsafe) fn Stop();
         @thread_safety(ReadSafe) let mut Type: Enum.HapticEffectType;
-        // Skipped: Ended (event), GetWaveformKeys (unbound type), SetWaveformKeys (unbound type).
+        // Skipped: GetWaveformKeys (unbound type), SetWaveformKeys (unbound type).
     }
 
     @service class HapticService : Instance {
@@ -4195,7 +4364,7 @@
     }
 
     @service class HeapProfilerService : Instance {
-        // Skipped: ClientRequestDataAsync (needs a security level), OnNewData (event),
+        // Skipped: ClientRequestDataAsync (needs a security level), OnNewData (needs a security level),
         // ServerRequestDataAsync (needs a security level).
     }
 
@@ -4206,11 +4375,12 @@
     }
 
     @creatable @service class HeightmapImporterService : Instance {
-        // Skipped: CancelImportHeightmap (needs a security level), ColormapHasUnknownPixels (event),
+        // Skipped: CancelImportHeightmap (needs a security level),
+        // ColormapHasUnknownPixels (needs a security level),
         // GetHeightmapPreviewAsync (needs a security level), ImportHeightmap (needs a security level),
         // ImportHeightmapWithMaterialSlotsAsync (needs a security level),
         // IsValidColormap (needs a security level), IsValidHeightmap (needs a security level),
-        // ProgressUpdate (event), SetImportHeightmapPaused (needs a security level).
+        // ProgressUpdate (needs a security level), SetImportHeightmapPaused (needs a security level).
     }
 
     @creatable class HiddenSurfaceRemovalAsset : Instance {
@@ -4261,6 +4431,7 @@
         @deprecated @thread_safety(Unsafe) fn AddStatus(status: Enum.Status? = nil) -> Bool;
         @deprecated @yields @thread_safety(Unsafe) fn ApplyDescription(humanoidDescription: HumanoidDescription, assetTypeVerification: Enum.AssetTypeVerification? = nil);
         @yields @thread_safety(Unsafe) fn ApplyDescriptionAsync(humanoidDescription: HumanoidDescription, assetTypeVerification: Enum.AssetTypeVerification? = nil);
+        @thread_safety(Unsafe) let ApplyDescriptionFinished: Signal<HumanoidDescription>;
         @deprecated @yields @thread_safety(Unsafe) fn ApplyDescriptionReset(humanoidDescription: HumanoidDescription, assetTypeVerification: Enum.AssetTypeVerification? = nil);
         @yields @thread_safety(Unsafe) fn ApplyDescriptionResetAsync(humanoidDescription: HumanoidDescription, assetTypeVerification: Enum.AssetTypeVerification? = nil);
         @thread_safety(ReadSafe) let mut AutoJumpEnabled: Bool;
@@ -4270,12 +4441,16 @@
         @thread_safety(Unsafe) fn BuildRigFromAttachments();
         @thread_safety(ReadSafe) let mut CameraOffset: Vector3;
         @thread_safety(Unsafe) fn ChangeState(state: Enum.HumanoidStateType? = nil);
+        @thread_safety(Unsafe) let Climbing: Signal<Number>;
         @deprecated @thread_safety(ReadSafe) let CollisionType: Enum.HumanoidCollisionType;
+        @thread_safety(Unsafe) let Died: Signal;
         @thread_safety(ReadSafe) let mut DisplayDistanceType: Enum.HumanoidDisplayDistanceType;
         @thread_safety(ReadSafe) let mut DisplayName: String;
         @thread_safety(Unsafe) fn EquipTool(tool: Instance);
         @thread_safety(ReadSafe) let mut EvaluateStateMachine: Bool;
+        @thread_safety(Unsafe) let FallingDown: Signal<Bool>;
         @thread_safety(ReadSafe) let FloorMaterial: Enum.Material;
+        @thread_safety(Unsafe) let FreeFalling: Signal<Bool>;
         @thread_safety(Unsafe) fn GetAppliedDescription() -> HumanoidDescription?;
         @thread_safety(Unsafe) fn GetBodyPartR15(part: Instance) -> Enum.BodyPartR15;
         @thread_safety(Safe) fn GetCanCollideOnDeath(part: BasePart, fallback: Bool) -> Bool;
@@ -4284,15 +4459,18 @@
         @thread_safety(Unsafe) fn GetRelativeVelocityAtFloor() -> Vector3;
         @thread_safety(Safe) fn GetState() -> Enum.HumanoidStateType;
         @thread_safety(Safe) fn GetStateEnabled(state: Enum.HumanoidStateType) -> Bool;
+        @thread_safety(Unsafe) let GettingUp: Signal<Bool>;
         @deprecated @thread_safety(Unsafe) fn HasCustomStatus(status: String) -> Bool;
         @deprecated @thread_safety(Unsafe) fn HasStatus(status: Enum.Status? = nil) -> Bool;
         @thread_safety(ReadSafe) let mut Health: Number;
+        @thread_safety(Unsafe) let HealthChanged: Signal<Number>;
         @thread_safety(ReadSafe) let mut HealthDisplayDistance: Number;
         @thread_safety(ReadSafe) let mut HealthDisplayType: Enum.HumanoidHealthDisplayType;
         @thread_safety(ReadSafe) let mut HipHeight: Number;
         @thread_safety(ReadSafe) let mut Jump: Bool;
         @thread_safety(ReadSafe) let mut JumpHeight: Number;
         @thread_safety(ReadSafe) let mut JumpPower: Number;
+        @thread_safety(Unsafe) let Jumping: Signal<Bool>;
         @deprecated @thread_safety(ReadSafe) let mut LeftLeg: BasePart?;
         @deprecated @thread_safety(Unsafe) fn LoadAnimation(animation: Animation) -> AnimationTrack?;
         @thread_safety(ReadSafe) let mut MaxHealth: Number;
@@ -4300,11 +4478,14 @@
         @thread_safety(Unsafe) fn Move(moveDirection: Vector3, relativeToCamera: Bool = false);
         @thread_safety(ReadSafe) let MoveDirection: Vector3;
         @thread_safety(Unsafe) fn MoveTo(location: Vector3, part: Instance? = nil);
+        @thread_safety(Unsafe) let MoveToFinished: Signal<Bool>;
         @thread_safety(ReadSafe) let mut NameDisplayDistance: Number;
         @thread_safety(ReadSafe) let mut NameOcclusion: Enum.NameOcclusion;
         @thread_safety(ReadSafe) let mut PlatformStand: Bool;
+        @thread_safety(Unsafe) let PlatformStanding: Signal<Bool>;
         @deprecated @yields @thread_safety(Unsafe) fn PlayEmote(emoteName: String) -> Bool;
         @yields @thread_safety(Unsafe) fn PlayEmoteAsync(emoteName: String) -> Bool;
+        @thread_safety(Unsafe) let Ragdoll: Signal<Bool>;
         @thread_safety(Unsafe) fn RemoveAccessories();
         @deprecated @thread_safety(Unsafe) fn RemoveCustomStatus(status: String) -> Bool;
         @deprecated @thread_safety(Unsafe) fn RemoveStatus(status: Enum.Status? = nil) -> Bool;
@@ -4313,12 +4494,19 @@
         @thread_safety(ReadSafe) let mut RigType: Enum.HumanoidRigType;
         @deprecated @thread_safety(ReadSafe) let mut RightLeg: BasePart?;
         @thread_safety(ReadSafe) let RootPart: BasePart?;
+        @thread_safety(Unsafe) let Running: Signal<Number>;
         @thread_safety(ReadSafe) let SeatPart: BasePart?;
+        @thread_safety(Unsafe) let Seated: Signal<Bool, Seat>;
         @thread_safety(Unsafe) fn SetStateEnabled(state: Enum.HumanoidStateType, enabled: Bool);
         @thread_safety(ReadSafe) let mut Sit: Bool;
+        @thread_safety(Unsafe) let StateChanged: Signal<Enum.HumanoidStateType, Enum.HumanoidStateType>;
+        @thread_safety(Unsafe) let StateEnabledChanged: Signal<Enum.HumanoidStateType, Bool>;
+        @thread_safety(Unsafe) let Strafing: Signal<Bool>;
+        @thread_safety(Unsafe) let Swimming: Signal<Number>;
         @thread_safety(Unsafe) fn TakeDamage(amount: Number);
         @thread_safety(ReadSafe) let mut TargetPoint: Vector3;
         @deprecated @thread_safety(ReadSafe) let mut Torso: BasePart?;
+        @thread_safety(Unsafe) let Touched: Signal<BasePart, BasePart>;
         @thread_safety(Unsafe) fn UnequipTools();
         @thread_safety(ReadSafe) let mut UseJumpPower: Bool;
         @thread_safety(ReadSafe) let UsesAvatarCollider: Bool;
@@ -4328,21 +4516,21 @@
         @deprecated @thread_safety(Unsafe) fn loadAnimation(animation: Animation) -> AnimationTrack?;
         @deprecated @thread_safety(ReadSafe) let mut maxHealth: Number;
         @deprecated @thread_safety(Unsafe) fn takeDamage(amount: Number);
-        // Skipped: AnimationPlayed (event), ApplyAvatarRules (needs a security level),
-        // ApplyAvatarRulesAsync (unbound type), ApplyDescriptionFinished (event),
-        // CacheDefaults (needs a security level), Climbing (event), ClusterCompositionFinished (event),
+        // Skipped: AnimationPlayed (event missing from the definitions),
+        // ApplyAvatarRules (needs a security level), ApplyAvatarRulesAsync (unbound type),
+        // CacheDefaults (needs a security level), ClusterCompositionFinished (needs a security level),
         // ComputeOriginalSizeForPart (needs a security level),
-        // ComputeR15BodyBoundingBox (needs a security level), CustomStatusAdded (event),
-        // CustomStatusRemoved (event), Died (event), EmoteTriggered (event), FallingDown (event),
-        // FreeFalling (event), GetAccessories (unbound type),
+        // ComputeR15BodyBoundingBox (needs a security level),
+        // CustomStatusAdded (event missing from the definitions),
+        // CustomStatusRemoved (event missing from the definitions),
+        // EmoteTriggered (needs a security level), GetAccessories (unbound type),
         // GetAccessoryHandleScale (needs a security level), GetPlayingAnimationTracks (unbound type),
-        // GetStatuses (unbound type), GettingUp (event), HealthChanged (event),
-        // InternalDisplayName (needs a security level), Jumping (event), MoveToFinished (event),
-        // PlatformStanding (event), PlayAvatarEffectAsync (needs a security level),
-        // PlayEmoteAndGetAnimTrackById (needs a security level), Ragdoll (event), Running (event),
-        // Seated (event), SetClickToWalkEnabled (needs a security level), StateChanged (event),
-        // StateEnabledChanged (event), StatusAdded (event), StatusRemoved (event), Strafing (event),
-        // Swimming (event), Touched (event).
+        // GetStatuses (unbound type), InternalDisplayName (needs a security level),
+        // PlayAvatarEffectAsync (needs a security level),
+        // PlayEmoteAndGetAnimTrackById (needs a security level),
+        // SetClickToWalkEnabled (needs a security level),
+        // StatusAdded (event missing from the definitions),
+        // StatusRemoved (event missing from the definitions).
     }
 
     @creatable class HumanoidDescription : Instance {
@@ -4351,6 +4539,8 @@
         @thread_safety(ReadSafe) let mut BodyTypeScale: Number;
         @thread_safety(ReadSafe) let mut ClimbAnimation: Int;
         @thread_safety(ReadSafe) let mut DepthScale: Number;
+        @thread_safety(Unsafe) let EmotesChanged: Signal<Map<String, Unknown>>;
+        @thread_safety(Unsafe) let EquippedEmotesChanged: Signal<Array<Unknown>>;
         @thread_safety(ReadSafe) let mut Face: Int;
         @thread_safety(ReadSafe) let mut FaceAccessory: String;
         @thread_safety(ReadSafe) let mut FallAnimation: Int;
@@ -4388,11 +4578,10 @@
         @thread_safety(ReadSafe) let mut WaistAccessory: String;
         @thread_safety(ReadSafe) let mut WalkAnimation: Int;
         @thread_safety(ReadSafe) let mut WidthScale: Number;
-        // Skipped: AccessoryBlob (not scriptable), EmotesChanged (event),
-        // EquippedEmotesChanged (event), GetAccessories (unbound type), GetEmotes (unbound type),
-        // GetEquippedEmotes (unbound type), NumberEmotesLoaded (needs a security level),
-        // ResetIncludesBodyParts (needs a security level), SetAccessories (unbound type),
-        // SetEmotes (unbound type), SetEquippedEmotes (unbound type).
+        // Skipped: AccessoryBlob (not scriptable), GetAccessories (unbound type),
+        // GetEmotes (unbound type), GetEquippedEmotes (unbound type),
+        // NumberEmotesLoaded (needs a security level), ResetIncludesBodyParts (needs a security level),
+        // SetAccessories (unbound type), SetEmotes (unbound type), SetEquippedEmotes (unbound type).
     }
 
     @creatable class HumanoidRigDescription : Instance {
@@ -4568,8 +4757,9 @@
         // LogCreatorLayerExposure (needs a security level),
         // LogFlagLinkedUserLayerExposure (needs a security level),
         // LogUserLayerExposure (needs a security level),
-        // OnBrowserTrackerLayerLoadingStatusChanged (event),
-        // OnCreatorLayerLoadingStatusChanged (event), OnUserLayerLoadingStatusChanged (event),
+        // OnBrowserTrackerLayerLoadingStatusChanged (needs a security level),
+        // OnCreatorLayerLoadingStatusChanged (needs a security level),
+        // OnUserLayerLoadingStatusChanged (needs a security level),
         // RegisterCreatorLayers (needs a security level), RegisterUserLayers (needs a security level).
     }
 
@@ -4577,9 +4767,11 @@
     }
 
     class ImportSession : Instance {
+        @thread_safety(Unsafe) let UploadComplete: Signal<Map<String, Unknown>>;
+        @thread_safety(Unsafe) let UploadProgress: Signal<Number>;
         // Skipped: Cancel (needs a security level), GetFilename (needs a security level),
         // GetStatuses (needs a security level), Upload (needs a security level),
-        // UploadComplete (event), UploadProgress (event), UploadSource (needs a security level).
+        // UploadSource (needs a security level).
     }
 
     class AssetImportSession : ImportSession {
@@ -4607,13 +4799,15 @@
         @thread_safety(ReadSafe) let mut DisplayName: String;
         @thread_safety(ReadSafe) let mut Enabled: Bool;
         @thread_safety(ReadSafe) let PreferredBinding: InputBinding?;
+        @thread_safety(Unsafe) let Pressed: Signal;
+        @thread_safety(Unsafe) let Released: Signal;
+        @thread_safety(Unsafe) let StateChanged: Signal<Unknown>;
         @thread_safety(ReadSafe) let mut Type: Enum.InputActionType;
         // Skipped: BoolState (not scriptable), Direction1DState (not scriptable),
         // Direction2DState (not scriptable), Direction3DState (not scriptable),
         // Editor (not scriptable), Fire (unbound type), GetInputBindings (needs a security level),
         // GetPreferredBindingList (needs a security level), GetState (unbound type),
-        // InputBindingsChanged (event), Pressed (event), Released (event), StateChanged (event),
-        // ViewportPositionState (not scriptable).
+        // InputBindingsChanged (needs a security level), ViewportPositionState (not scriptable).
     }
 
     @creatable class InputBinding : Instance {
@@ -4648,7 +4842,7 @@
         @thread_safety(ReadSafe) let mut Priority: Int;
         @thread_safety(ReadSafe) let mut Sink: Bool;
         // Skipped: Editor (not scriptable), GetInputActions (needs a security level),
-        // InputActionsChanged (event).
+        // InputActionsChanged (needs a security level).
     }
 
     class InputObject : Instance {
@@ -4687,8 +4881,8 @@
     @service class InstanceFileSyncService : Instance {
         // Skipped: GetAllInstances (needs a security level), GetStatus (needs a security level),
         // GetSyncedInstance (needs a security level), GetSyncingCollaborators (needs a security level),
-        // GetTooltip (needs a security level), StatusChanged (event),
-        // SyncingCollaboratorsChanged (event).
+        // GetTooltip (needs a security level), StatusChanged (needs a security level),
+        // SyncingCollaboratorsChanged (needs a security level).
     }
 
     @service class InternalMessagingService : Instance {
@@ -4844,6 +5038,7 @@
         @thread_safety(Safe) fn GetSunDirection() -> Vector3;
         @thread_safety(ReadSafe) let mut GlobalShadows: Bool;
         @thread_safety(ReadSafe) let mut LightAttenuationMode: Enum.LightAttenuationMode;
+        @thread_safety(Unsafe) let LightingChanged: Signal<Bool>;
         @thread_safety(ReadSafe) let mut LightingStyle: Enum.LightingStyle;
         @thread_safety(ReadSafe) let mut OutdoorAmbient: Color3;
         @deprecated @thread_safety(ReadSafe) let mut Outlines: Bool;
@@ -4854,16 +5049,15 @@
         @thread_safety(ReadSafe) let mut TimeOfDay: String;
         @deprecated @thread_safety(Unsafe) fn getMinutesAfterMidnight() -> Number;
         @deprecated @thread_safety(Unsafe) fn setMinutesAfterMidnight(minutes: Number);
-        // Skipped: ExtendLightRangeTo120 (not scriptable), LightingChanged (event),
-        // Technology (needs a security level).
+        // Skipped: ExtendLightRangeTo120 (not scriptable), Technology (needs a security level).
     }
 
     @service class LinkingService : Instance {
         // Skipped: CreateInternalDlic (needs a security level), DetectDlic (needs a security level),
         // DetectUrl (needs a security level), GetAndClearLastPendingUrl (needs a security level),
         // GetLastLuaUrl (needs a security level), IsUrlRegistered (needs a security level),
-        // OnLuaUrl (event), OpenUrl (needs a security level), RegisterLuaUrl (needs a security level),
-        // RegisterLuaUrlWithPolicy (needs a security level),
+        // OnLuaUrl (needs a security level), OpenUrl (needs a security level),
+        // RegisterLuaUrl (needs a security level), RegisterLuaUrlWithPolicy (needs a security level),
         // StartLuaUrlDelivery (needs a security level), StopLuaUrlDelivery (needs a security level),
         // SupportsSwitchToSettingsApp (needs a security level),
         // SwitchToSettingsApp (needs a security level).
@@ -4874,13 +5068,14 @@
 
     @service class LiveSyncService : Instance {
         @thread_safety(ReadSafe) let HasSyncedInstances: Bool;
-        // Skipped: GetSyncState (unbound type), SyncStatusChanged (event).
+        @thread_safety(Unsafe) let SyncStatusChanged: Signal<Instance>;
+        // Skipped: GetSyncState (unbound type).
     }
 
     @service class LocalStorageService : Instance {
         // Skipped: Flush (needs a security level), GetItem (needs a security level),
-        // ItemWasSet (event), SetItem (needs a security level), StoreWasCleared (event),
-        // WhenLoaded (needs a security level).
+        // ItemWasSet (needs a security level), SetItem (needs a security level),
+        // StoreWasCleared (needs a security level), WhenLoaded (needs a security level).
     }
 
     @service class AppStorageService : LocalStorageService {
@@ -4897,7 +5092,8 @@
         @yields @thread_safety(Unsafe) fn GetTranslatorForPlayerAsync(player: Instance) -> Instance?;
         @thread_safety(ReadSafe) let RobloxLocaleId: String;
         @thread_safety(ReadSafe) let SystemLocaleId: String;
-        // Skipped: AutoTranslateWillRun (event), ForcePlayModeGameLocaleId (needs a security level),
+        // Skipped: AutoTranslateWillRun (needs a security level),
+        // ForcePlayModeGameLocaleId (needs a security level),
         // ForcePlayModeRobloxLocaleId (needs a security level),
         // GetIsLoadingInternalTranslations (needs a security level), GetTableEntries (unbound type),
         // IsLoadingInternalTranslationsSettingChanged (needs a security level),
@@ -4950,19 +5146,22 @@
 
     @service class LogService : Instance {
         @thread_safety(Unsafe) fn ClearOutput();
+        @thread_safety(Unsafe) let MessageOut: Signal<String, Enum.MessageType, Map<String, Unknown>>;
         // Skipped: Error (unbound type), ExecuteScript (needs a security level),
         // GetHttpResultHistory (needs a security level), GetLogHistory (unbound type),
-        // GetLogHistoryAsync (unbound type), GetLogger (unbound class), HttpResultOut (event),
-        // Info (unbound type), Log (unbound type), MessageOut (event), OnHttpResultApproved (event),
-        // Output (unbound type), RequestHttpResultApproved (needs a security level),
+        // GetLogHistoryAsync (unbound type), GetLogger (unbound class),
+        // HttpResultOut (needs a security level), Info (unbound type), Log (unbound type),
+        // OnHttpResultApproved (needs a security level), Output (unbound type),
+        // RequestHttpResultApproved (needs a security level),
         // RequestServerHttpResult (needs a security level),
-        // RequestServerOutput (needs a security level), ServerContextOut (event),
-        // ServerHttpResultOut (event), ServerMessageOut (event), Warn (unbound type).
+        // RequestServerOutput (needs a security level), ServerContextOut (needs a security level),
+        // ServerHttpResultOut (needs a security level), ServerMessageOut (needs a security level),
+        // Warn (unbound type).
     }
 
     @service class LoginService : Instance {
-        // Skipped: LoginFailed (event), LoginSucceeded (event), Logout (needs a security level),
-        // PromptLogin (needs a security level).
+        // Skipped: LoginFailed (needs a security level), LoginSucceeded (needs a security level),
+        // Logout (needs a security level), PromptLogin (needs a security level).
     }
 
     @service class LuaSettings : Instance {
@@ -5032,20 +5231,29 @@
         @yields @thread_safety(Unsafe) fn PlayerOwnsAssetAsync(player: Instance, assetId: Int) -> Bool;
         @deprecated @yields @thread_safety(Unsafe) fn PlayerOwnsBundle(player: Player, bundleId: Int) -> Bool;
         @yields @thread_safety(Unsafe) fn PlayerOwnsBundleAsync(player: Player, bundleId: Int) -> Bool;
+        @thread_safety(Unsafe) let PromptBulkPurchaseFinished: Signal<Instance, Enum.MarketplaceBulkPurchasePromptStatus, Map<String, Unknown>>;
         @thread_safety(Unsafe) fn PromptBundlePurchase(player: Instance, bundleId: Int);
+        @thread_safety(Unsafe) let PromptBundlePurchaseFinished: Signal<Instance, Number, Bool>;
         @thread_safety(Unsafe) fn PromptCancelSubscription(user: Player, subscriptionId: String);
         @thread_safety(Unsafe) fn PromptGamePassPurchase(player: Instance, gamePassId: Int);
+        @thread_safety(Unsafe) let PromptGamePassPurchaseFinished: Signal<Player, Number, Bool>;
         @deprecated @thread_safety(Unsafe) fn PromptPremiumPurchase(player: Instance);
+        @thread_safety(Unsafe) let PromptPremiumPurchaseFinished: Signal;
         @thread_safety(Unsafe) fn PromptProductPurchase(player: Instance, productId: Int, equipIfPurchased: Bool = true, currencyType: Enum.CurrencyType? = nil);
+        @thread_safety(Unsafe) let PromptProductPurchaseFinished: Signal<Number, Number, Bool>;
         @thread_safety(Unsafe) fn PromptPurchase(player: Instance, assetId: Int, equipIfPurchased: Bool = true, currencyType: Enum.CurrencyType? = nil);
+        @thread_safety(Unsafe) let PromptPurchaseFinished: Signal<Player, Number, Bool>;
         @thread_safety(Unsafe) fn PromptRobloxSubscriptionPurchase(user: Player);
+        @thread_safety(Unsafe) let PromptRobloxSubscriptionPurchaseFinished: Signal<Player, Bool>;
         @yields @thread_safety(Unsafe) fn PromptRobuxTransferAsync(sender: Player, receiverUserId: Int, amount: Int) -> String;
         @thread_safety(Unsafe) fn PromptSubscriptionPurchase(user: Player, subscriptionId: String);
+        @thread_safety(Unsafe) let PromptSubscriptionPurchaseFinished: Signal<Player, String, Bool>;
         @thread_safety(Unsafe) fn PromptVIPServerPurchase(player: Player);
         @yields @thread_safety(Unsafe) fn UserOwnsGamePassAsync(userId: User, gamePassId: Int) -> Bool;
-        // Skipped: BindReceiptHandler (unbound data type),
-        // ClearProductInfoCaches (needs a security level), ClientLuaDialogRequested (event),
-        // ClientPurchaseSuccess (event), GamePassFreeTrialRedeemed (event),
+        // Skipped: BindReceiptHandler (function type), ClearProductInfoCaches (needs a security level),
+        // ClientLuaDialogRequested (needs a security level),
+        // ClientPurchaseSuccess (needs a security level),
+        // GamePassFreeTrialRedeemed (needs a security level),
         // GetAvailableSubscriptionProductsAsync (needs a security level),
         // GetPassOwnershipAsync (unbound type), GetProductInfo (unbound type),
         // GetProductInfoAsync (unbound type), GetRobloxSubscriptionDetailsAsync (unbound type),
@@ -5055,10 +5263,12 @@
         // GetUserSubscriptionDetailsInternalAsync (needs a security level),
         // GetUserSubscriptionPaymentHistoryAsync (unbound type),
         // GetUserSubscriptionStatusAsync (unbound type), GetUsersPriceLevelsAsync (unbound type),
-        // IsPurchaseSimulated (needs a security level), NativePurchaseFinished (event),
-        // NativePurchaseFinishedV2 (event), NativePurchaseFinishedWithLocalPlayer (event),
-        // NativePurchaseFinishedWithLocalPlayerV2 (event), OpenShopRequested (event),
-        // PerformBulkPurchase (needs a security level),
+        // IsPurchaseSimulated (needs a security level),
+        // NativePurchaseFinished (needs a security level),
+        // NativePurchaseFinishedV2 (needs a security level),
+        // NativePurchaseFinishedWithLocalPlayer (needs a security level),
+        // NativePurchaseFinishedWithLocalPlayerV2 (needs a security level),
+        // OpenShopRequested (needs a security level), PerformBulkPurchase (needs a security level),
         // PerformCancelSubscription (needs a security level), PerformPurchase (needs a security level),
         // PerformPurchaseV2 (needs a security level),
         // PerformSubscriptionPurchase (needs a security level),
@@ -5067,33 +5277,40 @@
         // PerformSubscriptionPurchaseWithRobuxAsync (needs a security level),
         // PlayerCanMakePurchases (needs a security level),
         // PrepareCollectiblesPurchase (needs a security level),
-        // PrepareCollectiblesPurchaseRequested (event), ProcessReceipt (callback),
-        // PromptBulkPurchase (unbound type), PromptBulkPurchaseFinished (event),
-        // PromptBulkPurchaseRefreshed (event), PromptBulkPurchaseRequested (event),
-        // PromptBulkPurchaseRequestedV2 (event), PromptBulkPurchaseRequestedV3 (event),
-        // PromptBundlePurchaseFinished (event), PromptBundlePurchaseRequested (event),
-        // PromptCancelSubscriptionRequested (event), PromptCollectibleBundlePurchaseRequested (event),
+        // PrepareCollectiblesPurchaseRequested (needs a security level), ProcessReceipt (callback),
+        // PromptBulkPurchase (unbound type), PromptBulkPurchaseRefreshed (needs a security level),
+        // PromptBulkPurchaseRequested (needs a security level),
+        // PromptBulkPurchaseRequestedV2 (needs a security level),
+        // PromptBulkPurchaseRequestedV3 (needs a security level),
+        // PromptBundlePurchaseRequested (needs a security level),
+        // PromptCancelSubscriptionRequested (needs a security level),
+        // PromptCollectibleBundlePurchaseRequested (needs a security level),
         // PromptCollectiblesPurchase (needs a security level),
-        // PromptCollectiblesPurchaseRequested (event), PromptGamePassPurchaseFinished (event),
-        // PromptGamePassPurchaseRequested (event), PromptNativePurchase (needs a security level),
+        // PromptCollectiblesPurchaseRequested (needs a security level),
+        // PromptGamePassPurchaseRequested (needs a security level),
+        // PromptNativePurchase (needs a security level),
         // PromptNativePurchaseWithContext (needs a security level),
         // PromptNativePurchaseWithLocalPlayer (needs a security level),
         // PromptNativePurchaseWithLocalPlayerWithPaymentSessionId (needs a security level),
         // PromptNativePurchaseWithPaymentSessionId (needs a security level),
-        // PromptPremiumPurchaseFinished (event), PromptPremiumPurchaseRequested (event),
-        // PromptProductPurchaseFinished (event), PromptProductPurchaseRequested (event),
-        // PromptPurchaseFinished (event), PromptPurchaseRequested (event),
-        // PromptPurchaseRequestedV2 (event), PromptRobloxPurchase (needs a security level),
-        // PromptRobloxPurchaseRequested (event), PromptRobloxSubscriptionPurchaseFinished (event),
-        // PromptRobloxSubscriptionPurchaseRequested (event), PromptRobuxTransferRequested (event),
-        // PromptRobuxTransferSubscriptionUpsellRequested (event),
-        // PromptSubscriptionPurchaseFinished (event), PromptSubscriptionPurchaseRequested (event),
-        // PromptThirdPartyPurchase (needs a security level), PromptVIPServerPurchaseRequested (event),
-        // RankProductsAsync (unbound type), RecommendTopProductsAsync (unbound type),
-        // RedeemGamePassFreeTrial (needs a security level),
-        // RefreshBulkPurchase (needs a security level), RefreshBulkPurchaseRequested (event),
+        // PromptPremiumPurchaseRequested (needs a security level),
+        // PromptProductPurchaseRequested (needs a security level),
+        // PromptPurchaseRequested (needs a security level),
+        // PromptPurchaseRequestedV2 (needs a security level),
+        // PromptRobloxPurchase (needs a security level),
+        // PromptRobloxPurchaseRequested (needs a security level),
+        // PromptRobloxSubscriptionPurchaseRequested (needs a security level),
+        // PromptRobuxTransferRequested (needs a security level),
+        // PromptRobuxTransferSubscriptionUpsellRequested (needs a security level),
+        // PromptSubscriptionPurchaseRequested (needs a security level),
+        // PromptThirdPartyPurchase (needs a security level),
+        // PromptVIPServerPurchaseRequested (needs a security level), RankProductsAsync (unbound type),
+        // RecommendTopProductsAsync (unbound type), RedeemGamePassFreeTrial (needs a security level),
+        // RefreshBulkPurchase (needs a security level),
+        // RefreshBulkPurchaseRequested (needs a security level),
         // ReportAssetSale (needs a security level), ReportRobuxUpsellStarted (needs a security level),
-        // RobuxTransferCompleted (event), ServerPurchaseVerification (event),
+        // RobuxTransferCompleted (needs a security level),
+        // ServerPurchaseVerification (needs a security level),
         // SignalAssetTypePurchased (needs a security level),
         // SignalCheckPlayerHasRobloxSubscription (needs a security level),
         // SignalClientPurchaseSuccess (needs a security level),
@@ -5110,7 +5327,8 @@
         // SignalRobuxTransferCompleted (needs a security level),
         // SignalServerLuaDialogClosed (needs a security level),
         // SignalUserSubscriptionStatusChanged (needs a security level),
-        // ThirdPartyPurchaseFinished (event), UserSubscriptionStatusChanged (event).
+        // ThirdPartyPurchaseFinished (needs a security level),
+        // UserSubscriptionStatusChanged (needs a security level).
     }
 
     @service class MatchmakingService : Instance {
@@ -5138,13 +5356,13 @@
         // GraniteName (not scriptable), GrassName (not scriptable), GroundName (not scriptable),
         // IceName (not scriptable), LeafyGrassName (not scriptable), LeatherName (not scriptable),
         // LimestoneName (not scriptable), MarbleName (not scriptable),
-        // MaterialFillToolEnabledChanged (event), MetalName (not scriptable), MudName (not scriptable),
-        // OverrideStatusChanged (event), PavementName (not scriptable), PebbleName (not scriptable),
-        // PlasterName (not scriptable), PlasticName (not scriptable), RockName (not scriptable),
-        // RoofShinglesName (not scriptable), RubberName (not scriptable), SaltName (not scriptable),
-        // SandName (not scriptable), SandstoneName (not scriptable),
-        // SetCurrentMaterial (needs a security level), SlateName (not scriptable),
-        // SmoothPlasticName (not scriptable), SnowName (not scriptable),
+        // MaterialFillToolEnabledChanged (needs a security level), MetalName (not scriptable),
+        // MudName (not scriptable), OverrideStatusChanged (needs a security level),
+        // PavementName (not scriptable), PebbleName (not scriptable), PlasterName (not scriptable),
+        // PlasticName (not scriptable), RockName (not scriptable), RoofShinglesName (not scriptable),
+        // RubberName (not scriptable), SaltName (not scriptable), SandName (not scriptable),
+        // SandstoneName (not scriptable), SetCurrentMaterial (needs a security level),
+        // SlateName (not scriptable), SmoothPlasticName (not scriptable), SnowName (not scriptable),
         // ToggleMaterialFillToolEnabled (needs a security level),
         // Use2022Materials (needs a security level), WoodName (not scriptable),
         // WoodPlanksName (not scriptable).
@@ -5179,7 +5397,7 @@
     class MemoryStoreHashMap : Instance {
         @yields @thread_safety(Unsafe) fn ListItemsAsync(count: Int) -> MemoryStoreHashMapPages?;
         @yields @thread_safety(Unsafe) fn RemoveAsync(key: String);
-        // Skipped: GetAsync (unbound type), SetAsync (unbound type), UpdateAsync (unbound data type).
+        // Skipped: GetAsync (unbound type), SetAsync (unbound type), UpdateAsync (function type).
     }
 
     class MemoryStoreQueue : Instance {
@@ -5199,7 +5417,7 @@
         @yields @thread_safety(Unsafe) fn GetSizeAsync() -> Int;
         @yields @thread_safety(Unsafe) fn RemoveAsync(key: String);
         // Skipped: GetAsync (unbound type), GetRangeAsync (unbound type), SetAsync (unbound type),
-        // UpdateAsync (unbound data type).
+        // UpdateAsync (function type).
     }
 
     @creatable @deprecated class Message : Instance {
@@ -5227,7 +5445,7 @@
     }
 
     @service class MessagingService : Instance {
-        // Skipped: PublishAsync (unbound type), SubscribeAsync (unbound data type).
+        // Skipped: PublishAsync (unbound type), SubscribeAsync (function type).
     }
 
     class MetaBreakpoint : Instance {
@@ -5248,29 +5466,37 @@
 
     @service class MetaBreakpointManager : Instance {
         // Skipped: AddBreakpoint (needs a security level), GetBreakpointById (needs a security level),
-        // MetaBreakpointAdded (event), MetaBreakpointChanged (event), MetaBreakpointRemoved (event),
-        // MetaBreakpointSetChanged (event), RemoveBreakpointById (needs a security level).
+        // MetaBreakpointAdded (needs a security level), MetaBreakpointChanged (needs a security level),
+        // MetaBreakpointRemoved (needs a security level),
+        // MetaBreakpointSetChanged (needs a security level),
+        // RemoveBreakpointById (needs a security level).
     }
 
     @service class MicroProfilerService : Instance {
+        @thread_safety(Unsafe) let DataChanged: Signal<Number, Number>;
         @thread_safety(Unsafe) fn GetDataSize(slotId: Int) -> Int;
-        // Skipped: ContextLabel (needs a security level), DataChanged (event),
-        // DumpToFileAsync (needs a security level), GetDataInRange (unbound data type),
-        // ProcessCommand (unbound data type).
+        // Skipped: ContextLabel (needs a security level), DumpToFileAsync (needs a security level),
+        // GetDataInRange (unbound data type), ProcessCommand (unbound data type).
     }
 
     @service class ModerationService : Instance {
         @thread_safety(Unsafe) fn CreateReviewableContentKey(content: String) -> String;
-        // Skipped: BindReviewableContentEventProcessor (unbound data type),
-        // BindViolationProcessor (unbound data type), CreateReviewableContentAsync (unbound type),
+        // Skipped: BindReviewableContentEventProcessor (unbound type),
+        // BindViolationProcessor (function type), CreateReviewableContentAsync (unbound type),
         // InternalRequestReviewableContentReviewAsync (unbound type),
         // MockViolationCallbackAsync (unbound type).
     }
 
     class Mouse : Instance {
+        @thread_safety(Unsafe) let Button1Down: Signal;
+        @thread_safety(Unsafe) let Button1Up: Signal;
+        @thread_safety(Unsafe) let Button2Down: Signal;
+        @thread_safety(Unsafe) let Button2Up: Signal;
         @thread_safety(ReadSafe) let Hit: CFrame;
         @thread_safety(ReadSafe) let mut Icon: String;
         @thread_safety(ReadSafe) let mut IconContent: String;
+        @thread_safety(Unsafe) let Idle: Signal;
+        @thread_safety(Unsafe) let Move: Signal;
         @thread_safety(ReadSafe) let Origin: CFrame;
         @thread_safety(ReadSafe) let Target: BasePart?;
         @thread_safety(ReadSafe) let mut TargetFilter: Instance?;
@@ -5278,33 +5504,36 @@
         @thread_safety(ReadSafe) let UnitRay: Ray;
         @thread_safety(ReadSafe) let ViewSizeX: Int;
         @thread_safety(ReadSafe) let ViewSizeY: Int;
+        @thread_safety(Unsafe) let WheelBackward: Signal;
+        @thread_safety(Unsafe) let WheelForward: Signal;
         @thread_safety(ReadSafe) let X: Int;
         @thread_safety(ReadSafe) let Y: Int;
         @deprecated @thread_safety(ReadSafe) let hit: CFrame;
         @deprecated @thread_safety(ReadSafe) let target: BasePart?;
-        // Skipped: Button1Down (event), Button1Up (event), Button2Down (event), Button2Up (event),
-        // Idle (event), KeyDown (event), KeyUp (event), Move (event), WheelBackward (event),
-        // WheelForward (event), keyDown (event).
+        // Skipped: KeyDown (event missing from the definitions),
+        // KeyUp (event missing from the definitions), keyDown (event missing from the definitions).
     }
 
     class PlayerMouse : Mouse {
     }
 
     class PluginMouse : Mouse {
-        // Skipped: DragEnter (event).
+        // Skipped: DragEnter (needs a security level).
     }
 
     @service class MouseService : Instance {
-        // Skipped: MouseEnterStudioViewport (event), MouseLeaveStudioViewport (event).
+        // Skipped: MouseEnterStudioViewport (needs a security level),
+        // MouseLeaveStudioViewport (needs a security level).
     }
 
     class MultipleDocumentInterfaceInstance : Instance {
-        // Skipped: DataModelSessionEnded (event), DataModelSessionStarted (event),
+        // Skipped: DataModelSessionEnded (needs a security level),
+        // DataModelSessionStarted (needs a security level),
         // FocusedDataModelSession (needs a security level).
     }
 
     class NetworkMarker : Instance {
-        // Skipped: Received (event).
+        @thread_safety(Unsafe) let Received: Signal;
     }
 
     class NetworkPeer : Instance {
@@ -5313,7 +5542,8 @@
     }
 
     @service class NetworkClient : NetworkPeer {
-        // Skipped: ConnectionAccepted (event), ConnectionFailed (event).
+        @thread_safety(Unsafe) let ConnectionAccepted: Signal<String, Instance>;
+        @thread_safety(Unsafe) let ConnectionFailed: Signal<String, Number>;
     }
 
     @service class NetworkServer : NetworkPeer {
@@ -5325,9 +5555,10 @@
     }
 
     class ClientReplicator : NetworkReplicator {
-        // Skipped: IsStreamedOut (needs a security level), RCCProfilerDataComplete (event),
+        // Skipped: IsStreamedOut (needs a security level),
+        // RCCProfilerDataComplete (needs a security level),
         // RequestRCCProfilerData (needs a security level), RequestServerStats (needs a security level),
-        // StatsReceived (event).
+        // StatsReceived (needs a security level).
     }
 
     class ServerReplicator : NetworkReplicator {
@@ -5364,17 +5595,21 @@
     }
 
     @service class NotificationService : Instance {
+        @thread_safety(Unsafe) let Roblox17sConnectionChanged: Signal<String, Enum.ConnectionState, String>;
+        @thread_safety(Unsafe) let Roblox17sEventReceived: Signal<Map<Unknown, Unknown>>;
         // Skipped: ActionEnabled (needs a security level), ActionTaken (needs a security level),
         // CancelAllNotification (needs a security level), CancelNotification (needs a security level),
         // GetScheduledNotifications (needs a security level), IsConnected (needs a security level),
         // IsLuaChatEnabled (needs a security level), IsLuaGameDetailsEnabled (needs a security level),
-        // RccConnectionChanged (event), RccEventReceived (event), Roblox17sConnectionChanged (event),
-        // Roblox17sEventReceived (event), RobloxConnectionChanged (event), RobloxEventReceived (event),
-        // ScheduleNotification (needs a security level), SelectedTheme (needs a security level),
+        // RccConnectionChanged (needs a security level), RccEventReceived (needs a security level),
+        // RobloxConnectionChanged (needs a security level),
+        // RobloxEventReceived (needs a security level), ScheduleNotification (needs a security level),
+        // SelectedTheme (needs a security level),
         // SubscribeToRccEventNamespace (needs a security level),
         // SubscribeToTopic (needs a security level),
-        // SwitchedToAppShellFeature (needs a security level), TopicNotificationReceived (event),
-        // TopicSubscriptionError (event), TopicTokenExpiry (event),
+        // SwitchedToAppShellFeature (needs a security level),
+        // TopicNotificationReceived (needs a security level),
+        // TopicSubscriptionError (needs a security level), TopicTokenExpiry (needs a security level),
         // UnsubscribeFromTopic (needs a security level).
     }
 
@@ -5494,6 +5729,8 @@
         @thread_safety(ReadSafe) let mut TopSurface: Enum.SurfaceType;
         @deprecated @thread_safety(ReadSafe) let mut TopSurfaceInput: Enum.InputType;
         @thread_safety(Unsafe) fn TorqueToAngularAcceleration(torque: Vector3, angVelocity: Vector3? = nil) -> Vector3;
+        @thread_safety(Unsafe) let TouchEnded: Signal<BasePart>;
+        @thread_safety(Unsafe) let Touched: Signal<BasePart>;
         @thread_safety(ReadSafe) let mut Transparency: Number;
         @yields @thread_safety(Unsafe) fn UnionAsync(parts: Array<Instance>, collisionfidelity: Enum.CollisionFidelity? = nil, renderFidelity: Enum.RenderFidelity? = nil) -> Instance?;
         @deprecated @thread_safety(ReadSafe) let mut Velocity: Vector3;
@@ -5502,9 +5739,11 @@
         @deprecated @thread_safety(Unsafe) fn getMass() -> Number;
         @deprecated @thread_safety(Unsafe) fn makeJoints();
         @deprecated @thread_safety(Unsafe) fn resize(normalId: Enum.NormalId, deltaAmount: Int) -> Bool;
-        // Skipped: BindToCollisionSummaries (unbound data type), CanSetNetworkOwnership (unbound type),
-        // GetPhysicsCost (needs a security level), LocalSimulationTouched (event),
-        // OutfitChanged (event), StoppedTouching (event), TouchEnded (event), Touched (event).
+        // Skipped: BindToCollisionSummaries (function type), CanSetNetworkOwnership (unbound type),
+        // GetPhysicsCost (needs a security level),
+        // LocalSimulationTouched (event missing from the definitions),
+        // OutfitChanged (event missing from the definitions),
+        // StoppedTouching (event missing from the definitions).
     }
 
     @creatable class CornerWedgePart : BasePart {
@@ -5520,8 +5759,8 @@
     }
 
     @creatable @deprecated class FlagStand : Part {
+        @thread_safety(Unsafe) let FlagCaptured: Signal<Instance>;
         @thread_safety(ReadSafe) let mut TeamColor: BrickColor;
-        // Skipped: FlagCaptured (event).
     }
 
     class Platform : Part {
@@ -5537,11 +5776,14 @@
         @thread_safety(Unsafe) fn ApplySpecificImpulse(impulseWorld: Vector3);
         @thread_safety(ReadSafe) let Controller: SkateboardController?;
         @thread_safety(ReadSafe) let ControllingHumanoid: Humanoid?;
+        @thread_safety(Unsafe) let Equipped: Signal<Instance, Instance>;
+        @thread_safety(Unsafe) let MoveStateChanged: Signal<Enum.MoveState, Enum.MoveState>;
         @thread_safety(ReadSafe) let mut Steer: Int;
         @thread_safety(ReadSafe) let mut StickyWheels: Bool;
         @thread_safety(ReadSafe) let mut Throttle: Int;
-        // Skipped: Equipped (event), MoveStateChanged (event), Unequipped (event), equipped (event),
-        // unequipped (event).
+        @thread_safety(Unsafe) let Unequipped: Signal<Instance>;
+        // Skipped: equipped (event missing from the definitions),
+        // unequipped (event missing from the definitions).
     }
 
     @creatable class SpawnLocation : Part {
@@ -5597,7 +5839,7 @@
         // FillRegionSlot (needs a security level), FillWedgeSlot (needs a security level),
         // GenerateWaterFlowMap (needs a security level), GetCell (unbound type),
         // GetMaterialSlot (unbound type), GetTerrainWireframe (needs a security level),
-        // GetWaterCell (unbound type), GridBackendReloadRequired (event),
+        // GetWaterCell (unbound type), GridBackendReloadRequired (needs a security level),
         // IsMaterialSlotInvalid (needs a security level), IterateVoxelsAsync_beta (unbound type),
         // LastUsedModificationMethod (needs a security level), MaterialColors (not scriptable),
         // ModifyVoxelsAsync_beta (unbound type), ReadBufferAsync (needs a security level),
@@ -5690,6 +5932,7 @@
         @thread_safety(ReadSafe) let mut HeadLocked: Bool;
         @thread_safety(ReadSafe) let mut HeadScale: Number;
         @deprecated @thread_safety(Unsafe) fn Interpolate(endPos: CFrame, endFocus: CFrame, duration: Number);
+        @thread_safety(Unsafe) let InterpolationFinished: Signal;
         @thread_safety(ReadSafe) let mut MaxAxisFieldOfView: Number;
         @thread_safety(ReadSafe) let NearPlaneZ: Number;
         @thread_safety(ReadSafe) let mut OrthographicMode: Enum.OrthographicMode;
@@ -5706,8 +5949,8 @@
         @thread_safety(ReadSafe) let ViewportSize: Vector2;
         @thread_safety(Unsafe) fn ZoomToExtents(boundingBoxCFrame: CFrame, boundingBoxSize: Vector3);
         @deprecated @thread_safety(ReadSafe) let mut focus: CFrame;
-        // Skipped: FirstPersonTransition (event), GetPartsObscuringTarget (unbound type),
-        // InterpolationFinished (event), SetImageServerView (needs a security level),
+        // Skipped: FirstPersonTransition (needs a security level),
+        // GetPartsObscuringTarget (unbound type), SetImageServerView (needs a security level),
         // WorldToScreenPoint (unbound type), WorldToViewportPoint (unbound type),
         // Zoom (needs a security level).
     }
@@ -5742,7 +5985,7 @@
     }
 
     @creatable class Actor : Model {
-        // Skipped: BindToMessage (unbound data type), BindToMessageParallel (unbound data type),
+        // Skipped: BindToMessage (function type), BindToMessageParallel (function type),
         // SendMessage (unbound type).
     }
 
@@ -5754,15 +5997,19 @@
     @creatable @deprecated class HopperBin : BackpackItem {
         @thread_safety(ReadSafe) let mut Active: Bool;
         @thread_safety(ReadSafe) let mut BinType: Enum.BinType;
-        // Skipped: Deselected (event), Disable (needs a security level), Selected (event),
-        // ToggleSelect (needs a security level).
+        @thread_safety(Unsafe) let Deselected: Signal;
+        @thread_safety(Unsafe) let Selected: Signal<Instance>;
+        // Skipped: Disable (needs a security level), ToggleSelect (needs a security level).
     }
 
     @creatable class Tool : BackpackItem {
         @thread_safety(Unsafe) fn Activate();
+        @thread_safety(Unsafe) let Activated: Signal;
         @thread_safety(ReadSafe) let mut CanBeDropped: Bool;
         @thread_safety(Unsafe) fn Deactivate();
+        @thread_safety(Unsafe) let Deactivated: Signal;
         @thread_safety(ReadSafe) let mut Enabled: Bool;
+        @thread_safety(Unsafe) let Equipped: Signal<Mouse>;
         @thread_safety(ReadSafe) let mut Grip: CFrame;
         @thread_safety(ReadSafe) let mut GripForward: Vector3;
         @thread_safety(ReadSafe) let mut GripPos: Vector3;
@@ -5771,7 +6018,7 @@
         @thread_safety(ReadSafe) let mut ManualActivationOnly: Bool;
         @thread_safety(ReadSafe) let mut RequiresHandle: Bool;
         @thread_safety(ReadSafe) let mut ToolTip: String;
-        // Skipped: Activated (event), Deactivated (event), Equipped (event), Unequipped (event).
+        @thread_safety(Unsafe) let Unequipped: Signal;
     }
 
     @creatable @deprecated class Flag : Tool {
@@ -5847,6 +6094,7 @@
         @thread_safety(ReadSafe) let mut LuauTypeCheckMode: Enum.LuauTypeCheckMode;
         @thread_safety(ReadSafe) let mut NextGenerationPhysicsSolver: Enum.RolloutState;
         @thread_safety(Unsafe) fn PGSIsEnabled() -> Bool;
+        @thread_safety(Unsafe) let PersistentLoaded: Signal<Player>;
         @thread_safety(ReadSafe) let mut PredictiveStreamingMode: Enum.PredictiveStreamingMode;
         @thread_safety(ReadSafe) let mut ReplicationFrequency: Enum.ReplicationMode;
         @thread_safety(ReadSafe) let mut ReplicationThroughput: Enum.ReplicationMode;
@@ -5871,8 +6119,7 @@
         // MeshStreamingAndImprovedLods (not scriptable), ModelStreamingBehavior (not scriptable),
         // NextGenerationReplication (not scriptable), NextGenerationReplicationAlias (not scriptable),
         // ParticlesUseDynamicWind (not scriptable), PathfindingUseImprovedSearch (not scriptable),
-        // PersistentLoaded (event), PhysicsSteppingMethod (not scriptable),
-        // PlayerCharacterDestroyBehavior (not scriptable),
+        // PhysicsSteppingMethod (not scriptable), PlayerCharacterDestroyBehavior (not scriptable),
         // PlayerScriptsUseInputActionSystem (needs a security level),
         // PlayerScriptsUseInputActionSystemAlias (not scriptable),
         // RejectCharacterDeletions (not scriptable), RenderingCacheOptimizations (not scriptable),
@@ -5903,8 +6150,9 @@
     }
 
     @service class PackageService : Instance {
-        // Skipped: GetOverrides (needs a security level), OverrideStateChanged (event),
-        // OverridesCleared (event), RevertAttributeOverridesAsync (needs a security level),
+        // Skipped: GetOverrides (needs a security level),
+        // OverrideStateChanged (needs a security level), OverridesCleared (needs a security level),
+        // RevertAttributeOverridesAsync (needs a security level),
         // RevertInstanceOverridesAsync (needs a security level),
         // RevertPropertyOverridesAsync (needs a security level), UpdateAsync (needs a security level).
     }
@@ -5914,7 +6162,8 @@
         // ConvertToPackageAsync (needs a security level),
         // ConvertToPackageClosedCallback (needs a security level),
         // ConvertToPackageUpload (needs a security level), GetPackageInfo (needs a security level),
-        // OnConvertToPackageResult (event), OnOpenConvertToPackagePlugin (event),
+        // OnConvertToPackageResult (needs a security level),
+        // OnOpenConvertToPackagePlugin (needs a security level),
         // PublishPackage (needs a security level), SetPackageVersion (needs a security level).
     }
 
@@ -6023,8 +6272,9 @@
     }
 
     @service class PartyEmulatorService : Instance {
-        // Skipped: ConfigurationChanged (event), CreateNewParty (needs a security level),
-        // DeleteParty (needs a security level), GetEmulatedPartyAsync (needs a security level),
+        // Skipped: ConfigurationChanged (needs a security level),
+        // CreateNewParty (needs a security level), DeleteParty (needs a security level),
+        // GetEmulatedPartyAsync (needs a security level),
         // GetEmulatedPartyConfiguration (needs a security level),
         // GetIsEmulationEnabled (needs a security level),
         // OnTestPlayerCountChanged (needs a security level),
@@ -6042,11 +6292,12 @@
     }
 
     class Path : Instance {
+        @thread_safety(Unsafe) let Blocked: Signal<Number>;
         @yields @thread_safety(Unsafe) fn CheckOcclusionAsync(start: Int) -> Int;
         @yields @thread_safety(Unsafe) fn ComputeAsync(start: Vector3, finish: Vector3);
         @thread_safety(ReadSafe) let Status: Enum.PathStatus;
-        // Skipped: Blocked (event), GetPointCoordinates (unbound type), GetWaypoints (unbound type),
-        // Unblocked (event).
+        @thread_safety(Unsafe) let Unblocked: Signal<Number>;
+        // Skipped: GetPointCoordinates (unbound type), GetWaypoints (unbound type).
     }
 
     @creatable class PathfindingLink : Instance {
@@ -6194,8 +6445,12 @@
         @thread_safety(ReadSafe) let mut CameraMode: Enum.CameraMode;
         @thread_safety(ReadSafe) let mut CanLoadCharacterAppearance: Bool;
         @thread_safety(ReadSafe) let mut Character: Model?;
+        @thread_safety(Unsafe) let CharacterAdded: Signal<Model>;
         @deprecated @thread_safety(ReadSafe) let mut CharacterAppearance: String;
         @thread_safety(ReadSafe) let mut CharacterAppearanceId: Int;
+        @thread_safety(Unsafe) let CharacterAppearanceLoaded: Signal<Model>;
+        @thread_safety(Unsafe) let CharacterRemoving: Signal<Model>;
+        @thread_safety(Unsafe) let Chatted: Signal<String, Player?>;
         @thread_safety(Unsafe) fn ClearCachedAvatarAppearance();
         @thread_safety(Unsafe) fn ClearCharacterAppearance();
         @deprecated @thread_safety(ReadSafe) let DataComplexity: Int;
@@ -6222,6 +6477,7 @@
         @thread_safety(ReadSafe) let HasRobloxSubscription: Bool;
         @thread_safety(ReadSafe) let mut HasVerifiedBadge: Bool;
         @thread_safety(ReadSafe) let mut HealthDisplayDistance: Number;
+        @thread_safety(Unsafe) let Idled: Signal<Number>;
         @deprecated @yields @thread_safety(Unsafe) fn IsBestFriendsWith(userId: User) -> Bool;
         @deprecated @yields @thread_safety(Unsafe) fn IsFriendsWith(userId: User) -> Bool;
         @yields @thread_safety(Unsafe) fn IsFriendsWithAsync(userId: User) -> Bool;
@@ -6243,6 +6499,7 @@
         @thread_safety(Unsafe) fn Move(walkDirection: Vector3, relativeToCamera: Bool = false);
         @thread_safety(ReadSafe) let mut NameDisplayDistance: Number;
         @thread_safety(ReadSafe) let mut Neutral: Bool;
+        @thread_safety(Unsafe) let OnTeleport: Signal<Enum.TeleportState, Number, String>;
         @thread_safety(ReadSafe) let PartyId: String;
         @thread_safety(Unsafe) fn PromptAgeCheck();
         @thread_safety(Unsafe) fn RemoveReplicationFocus(part: BasePart);
@@ -6271,26 +6528,26 @@
         @deprecated @yields @thread_safety(Unsafe) fn waitForDataReady() -> Bool;
         // Skipped: AddReplicationFocusPosition (needs a security level),
         // AddToBlockList (needs a security level), AppearanceDidLoad (needs a security level),
-        // BlockListChanged (event), CharacterAdded (event), CharacterAppearanceLoaded (event),
-        // CharacterRemoving (event), ChatAvailabilityStatus (needs a security level),
-        // ChatMode (needs a security level), Chatted (event), CloudEditSelectionChanged (event),
-        // DataComplexityLimit (needs a security level), EmotesLoaded (event),
-        // FriendStatusChanged (event), GetBlockListInitialized (needs a security level),
-        // GetCameraState (unbound type), GetCanManageAsync (needs a security level),
-        // GetFriendStatus (needs a security level), GetFriendsInServerAsync (unbound type),
-        // GetFriendsInUniverseAsync (unbound type), GetFriendsOnline (unbound type),
-        // GetFriendsOnlineAsync (unbound type), GetFriendsWhoPlayedAsync (unbound type),
-        // GetGameSessionID (needs a security level), GetGlobalUserId (needs a security level),
-        // GetJoinData (unbound type), GetSeatRequested (needs a security level),
-        // GetToolRequested (needs a security level), GetUnder13 (needs a security level),
-        // Guest (needs a security level), HasBlockedPlayer (needs a security level),
-        // HasSpawnEffectPlayed (needs a security level), Idled (event),
-        // InputLatency (needs a security level), InstancePinned (event), InstanceUnpinned (event),
-        // LoadCharacterBlocking (needs a security level),
+        // BlockListChanged (needs a security level), ChatAvailabilityStatus (needs a security level),
+        // ChatMode (needs a security level), CloudEditSelectionChanged (needs a security level),
+        // DataComplexityLimit (needs a security level),
+        // EmotesLoaded (event missing from the definitions),
+        // FriendStatusChanged (needs a security level),
+        // GetBlockListInitialized (needs a security level), GetCameraState (unbound type),
+        // GetCanManageAsync (needs a security level), GetFriendStatus (needs a security level),
+        // GetFriendsInServerAsync (unbound type), GetFriendsInUniverseAsync (unbound type),
+        // GetFriendsOnline (unbound type), GetFriendsOnlineAsync (unbound type),
+        // GetFriendsWhoPlayedAsync (unbound type), GetGameSessionID (needs a security level),
+        // GetGlobalUserId (needs a security level), GetJoinData (unbound type),
+        // GetSeatRequested (needs a security level), GetToolRequested (needs a security level),
+        // GetUnder13 (needs a security level), Guest (needs a security level),
+        // HasBlockedPlayer (needs a security level), HasSpawnEffectPlayed (needs a security level),
+        // InputLatency (needs a security level), InstancePinned (needs a security level),
+        // InstanceUnpinned (needs a security level), LoadCharacterBlocking (needs a security level),
         // LoadCharacterWithAvatarRulesAsync (unbound type), LoadData (needs a security level),
         // MaximumSimulationRadius (needs a security level),
-        // NotifyAgeCheckPassed (needs a security level), OnTeleport (event),
-        // OsPlatform (needs a security level), OverrideStreamingRadii (needs a security level),
+        // NotifyAgeCheckPassed (needs a security level), OsPlatform (needs a security level),
+        // OverrideStreamingRadii (needs a security level),
         // PinStreamingForInstance (needs a security level),
         // PinStreamingForInstanceByUniqueId (needs a security level),
         // PlatformName (needs a security level), PromptSecurityChallengeAsync (needs a security level),
@@ -6306,8 +6563,8 @@
         // SetHasRobloxSubscription (needs a security level),
         // SetMembershipType (needs a security level), SetModerationAccessKey (needs a security level),
         // SetSuperSafeChat (needs a security level), SetUnder13 (needs a security level),
-        // SimulationRadius (needs a security level), SimulationRadiusChanged (event),
-        // StreamingPinComplete (event), Teleported (needs a security level),
+        // SimulationRadius (needs a security level), SimulationRadiusChanged (needs a security level),
+        // StreamingPinComplete (needs a security level), Teleported (needs a security level),
         // TeleportedIn (needs a security level),
         // ThirdPartyTextChatRestrictionStatus (needs a security level),
         // UnfilteredChat (needs a security level), UnpinStreamingForInstance (needs a security level),
@@ -6345,13 +6602,14 @@
         @thread_safety(Unsafe) fn RegisterComputerMovementMode(movementMode: Enum.ComputerMovementMode);
         @thread_safety(Unsafe) fn RegisterTouchCameraMovementMode(cameraMovementMode: Enum.TouchCameraMovementMode);
         @thread_safety(Unsafe) fn RegisterTouchMovementMode(movementMode: Enum.TouchMovementMode);
-        // Skipped: ComputerCameraMovementModeRegistered (event),
-        // ComputerMovementModeRegistered (event),
+        // Skipped: ComputerCameraMovementModeRegistered (needs a security level),
+        // ComputerMovementModeRegistered (needs a security level),
         // GetRegisteredComputerCameraMovementModes (needs a security level),
         // GetRegisteredComputerMovementModes (needs a security level),
         // GetRegisteredTouchCameraMovementModes (needs a security level),
         // GetRegisteredTouchMovementModes (needs a security level),
-        // TouchCameraMovementModeRegistered (event), TouchMovementModeRegistered (event).
+        // TouchCameraMovementModeRegistered (needs a security level),
+        // TouchMovementModeRegistered (needs a security level).
     }
 
     @service class PlayerViewService : Instance {
@@ -6385,9 +6643,13 @@
         @context(client) @thread_safety(ReadSafe) let LocalPlayer: Player;
         @thread_safety(ReadSafe) let MaxPlayers: Int;
         @deprecated @thread_safety(ReadSafe) let NumPlayers: Int;
+        @thread_safety(Unsafe) let PlayerAdded: Signal<Player>;
+        @thread_safety(Unsafe) let PlayerMembershipChanged: Signal<Player>;
+        @thread_safety(Unsafe) let PlayerRemoving: Signal<Player, Enum.PlayerExitReason>;
         @thread_safety(ReadSafe) let PreferredPlayers: Int;
         @thread_safety(ReadSafe) let mut RespawnTime: Number;
         @thread_safety(ReadSafe) let mut UseStrafingAnimations: Bool;
+        @thread_safety(Unsafe) let UserSubscriptionStatusChanged: Signal<Player, String>;
         @deprecated @thread_safety(Unsafe) fn getPlayers() -> Array<Instance>;
         @deprecated @thread_safety(ReadSafe) let localPlayer: Player?;
         @deprecated @thread_safety(ReadSafe) let numPlayers: Int;
@@ -6395,17 +6657,16 @@
         @deprecated @thread_safety(Unsafe) fn players() -> Array<Instance>;
         // Skipped: BanAsync (unbound type), Chat (needs a security level),
         // CreateLocalPlayer (needs a security level), CreateThumbnailPlayer (needs a security level),
-        // FriendRequestEvent (event), GetCharacterAppearanceInfoAsync (unbound type),
+        // FriendRequestEvent (needs a security level), GetCharacterAppearanceInfoAsync (unbound type),
         // GetProfileConfigurationFromUserIdAsync (unbound type), GetUserThumbnailAsync (unbound type),
-        // MaxPlayersInternal (needs a security level), PlayerAdded (event), PlayerChatted (event),
-        // PlayerConnecting (event), PlayerDisconnecting (event), PlayerMembershipChanged (event),
-        // PlayerRejoining (event), PlayerRemoving (event),
-        // PreferredPlayersInternal (needs a security level), PromptAgeCheckRequested (event),
-        // ReportAbuse (needs a security level), ReportAbuseV3 (needs a security level),
-        // ReportAvatarAbuse (needs a security level), ReportChatAbuse (needs a security level),
-        // ResetLocalPlayer (needs a security level), SetChatStyle (needs a security level),
-        // SetLocalPlayerInfo (needs a security level), TeamChat (needs a security level),
-        // UnbanAsync (unbound type), UserSubscriptionStatusChanged (event),
+        // MaxPlayersInternal (needs a security level), PlayerChatted (needs a security level),
+        // PlayerConnecting (needs a security level), PlayerDisconnecting (needs a security level),
+        // PlayerRejoining (needs a security level), PreferredPlayersInternal (needs a security level),
+        // PromptAgeCheckRequested (needs a security level), ReportAbuse (needs a security level),
+        // ReportAbuseV3 (needs a security level), ReportAvatarAbuse (needs a security level),
+        // ReportChatAbuse (needs a security level), ResetLocalPlayer (needs a security level),
+        // SetChatStyle (needs a security level), SetLocalPlayerInfo (needs a security level),
+        // TeamChat (needs a security level), UnbanAsync (unbound type),
         // WhisperChat (needs a security level).
     }
 
@@ -6417,7 +6678,7 @@
         // CreateDockWidgetPluginGuiAsync (needs a security level),
         // CreatePluginAction (needs a security level), CreatePluginMenu (needs a security level),
         // CreateQWidgetPluginGui (needs a security level), CreateToolbar (needs a security level),
-        // Deactivate (needs a security level), Deactivation (event),
+        // Deactivate (needs a security level), Deactivation (needs a security level),
         // DisableUIDragDetectorDrags (needs a security level),
         // FinishFullLoading (needs a security level), GetItem (needs a security level),
         // GetJoinMode (needs a security level), GetMouse (needs a security level),
@@ -6440,15 +6701,16 @@
         // ProcessAssetInsertionDrop (callback), PromptForExistingAssetId (needs a security level),
         // PromptForExistingAssetIdAsync (needs a security level),
         // PromptSaveSelection (needs a security level),
-        // PromptSaveSelectionAsync (needs a security level), Ready (event),
+        // PromptSaveSelectionAsync (needs a security level), Ready (needs a security level),
         // ResumeSound (needs a security level), SaveSelectedToRoblox (needs a security level),
         // SelectRibbonTool (needs a security level), Separate (needs a security level),
         // SetItem (needs a security level), SetReady (needs a security level),
         // SetSetting (needs a security level), StartDecalDrag (needs a security level),
         // StartDrag (needs a security level), StopAllSounds (needs a security level),
-        // Union (needs a security level), Unloading (event),
-        // UsesAssetInsertionDrag (needs a security level), ViewportDragDropped (event),
-        // ViewportDragEntered (event), ViewportDragLeft (event).
+        // Union (needs a security level), Unloading (needs a security level),
+        // UsesAssetInsertionDrag (needs a security level),
+        // ViewportDragDropped (needs a security level), ViewportDragEntered (needs a security level),
+        // ViewportDragLeft (needs a security level).
     }
 
     @creatable class PluginAction : Instance {
@@ -6457,7 +6719,8 @@
         @thread_safety(ReadSafe) let StatusTip: String;
         @thread_safety(ReadSafe) let Text: String;
         // Skipped: Checked (needs a security level), DefaultShortcut (needs a security level),
-        // Enabled (needs a security level), Triggered (event), Visible (needs a security level).
+        // Enabled (needs a security level), Triggered (needs a security level),
+        // Visible (needs a security level).
     }
 
     @creatable class PluginCapabilities : Instance {
@@ -6465,7 +6728,7 @@
     }
 
     @service class PluginConnectionService : Instance {
-        // Skipped: CanHaveConnectionType (needs a security level), Connected (event),
+        // Skipped: CanHaveConnectionType (needs a security level), Connected (needs a security level),
         // GetPluginConnectionsOfType (needs a security level).
     }
 
@@ -6518,15 +6781,17 @@
         @thread_safety(ReadSafe) let mut ClickableWhenViewportHidden: Bool;
         @thread_safety(ReadSafe) let mut Enabled: Bool;
         @thread_safety(ReadSafe) let mut Icon: String;
-        // Skipped: Click (event), DropdownClick (event), IconContent (needs a security level),
-        // SetActive (needs a security level), SetDropdownActive (needs a security level).
+        // Skipped: Click (needs a security level), DropdownClick (needs a security level),
+        // IconContent (needs a security level), SetActive (needs a security level),
+        // SetDropdownActive (needs a security level).
     }
 
     @service @deprecated class PointsService : Instance {
         @deprecated @thread_safety(Unsafe) fn GetAwardablePoints() -> Int;
         @deprecated @yields @thread_safety(Unsafe) fn GetGamePointBalance(userId: Int) -> Int;
         @deprecated @yields @thread_safety(Unsafe) fn GetPointBalance(userId: Int) -> Int;
-        // Skipped: AwardPoints (unbound type), PointsAwarded (event).
+        @thread_safety(Unsafe) let PointsAwarded: Signal<Number, Number, Number, Number>;
+        // Skipped: AwardPoints (unbound type).
     }
 
     @service class PolicyService : Instance {
@@ -6615,28 +6880,38 @@
         @thread_safety(ReadSafe) let mut Exclusivity: Enum.ProximityPromptExclusivity;
         @thread_safety(ReadSafe) let mut GamepadKeyCode: Enum.KeyCode;
         @thread_safety(ReadSafe) let mut HoldDuration: Number;
+        @thread_safety(Unsafe) let IndicatorHidden: Signal;
+        @thread_safety(Unsafe) let IndicatorShown: Signal;
         @thread_safety(Unsafe) fn InputHoldBegin();
         @thread_safety(Unsafe) fn InputHoldEnd();
         @thread_safety(ReadSafe) let mut KeyboardKeyCode: Enum.KeyCode;
         @thread_safety(ReadSafe) let mut MaxActivationDistance: Number;
         @thread_safety(ReadSafe) let mut MaxIndicatorDistance: Number;
         @thread_safety(ReadSafe) let mut ObjectText: String;
+        @thread_safety(Unsafe) let PromptButtonHoldBegan: Signal<Player>;
+        @thread_safety(Unsafe) let PromptButtonHoldEnded: Signal<Player>;
+        @thread_safety(Unsafe) let PromptHidden: Signal;
+        @thread_safety(Unsafe) let PromptShown: Signal<Enum.ProximityPromptInputType>;
         @thread_safety(ReadSafe) let mut RequiresLineOfSight: Bool;
         @thread_safety(ReadSafe) let mut RootLocalizationTable: LocalizationTable?;
         @thread_safety(ReadSafe) let mut Style: Enum.ProximityPromptStyle;
+        @thread_safety(Unsafe) let TriggerEnded: Signal<Player>;
+        @thread_safety(Unsafe) let Triggered: Signal<Player>;
         @thread_safety(ReadSafe) let mut UIOffset: Vector2;
-        // Skipped: IndicatorHidden (event), IndicatorShown (event), PromptButtonHoldBegan (event),
-        // PromptButtonHoldEnded (event), PromptHidden (event), PromptShown (event),
-        // TriggerEnded (event), Triggered (event).
     }
 
     @creatable @service class ProximityPromptService : Instance {
         @thread_safety(ReadSafe) let mut Enabled: Bool;
+        @thread_safety(Unsafe) let IndicatorHidden: Signal<ProximityPrompt>;
+        @thread_safety(Unsafe) let IndicatorShown: Signal<ProximityPrompt>;
         @thread_safety(ReadSafe) let mut MaxIndicatorsVisible: Int;
         @thread_safety(ReadSafe) let mut MaxPromptsVisible: Int;
-        // Skipped: IndicatorHidden (event), IndicatorShown (event), PromptButtonHoldBegan (event),
-        // PromptButtonHoldEnded (event), PromptHidden (event), PromptShown (event),
-        // PromptTriggerEnded (event), PromptTriggered (event).
+        @thread_safety(Unsafe) let PromptButtonHoldBegan: Signal<ProximityPrompt, Player>;
+        @thread_safety(Unsafe) let PromptButtonHoldEnded: Signal<ProximityPrompt, Player>;
+        @thread_safety(Unsafe) let PromptHidden: Signal<ProximityPrompt>;
+        @thread_safety(Unsafe) let PromptShown: Signal<ProximityPrompt, Enum.ProximityPromptInputType>;
+        @thread_safety(Unsafe) let PromptTriggerEnded: Signal<ProximityPrompt, Player>;
+        @thread_safety(Unsafe) let PromptTriggered: Signal<ProximityPrompt, Player>;
     }
 
     @service class PublishService : Instance {
@@ -6654,9 +6929,11 @@
         @thread_safety(ReadSafe) let mut Active: Bool;
         @thread_safety(ReadSafe) let mut EnableFallbackAudioInput: Bool;
         @thread_safety(ReadSafe) let mut SessionName: String;
+        @thread_safety(Unsafe) let TrackerError: Signal<Enum.TrackerError, String>;
         @thread_safety(ReadSafe) let TrackerMode: Enum.TrackerMode;
+        @thread_safety(Unsafe) let TrackerPrompt: Signal<Enum.TrackerPromptEvent>;
         @thread_safety(ReadSafe) let mut TrackerType: Enum.TrackerType;
-        // Skipped: Step (needs a security level), TrackerError (event), TrackerPrompt (event).
+        // Skipped: Step (needs a security level).
     }
 
     @service class RbxAnalyticsService : Instance {
@@ -6681,10 +6958,13 @@
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let IsConnected: Bool;
         @thread_safety(ReadSafe) let IsConnectionWeak: Bool;
+        @thread_safety(Unsafe) let OnMessage: Signal<String, Bool>;
         @thread_safety(Unsafe) fn SendMessage(message: String, binary: Bool) -> Bool;
-        // Skipped: AudioInputRequested (event), ConnectAsync (unbound type), Disconnected (event),
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
+        // Skipped: AudioInputRequested (event missing from the definitions),
+        // ConnectAsync (unbound type), Disconnected (event missing from the definitions),
         // ForwardInput (needs a security level), GetInputPins (unbound type),
-        // GetOutputPins (unbound type), OnMessage (event), WiringChanged (event).
+        // GetOutputPins (unbound type).
     }
 
     @service class RecommendationService : Instance {
@@ -6807,14 +7087,16 @@
         @thread_safety(ReadSafe) let mut ShouldSkip: Bool;
         @thread_safety(ReadSafe) let mut Ticket: String;
         @thread_safety(ReadSafe) let mut Timeout: Int;
-        // Skipped: TestFramesCountdownAboutToStart (event).
+        // Skipped: TestFramesCountdownAboutToStart (event missing from the definitions).
     }
 
     @service class ReplicatedFirst : Instance {
         @thread_safety(Unsafe) fn RemoveDefaultLoadingScreen();
-        // Skipped: DefaultLoadingGuiRemoved (event), FinishedReplicating (event),
+        // Skipped: DefaultLoadingGuiRemoved (needs a security level),
+        // FinishedReplicating (needs a security level),
         // IsDefaultLoadingGuiRemoved (needs a security level),
-        // IsFinishedReplicating (needs a security level), RemoveDefaultLoadingGuiSignal (event),
+        // IsFinishedReplicating (needs a security level),
+        // RemoveDefaultLoadingGuiSignal (needs a security level),
         // SetDefaultLoadingGuiRemoved (needs a security level).
     }
 
@@ -6822,9 +7104,11 @@
     }
 
     @service class RibbonNotificationService : Instance {
-        // Skipped: AllNotificationsReadFromRibbon (event), NewNotificationFromRibbon (event),
-        // NotificationReadFromRibbon (event), OnNotificationUpdateFromPlugin (needs a security level),
-        // ToggleNotificationTray (event).
+        // Skipped: AllNotificationsReadFromRibbon (needs a security level),
+        // NewNotificationFromRibbon (needs a security level),
+        // NotificationReadFromRibbon (needs a security level),
+        // OnNotificationUpdateFromPlugin (needs a security level),
+        // ToggleNotificationTray (needs a security level).
     }
 
     @service class RobloxPluginGuiService : Instance {
@@ -6866,8 +7150,10 @@
     }
 
     @service class RunService : Instance {
+        @thread_safety(Unsafe) fn BindToRenderStep(name: String, priority: Int, function: fn(Number));
         @thread_safety(ReadSafe) let FrameNumber: Int;
         @thread_safety(Unsafe) fn GetPredictionStatus(context: Instance) -> Enum.PredictionStatus;
+        @thread_safety(Unsafe) let Heartbeat: Signal<Number>;
         @thread_safety(Safe) fn IsClient() -> Bool;
         @thread_safety(Safe) fn IsEdit() -> Bool;
         @thread_safety(Safe) fn IsResimulating() -> Bool;
@@ -6875,31 +7161,38 @@
         @thread_safety(Unsafe) fn IsRunning() -> Bool;
         @thread_safety(Safe) fn IsServer() -> Bool;
         @thread_safety(Safe) fn IsStudio() -> Bool;
+        @thread_safety(Unsafe) let Misprediction: Signal<Number, Array<Unknown>, Map<String, Unknown>>;
+        @thread_safety(Unsafe) let PostSimulation: Signal<Number>;
+        @thread_safety(Unsafe) let PreAnimation: Signal<Number>;
+        @thread_safety(Unsafe) let PreRender: Signal<Number>;
+        @thread_safety(Unsafe) let PreSimulation: Signal<Number>;
+        @thread_safety(Unsafe) let RenderStepped: Signal<Number>;
+        @thread_safety(Unsafe) let Rollback: Signal<Number>;
         @thread_safety(ReadSafe) let RunState: Enum.RunState;
         @thread_safety(Unsafe) fn SetPredictionMode(context: Instance, mode: Enum.PredictionMode);
+        @thread_safety(Unsafe) let Stepped: Signal<Number, Number>;
         @thread_safety(Unsafe) fn UnbindFromRenderStep(name: String);
-        // Skipped: BindToAnimation (unbound data type), BindToAnimationParallel (unbound data type),
-        // BindToRenderStep (unbound data type), BindToSimulation (unbound data type),
-        // BindToSimulationParallel (unbound data type), ClientGitHash (needs a security level),
+        // Skipped: BindToAnimation (function type), BindToAnimationParallel (function type),
+        // BindToSimulation (function type), BindToSimulationParallel (function type),
+        // ClientGitHash (needs a security level),
         // GetControlAndVariantRolloutFlags (needs a security level),
         // GetCoreScriptVersion (needs a security level), GetPhysicsStepId (needs a security level),
         // GetRobloxClientChannel (needs a security level),
         // GetRobloxClientIxpEnrolledExperiments (needs a security level),
         // GetRobloxGuiFocused (needs a security level), GetRobloxVersion (needs a security level),
-        // GetTotalScriptPlusExecutionTime (needs a security level), Heartbeat (event),
+        // GetTotalScriptPlusExecutionTime (needs a security level),
         // IsTeamCreateViewer (needs a security level), IsTeamTest (needs a security level),
-        // Misprediction (event), Pause (needs a security level), PostSimulation (event),
-        // PreAnimation (event), PreRender (event), PreSimulation (event), RenderStepped (event),
-        // Reset (needs a security level), RobloxGuiFocusedChanged (event), Rollback (event),
-        // Run (needs a security level), Set3dRenderingEnabled (needs a security level),
-        // SetRobloxGuiFocused (needs a security level), Stepped (event), Stop (needs a security level),
-        // getThrottleFramerateEnabled (needs a security level),
+        // Pause (needs a security level), Reset (needs a security level),
+        // RobloxGuiFocusedChanged (needs a security level), Run (needs a security level),
+        // Set3dRenderingEnabled (needs a security level), SetRobloxGuiFocused (needs a security level),
+        // Stop (needs a security level), getThrottleFramerateEnabled (needs a security level),
         // setThrottleFramerateEnabled (needs a security level).
     }
 
     @service class RuntimeContentService : Instance {
-        // Skipped: RuntimeContentFail (event), RuntimeContentQuery (event),
-        // RuntimeContentShare (event).
+        @thread_safety(Unsafe) let RuntimeContentFail: Signal<String>;
+        @thread_safety(Unsafe) let RuntimeContentQuery: Signal<String, String, String>;
+        @thread_safety(Unsafe) let RuntimeContentShare: Signal<String, String, String>;
     }
 
     @service class RuntimeScriptService : Instance {
@@ -6916,8 +7209,9 @@
         // ReportChatSuspensionDialogOpen (needs a security level),
         // ReportMenuTabClose (needs a security level), ReportMenuTabOpen (needs a security level),
         // ReportPartyChatWindowClose (needs a security level),
-        // ReportPartyChatWindowOpen (needs a security level), ScreenshotContentReady (event),
-        // ScreenshotUploaded (event), TakeScreenshot (needs a security level).
+        // ReportPartyChatWindowOpen (needs a security level),
+        // ScreenshotContentReady (needs a security level), ScreenshotUploaded (needs a security level),
+        // TakeScreenshot (needs a security level).
     }
 
     @service class SceneAnalysisService : Instance {
@@ -6953,8 +7247,9 @@
     }
 
     @service class ScriptChangeService : Instance {
-        // Skipped: ScriptAdded (event), ScriptBeingRemoved (event), ScriptChanged (event),
-        // ScriptFullNameChanged (event), ScriptSourceChanged (event).
+        // Skipped: ScriptAdded (needs a security level), ScriptBeingRemoved (needs a security level),
+        // ScriptChanged (needs a security level), ScriptFullNameChanged (needs a security level),
+        // ScriptSourceChanged (needs a security level).
     }
 
     @service class ScriptCloneWatcher : Instance {
@@ -6968,8 +7263,9 @@
 
     @service class ScriptContext : Instance {
         @thread_safety(Unsafe) fn EnableCoverage(instance: Instance);
+        @thread_safety(Unsafe) let Error: Signal<String, String, Instance>;
         // Skipped: AddCoreScriptLocal (needs a security level),
-        // CompressLuaApp (needs a security level), Error (event), ErrorDetailed (event),
+        // CompressLuaApp (needs a security level), ErrorDetailed (needs a security level),
         // GetCoverageStats (unbound type), GetLuauHeapInstanceReferenceReport (needs a security level),
         // GetLuauHeapMemoryReport (needs a security level),
         // ReportLuaRequireCount (needs a security level), ScriptsDisabled (needs a security level),
@@ -6978,18 +7274,22 @@
 
     class ScriptDebugger : Instance {
         @thread_safety(Unsafe) fn AddWatch(expression: String) -> Instance?;
+        @thread_safety(Unsafe) let BreakpointAdded: Signal<Instance>;
+        @thread_safety(Unsafe) let BreakpointRemoved: Signal<Instance>;
         @thread_safety(ReadSafe) let CurrentLine: Int;
+        @thread_safety(Unsafe) let EncounteredBreak: Signal<Number, Enum.BreakReason>;
         @thread_safety(Unsafe) fn GetBreakpoints() -> Array<Instance>;
         @thread_safety(Unsafe) fn GetWatches() -> Array<Instance>;
         @thread_safety(ReadSafe) let IsDebugging: Bool;
         @thread_safety(ReadSafe) let IsPaused: Bool;
+        @thread_safety(Unsafe) let Resuming: Signal;
         @thread_safety(ReadSafe) let Script: Instance?;
         @thread_safety(Unsafe) fn SetBreakpoint(line: Int, isContextDependentBreakpoint: Bool) -> Instance?;
-        // Skipped: BreakpointAdded (event), BreakpointRemoved (event), EncounteredBreak (event),
-        // GetGlobals (unbound type), GetLocals (unbound type), GetStack (unbound type),
-        // GetUpvalues (unbound type), GetWatchValue (unbound type), Resuming (event),
-        // SetGlobal (unbound type), SetLocal (unbound type), SetUpvalue (unbound type),
-        // WatchAdded (event), WatchRemoved (event).
+        @thread_safety(Unsafe) let WatchAdded: Signal<Instance>;
+        @thread_safety(Unsafe) let WatchRemoved: Signal<Instance>;
+        // Skipped: GetGlobals (unbound type), GetLocals (unbound type), GetStack (unbound type),
+        // GetUpvalues (unbound type), GetWatchValue (unbound type), SetGlobal (unbound type),
+        // SetLocal (unbound type), SetUpvalue (unbound type).
     }
 
     @service class ScriptDebuggerService : Instance {
@@ -6997,7 +7297,7 @@
         // Evaluate (needs a security level), GetRootVariables (needs a security level),
         // GetStackTrace (needs a security level), GetThreads (needs a security level),
         // GetVariables (needs a security level), OnStopped (callback), Pause (needs a security level),
-        // RemoveBreakpoint (needs a security level), Resumed (event),
+        // RemoveBreakpoint (needs a security level), Resumed (needs a security level),
         // SetExceptionBreakMode (needs a security level).
     }
 
@@ -7014,12 +7314,13 @@
         // IsReadOnly (needs a security level), MultiEditTextAsync (needs a security level),
         // RemoveReadOnlyReasonsAsync (needs a security level),
         // RequestSetSelectionAsync (needs a security level),
-        // ReviewableTextEditsAsync (needs a security level), SelectionChanged (event),
-        // ViewportChanged (event).
+        // ReviewableTextEditsAsync (needs a security level), SelectionChanged (needs a security level),
+        // ViewportChanged (needs a security level).
     }
 
     @service class ScriptEditorService : Instance {
-        // Skipped: ActiveScriptDocumentChanged (event), ClearUriScript (needs a security level),
+        // Skipped: ActiveScriptDocumentChanged (needs a security level),
+        // ClearUriScript (needs a security level),
         // DeregisterAutocompleteCallback (needs a security level),
         // DeregisterScriptAnalysisCallback (needs a security level),
         // EditSourceAsyncWithRanges (needs a security level),
@@ -7035,14 +7336,15 @@
         // RegisterAutocompleteCallback (needs a security level),
         // RegisterScriptAnalysisCallback (needs a security level),
         // SetUriScript (needs a security level), StripComments (needs a security level),
-        // TextDocumentDidChange (event), TextDocumentDidClose (event), TextDocumentDidOpen (event),
+        // TextDocumentDidChange (needs a security level),
+        // TextDocumentDidClose (needs a security level), TextDocumentDidOpen (needs a security level),
         // UpdateSourceAsync (needs a security level).
     }
 
     @service class ScriptProfilerService : Instance {
         // Skipped: ClientRequestData (needs a security level), ClientStart (needs a security level),
         // ClientStop (needs a security level), DeserializeJSON (needs a security level),
-        // OnNewData (event), SaveScriptProfilingData (needs a security level),
+        // OnNewData (needs a security level), SaveScriptProfilingData (needs a security level),
         // ServerRequestData (needs a security level), ServerStart (needs a security level),
         // ServerStop (needs a security level).
     }
@@ -7059,14 +7361,16 @@
     }
 
     @service class Selection : Instance {
+        @thread_safety(Unsafe) let SelectionChanged: Signal;
         @thread_safety(ReadSafe) let SelectionThickness: Number;
         // Skipped: ActiveInstance (needs a security level), Add (needs a security level),
         // AddFocusCallback (needs a security level),
         // ClearTerrainSelectionHack (needs a security level), Get (needs a security level),
         // Remove (needs a security level), RenderMode (needs a security level),
-        // SelectionBoxThickness (needs a security level), SelectionChanged (event),
-        // SelectionChangedThisFrame (event), SelectionLineThickness (needs a security level),
-        // Set (needs a security level), SetTerrainSelectionHack (needs a security level),
+        // SelectionBoxThickness (needs a security level),
+        // SelectionChangedThisFrame (needs a security level),
+        // SelectionLineThickness (needs a security level), Set (needs a security level),
+        // SetTerrainSelectionHack (needs a security level),
         // ShowActiveInstanceHighlight (needs a security level).
     }
 
@@ -7074,9 +7378,9 @@
     }
 
     class SensorBase : Instance {
+        @thread_safety(Unsafe) let OnSensorOutputChanged: Signal;
         @deprecated @thread_safety(Unsafe) fn Sense();
         @thread_safety(ReadSafe) let mut UpdateType: Enum.SensorUpdateType;
-        // Skipped: OnSensorOutputChanged (event).
     }
 
     @creatable class AtmosphereSensor : SensorBase {
@@ -7126,11 +7430,14 @@
     }
 
     class ServiceProvider : Instance {
+        @thread_safety(Unsafe) let Close: Signal;
         @hidden @thread_safety(Safe) fn FindService(className: String) -> Instance?;
         @hidden @thread_safety(Unsafe) fn GetService(className: String) -> Instance?;
+        @thread_safety(Unsafe) let ServiceAdded: Signal<Instance>;
+        @thread_safety(Unsafe) let ServiceRemoving: Signal<Instance>;
         @hidden @deprecated @thread_safety(Unsafe) fn getService(className: String) -> Instance?;
         @hidden @deprecated @thread_safety(Unsafe) fn service(className: String) -> Instance?;
-        // Skipped: Close (event), CloseLate (event), ServiceAdded (event), ServiceRemoving (event).
+        // Skipped: CloseLate (needs a security level).
     }
 
     class DataModel : ServiceProvider {
@@ -7141,9 +7448,11 @@
         @thread_safety(ReadSafe) let Genre: Enum.Genre;
         @deprecated @thread_safety(Unsafe) fn GetMessage() -> String;
         @deprecated @thread_safety(Unsafe) fn GetRemoteBuildMode() -> Bool;
+        @thread_safety(Unsafe) let GraphicsQualityChangeRequest: Signal<Bool>;
         @deprecated @thread_safety(Unsafe) fn IsGearTypeAllowed(gearType: Enum.GearType) -> Bool;
         @thread_safety(Unsafe) fn IsLoaded() -> Bool;
         @thread_safety(ReadSafe) let JobId: String;
+        @thread_safety(Unsafe) let Loaded: Signal;
         @thread_safety(ReadSafe) let MatchmakingType: Enum.MatchmakingType;
         @thread_safety(ReadSafe) let PlaceId: Int;
         @thread_safety(ReadSafe) let PlaceVersion: Int;
@@ -7151,38 +7460,41 @@
         @thread_safety(ReadSafe) let PrivateServerOwnerId: Int;
         @thread_safety(ReadSafe) let RunService: RunService?;
         @deprecated @yields @thread_safety(Unsafe) fn SavePlace(saveFilter: Enum.SaveFilter? = nil) -> Bool;
+        @thread_safety(Unsafe) let ServerLifecycleChanged: Signal<Map<String, Unknown>>;
         @thread_safety(ReadSafe) let ServerRegion: String;
+        @thread_safety(Unsafe) let ServerRestartScheduled: Signal<DateTime, Enum.CloseReason, Map<String, Unknown>>;
         @deprecated @thread_safety(ReadSafe) let VIPServerId: String;
         @deprecated @thread_safety(ReadSafe) let VIPServerOwnerId: Int;
         @thread_safety(ReadSafe) let Workspace: Workspace;
         @deprecated @thread_safety(ReadSafe) let lighting: Instance?;
         @deprecated @thread_safety(ReadSafe) let workspace: Workspace?;
-        // Skipped: AllowedGearTypeChanged (event), BindToClose (unbound data type),
-        // DefineFastFlag (needs a security level), DefineFastInt (needs a security level),
-        // DefineFastString (needs a security level), Environment (needs a security level),
-        // GetEngineFeature (needs a security level), GetFastFlag (needs a security level),
-        // GetFastInt (needs a security level), GetFastString (needs a security level),
-        // GetJobsInfo (needs a security level), GetObjects (needs a security level),
-        // GetObjectsAllOrNone (needs a security level), GetObjectsAsync (needs a security level),
-        // GetObjectsList (needs a security level), GetPioneerRootPlaceId (needs a security level),
-        // GetPioneerSource (needs a security level), GetPlaySessionId (needs a security level),
-        // GraphicsQualityChangeRequest (event), HttpGetAsync (needs a security level),
+        // Skipped: AllowedGearTypeChanged (event missing from the definitions),
+        // BindToClose (function type), DefineFastFlag (needs a security level),
+        // DefineFastInt (needs a security level), DefineFastString (needs a security level),
+        // Environment (needs a security level), GetEngineFeature (needs a security level),
+        // GetFastFlag (needs a security level), GetFastInt (needs a security level),
+        // GetFastString (needs a security level), GetJobsInfo (needs a security level),
+        // GetObjects (needs a security level), GetObjectsAllOrNone (needs a security level),
+        // GetObjectsAsync (needs a security level), GetObjectsList (needs a security level),
+        // GetPioneerRootPlaceId (needs a security level), GetPioneerSource (needs a security level),
+        // GetPlaySessionId (needs a security level), HttpGetAsync (needs a security level),
         // HttpPostAsync (needs a security level),
         // InsertObjectsAndJoinIfLegacyAsync (needs a security level),
         // IsContentLoaded (needs a security level), IsPioneerApp (needs a security level),
         // IsPioneerBuild (needs a security level), IsSFFlagsLoaded (needs a security level),
-        // IsUniverseMetadataLoaded (needs a security level), ItemChanged (event),
-        // Load (needs a security level), Loaded (event), OnClose (callback),
-        // OpenLogsFolder (needs a security level), OpenScreenshotsFolder (needs a security level),
-        // OpenVideosFolder (needs a security level), PioneerSource (needs a security level),
-        // ScreenshotReady (event), ScreenshotSavedToAlbum (event), ServerLifecycleChanged (event),
-        // ServerLowMemoryWarning (event), ServerRestartScheduled (event),
+        // IsUniverseMetadataLoaded (needs a security level),
+        // ItemChanged (event missing from the definitions), Load (needs a security level),
+        // OnClose (callback), OpenLogsFolder (needs a security level),
+        // OpenScreenshotsFolder (needs a security level), OpenVideosFolder (needs a security level),
+        // PioneerSource (needs a security level), ScreenshotReady (needs a security level),
+        // ScreenshotSavedToAlbum (needs a security level),
+        // ServerLowMemoryWarning (event missing from the definitions),
         // SetFastFlagForTesting (needs a security level),
         // SetFastIntForTesting (needs a security level),
         // SetFastStringForTesting (needs a security level), SetFlagVersion (needs a security level),
         // SetIsLoaded (needs a security level), SetPlaceId (needs a security level),
         // SetUniverseId (needs a security level), Shutdown (needs a security level),
-        // UniverseMetadataLoaded (event), getGameTime (needs a security level).
+        // UniverseMetadataLoaded (needs a security level), getGameTime (needs a security level).
     }
 
     class GenericSettings : ServiceProvider {
@@ -7202,7 +7514,8 @@
     }
 
     @service class ServiceVisibilityService : Instance {
-        // Skipped: HiddenServices (needs a security level), ServiceVisibilityChanged (event),
+        // Skipped: HiddenServices (needs a security level),
+        // ServiceVisibilityChanged (needs a security level),
         // SetServiceVisibilityPreference (needs a security level),
         // VisibleServices (needs a security level).
     }
@@ -7219,7 +7532,7 @@
         // IsContextFocused (needs a security level), ReleaseContextFocus (needs a security level),
         // RemoveMetadata (needs a security level), RemoveSession (needs a security level),
         // RemoveSessionsWithMetadataKey (needs a security level),
-        // ReplaceSession (needs a security level), SessionChanged (event),
+        // ReplaceSession (needs a security level), SessionChanged (needs a security level),
         // SessionExists (needs a security level), SetMetadata (needs a security level),
         // SetSession (needs a security level).
     }
@@ -7281,36 +7594,43 @@
     }
 
     @service class SmoothVoxelsUpgraderService : Instance {
-        // Skipped: Cancel (needs a security level), Start (needs a security level), Status (event).
+        // Skipped: Cancel (needs a security level), Start (needs a security level),
+        // Status (needs a security level).
     }
 
     @service class SocialService : Instance {
+        @thread_safety(Unsafe) let CallInviteStateChanged: Signal<Instance, Enum.InviteState>;
         @yields @thread_safety(Unsafe) fn CanSendCallInviteAsync(player: Instance) -> Bool;
         @yields @thread_safety(Unsafe) fn CanSendGameInviteAsync(player: Instance, recipientId: User? = nil) -> Bool;
+        @thread_safety(Unsafe) let GameInvitePromptClosed: Signal<Instance, Array<Unknown>>;
         @yields @thread_safety(Unsafe) fn GetEventRsvpStatusAsync(eventId: String) -> Enum.RsvpStatus;
         @thread_safety(Unsafe) fn GetPlayersByPartyId(partyId: String) -> Array<Instance>;
         @thread_safety(Unsafe) fn HideSelfView();
+        @thread_safety(Unsafe) let PhoneBookPromptClosed: Signal<Instance>;
         @thread_safety(Unsafe) fn PromptGameInvite(player: Instance, experienceInviteOptions: Instance? = nil);
         @thread_safety(Unsafe) fn PromptPhoneBook(player: Instance, tag: String);
         @yields @thread_safety(Unsafe) fn PromptRateExperienceAsync() -> Enum.ExperienceRatingResult;
         @yields @thread_safety(Unsafe) fn PromptRsvpToEventAsync(eventId: String) -> Enum.RsvpStatus;
+        @thread_safety(Unsafe) let ShareSheetClosed: Signal<Player>;
         @thread_safety(Unsafe) fn ShowSelfView(selfViewPosition: Enum.SelfViewPosition? = nil);
-        // Skipped: CallInviteStateChanged (event), GameInvitePromptClosed (event),
-        // GetExperienceEventAsync (unbound type), GetPartyAsync (unbound type),
+        // Skipped: GetExperienceEventAsync (unbound type), GetPartyAsync (unbound type),
         // GetUpcomingExperienceEventsAsync (unbound type),
         // InvokeGameInvitePromptClosed (needs a security level),
         // InvokeIrisInvite (needs a security level),
         // InvokeIrisInvitePromptClosed (needs a security level),
         // InvokeShareSheetClosed (needs a security level), OnCallInviteInvoked (callback),
-        // OpenShareSheetWithLink (event), PhoneBookPromptClosed (event),
-        // PlayerPartyDataChanged (event), PromptFeedbackSubmissionAsync (unbound type),
-        // PromptInviteRequested (event), PromptIrisInviteRequested (event),
-        // PromptLinkSharing (unbound type), PromptLinkSharingAsync (unbound type),
-        // PromptRsvpToEventCompleted (needs a security level),
-        // RateExperiencePromptCompleted (needs a security level), SelfViewHidden (event),
-        // SelfViewVisible (event), ShareSheetClosed (event), ShowPromptFeedbackSubmission (event),
-        // ShowPromptFeedbackUnavailable (event), ShowPromptRsvpToEvent (event),
-        // ShowRateExperiencePrompt (event), SignalFeedbackSubmissionCompleted (needs a security level),
+        // OpenShareSheetWithLink (needs a security level),
+        // PlayerPartyDataChanged (needs a security level),
+        // PromptFeedbackSubmissionAsync (unbound type), PromptInviteRequested (needs a security level),
+        // PromptIrisInviteRequested (needs a security level), PromptLinkSharing (unbound type),
+        // PromptLinkSharingAsync (unbound type), PromptRsvpToEventCompleted (needs a security level),
+        // RateExperiencePromptCompleted (needs a security level),
+        // SelfViewHidden (needs a security level), SelfViewVisible (needs a security level),
+        // ShowPromptFeedbackSubmission (needs a security level),
+        // ShowPromptFeedbackUnavailable (needs a security level),
+        // ShowPromptRsvpToEvent (needs a security level),
+        // ShowRateExperiencePrompt (needs a security level),
+        // SignalFeedbackSubmissionCompleted (needs a security level),
         // SignalFeedbackSubmissionPermissionDenied (needs a security level),
         // UpdatePlayerPartyData (needs a security level).
     }
@@ -7318,15 +7638,19 @@
     @creatable class Sound : Instance {
         @thread_safety(ReadSafe) let mut AcousticSimulationEnabled: Bool;
         @thread_safety(ReadSafe) let mut AudioContent: String;
+        @thread_safety(Unsafe) let DidLoop: Signal<String, Number>;
         @deprecated @thread_safety(ReadSafe) let mut EmitterSize: Number;
+        @thread_safety(Unsafe) let Ended: Signal<String>;
         @thread_safety(ReadSafe) let IsLoaded: Bool;
         @thread_safety(ReadSafe) let IsPaused: Bool;
         @thread_safety(ReadSafe) let IsPlaying: Bool;
+        @thread_safety(Unsafe) let Loaded: Signal<String>;
         @thread_safety(ReadSafe) let mut LoopRegion: NumberRange;
         @thread_safety(ReadSafe) let mut Looped: Bool;
         @deprecated @thread_safety(ReadSafe) let mut MaxDistance: Number;
         @deprecated @thread_safety(ReadSafe) let mut MinDistance: Number;
         @thread_safety(Unsafe) fn Pause();
+        @thread_safety(Unsafe) let Paused: Signal<String>;
         @deprecated @thread_safety(ReadSafe) let mut Pitch: Number;
         @thread_safety(Unsafe) fn Play();
         @thread_safety(ReadSafe) let mut PlayOnRemove: Bool;
@@ -7334,14 +7658,17 @@
         @thread_safety(ReadSafe) let mut PlaybackRegion: NumberRange;
         @thread_safety(ReadSafe) let mut PlaybackRegionsEnabled: Bool;
         @thread_safety(ReadSafe) let mut PlaybackSpeed: Number;
+        @thread_safety(Unsafe) let Played: Signal<String>;
         @thread_safety(ReadSafe) let mut Playing: Bool;
         @thread_safety(Unsafe) fn Resume();
+        @thread_safety(Unsafe) let Resumed: Signal<String>;
         @thread_safety(ReadSafe) let mut RollOffMaxDistance: Number;
         @thread_safety(ReadSafe) let mut RollOffMinDistance: Number;
         @thread_safety(ReadSafe) let mut RollOffMode: Enum.RollOffMode;
         @thread_safety(ReadSafe) let mut SoundGroup: SoundGroup?;
         @thread_safety(ReadSafe) let mut SoundId: String;
         @thread_safety(Unsafe) fn Stop();
+        @thread_safety(Unsafe) let Stopped: Signal<String>;
         @thread_safety(ReadSafe) let TimeLength: Number;
         @thread_safety(ReadSafe) let mut TimePosition: Number;
         @thread_safety(ReadSafe) let mut Volume: Number;
@@ -7350,11 +7677,9 @@
         @deprecated @thread_safety(Unsafe) fn play();
         @deprecated @thread_safety(Unsafe) fn stop();
         // Skipped: AssetRepresentation (needs a security level), ChannelCount (needs a security level),
-        // DidLoop (event), Ended (event), GetPlaybackState (needs a security level),
-        // GetUnderlyingAudioPlayer (needs a security level), GetWorldCFrame (needs a security level),
-        // IsSpatial (needs a security level), Loaded (event), Paused (event), Played (event),
-        // Resumed (event), RollOffGain (needs a security level), Stopped (event),
-        // UsageContextPermission (needs a security level).
+        // GetPlaybackState (needs a security level), GetUnderlyingAudioPlayer (needs a security level),
+        // GetWorldCFrame (needs a security level), IsSpatial (needs a security level),
+        // RollOffGain (needs a security level), UsageContextPermission (needs a security level).
     }
 
     class SoundEffect : Instance {
@@ -7449,9 +7774,11 @@
         @thread_safety(ReadSafe) let mut RespectFilteringEnabled: Bool;
         @thread_safety(ReadSafe) let mut ReverbEnabled: Bool;
         @thread_safety(ReadSafe) let mut RolloffScale: Number;
-        // Skipped: AudioApiByDefault (needs a security level), AudioDeviceInputAdded (event),
-        // AudioInstanceAdded (event), BeginRecording (needs a security level),
-        // DebugClearDetachedPlaybacks (needs a security level), DeviceListChanged (event),
+        // Skipped: AudioApiByDefault (needs a security level),
+        // AudioDeviceInputAdded (needs a security level), AudioInstanceAdded (needs a security level),
+        // BeginRecording (needs a security level),
+        // DebugClearDetachedPlaybacks (needs a security level),
+        // DeviceListChanged (needs a security level),
         // EnableDetachedPlaybackMetadata (needs a security level),
         // EndRecording (needs a security level), GetAudioApiByDefault (needs a security level),
         // GetAudioInstances (needs a security level), GetDetachedPlaybackData (needs a security level),
@@ -7462,12 +7789,15 @@
         // GetSoundMemoryData (needs a security level), InsertAsset (needs a security level),
         // IsNewExpForAudioApiByDefault (needs a security level),
         // OpenAttenuationCurveEditor (needs a security level),
-        // OpenAttenuationCurveEditorSignal (event), OpenAudioCompressorEditorSignal (event),
-        // OpenAudioEqualizerEditorSignal (event), OpenDirectionalCurveEditor (needs a security level),
-        // OpenDirectionalCurveEditorSignal (event), SetAudioApiByDefault (needs a security level),
-        // SetInputDevice (unbound type), SetListener (unbound type),
-        // SetOutputDevice (needs a security level), SetRecordingDevice (needs a security level),
-        // SetSoundEnabled (needs a security level), VolumetricAudio (not scriptable).
+        // OpenAttenuationCurveEditorSignal (needs a security level),
+        // OpenAudioCompressorEditorSignal (needs a security level),
+        // OpenAudioEqualizerEditorSignal (needs a security level),
+        // OpenDirectionalCurveEditor (needs a security level),
+        // OpenDirectionalCurveEditorSignal (needs a security level),
+        // SetAudioApiByDefault (needs a security level), SetInputDevice (unbound type),
+        // SetListener (unbound type), SetOutputDevice (needs a security level),
+        // SetRecordingDevice (needs a security level), SetSoundEnabled (needs a security level),
+        // VolumetricAudio (not scriptable).
     }
 
     @service class SoundShimService : Instance {
@@ -7497,8 +7827,9 @@
     }
 
     @service class StartPageService : Instance {
-        // Skipped: ImageImportedSignal (event), LocalGamesFromRegistryUpdatedSignal (event),
-        // RecentApiGamesFromRegistryUpdatedSignal (event),
+        // Skipped: ImageImportedSignal (needs a security level),
+        // LocalGamesFromRegistryUpdatedSignal (needs a security level),
+        // RecentApiGamesFromRegistryUpdatedSignal (needs a security level),
         // generateTempUrlInContentProvider (needs a security level),
         // getDaysSinceFirstUserLogin (needs a security level),
         // getLocalGamesFromRegistry (needs a security level),
@@ -7780,8 +8111,9 @@
         // Skip Closing Brackets and Quotes (needs a security level),
         // String Color (needs a security level), Tab Width (needs a security level),
         // Text Color (needs a security level), Text Wrapping (needs a security level),
-        // Theme (needs a security level), ThemeChanged (event), TypeColor (needs a security level),
-        // UI Theme (needs a security level), Use Bounding Box Move Handles (needs a security level),
+        // Theme (needs a security level), ThemeChanged (needs a security level),
+        // TypeColor (needs a security level), UI Theme (needs a security level),
+        // Use Bounding Box Move Handles (needs a security level),
         // UseDefaultExternalEditor (needs a security level), VAxisColor (needs a security level),
         // Warning Color (needs a security level), Whitespace Color (needs a security level),
         // XAxisColor (needs a security level), YAxisColor (needs a security level),
@@ -7794,9 +8126,11 @@
         // CancelAutoSetupAvatarAsync (needs a security level),
         // ConvertToPackageUpload (needs a security level),
         // DEPRECATED_SerializeInstances (needs a security level),
-        // FireOnUGCSubmitCompleted (needs a security level), OnConvertToPackageResult (event),
-        // OnPromptSaveInstanceToRobloxAsync (event), OnPublishPackageResult (event),
-        // OnSaveToRoblox (event), OnUGCSubmitCompleted (event),
+        // FireOnUGCSubmitCompleted (needs a security level),
+        // OnConvertToPackageResult (needs a security level),
+        // OnPromptSaveInstanceToRobloxAsync (needs a security level),
+        // OnPublishPackageResult (needs a security level), OnSaveToRoblox (needs a security level),
+        // OnUGCSubmitCompleted (needs a security level),
         // PromptSaveInstanceToRobloxAsync (needs a security level),
         // PublishPackage (needs a security level),
         // RequestAvatarAutosetupAsync (needs a security level),
@@ -7822,12 +8156,13 @@
     }
 
     @service class StudioCameraService : Instance {
-        // Skipped: FocusDistance (needs a security level), FocusStateChanged (event),
+        // Skipped: FocusDistance (needs a security level), FocusStateChanged (needs a security level),
         // GraspDistance (needs a security level), InFocusMode (needs a security level),
         // InterpolateView (needs a security level), LockCameraSpeed (needs a security level),
-        // LoggingEnabled (needs a security level), OnMouseCaptureBegin (event),
-        // OnMouseCaptureEnd (event), PointFocused (event), SetFocusLock (needs a security level),
-        // ShowCameraSpeed (event), UpdateUI (event).
+        // LoggingEnabled (needs a security level), OnMouseCaptureBegin (needs a security level),
+        // OnMouseCaptureEnd (needs a security level), PointFocused (needs a security level),
+        // SetFocusLock (needs a security level), ShowCameraSpeed (needs a security level),
+        // UpdateUI (needs a security level).
     }
 
     @service class StudioCaptureService : Instance {
@@ -7843,23 +8178,23 @@
     }
 
     @service class StudioDeviceEmulatorService : Instance {
-        // Skipped: CurrentDeviceIdChanged (event),
+        // Skipped: CurrentDeviceIdChanged (needs a security level),
         // EmulatePCDeviceWithResolution (needs a security level),
         // GetCurrentDeviceId (needs a security level), GetCurrentOrientation (needs a security level),
-        // HasDeviceWithId (needs a security level), OrientationChanged (event),
+        // HasDeviceWithId (needs a security level), OrientationChanged (needs a security level),
         // SetCurrentDeviceId (needs a security level), SetCurrentOrientation (needs a security level).
     }
 
     @service class StudioDeviceSimulatorService : Instance {
-        // Skipped: ConfigurationChanged (event), CreateDeviceAsync (needs a security level),
-        // GetDeviceAsync (needs a security level), GetDeviceInfoAsync (needs a security level),
-        // GetDeviceListAsync (needs a security level), GetOrientationAsync (needs a security level),
-        // GetPixelDensityAsync (needs a security level), GetResolutionAsync (needs a security level),
-        // GetScalingModeAsync (needs a security level), RemoveDeviceAsync (needs a security level),
-        // SetDeviceAsync (needs a security level), SetOrientationAsync (needs a security level),
-        // SetPixelDensityAsync (needs a security level), SetResolutionAsync (needs a security level),
-        // SetScalingModeAsync (needs a security level), StopSimulationAsync (needs a security level),
-        // UpdateDeviceAsync (needs a security level).
+        // Skipped: ConfigurationChanged (needs a security level),
+        // CreateDeviceAsync (needs a security level), GetDeviceAsync (needs a security level),
+        // GetDeviceInfoAsync (needs a security level), GetDeviceListAsync (needs a security level),
+        // GetOrientationAsync (needs a security level), GetPixelDensityAsync (needs a security level),
+        // GetResolutionAsync (needs a security level), GetScalingModeAsync (needs a security level),
+        // RemoveDeviceAsync (needs a security level), SetDeviceAsync (needs a security level),
+        // SetOrientationAsync (needs a security level), SetPixelDensityAsync (needs a security level),
+        // SetResolutionAsync (needs a security level), SetScalingModeAsync (needs a security level),
+        // StopSimulationAsync (needs a security level), UpdateDeviceAsync (needs a security level).
     }
 
     class StudioObjectBase : Instance {
@@ -7872,9 +8207,10 @@
 
     @service class StudioPublishService : Instance {
         // Skipped: ClearUploadNames (needs a security level),
-        // CloseAfterPublish (needs a security level), GameNameUpdated (event),
-        // GamePublishCancelled (event), GamePublishFinished (event), OnPublishAttempt (event),
-        // OnSaveOrPublishPlaceToRoblox (event), PublishAs (needs a security level),
+        // CloseAfterPublish (needs a security level), GameNameUpdated (needs a security level),
+        // GamePublishCancelled (needs a security level), GamePublishFinished (needs a security level),
+        // OnPublishAttempt (needs a security level),
+        // OnSaveOrPublishPlaceToRoblox (needs a security level), PublishAs (needs a security level),
         // PublishLocked (needs a security level), PublishThenTurnOnTeamCreate (needs a security level),
         // RefreshDocumentDisplayName (needs a security level),
         // RegisterPublishHold (needs a security level),
@@ -7917,14 +8253,17 @@
         // GizmoRaycast (needs a security level), HasInternalPermission (needs a security level),
         // HoverInstance (needs a security level), InstalledPluginData (needs a security level),
         // IsPluginInstalled (needs a security level), IsPluginUpToDate (needs a security level),
-        // OnImportFromRoblox (event), OnOpenGameSettings (event), OnOpenManagePackagePlugin (event),
-        // OnPluginInstalledFromToolbox (event), OnPluginInstalledFromWeb (event),
-        // OnPublishAsPlugin (event), OnSaveToRoblox (event),
+        // OnImportFromRoblox (needs a security level), OnOpenGameSettings (needs a security level),
+        // OnOpenManagePackagePlugin (needs a security level),
+        // OnPluginInstalledFromToolbox (needs a security level),
+        // OnPluginInstalledFromWeb (needs a security level),
+        // OnPublishAsPlugin (needs a security level), OnSaveToRoblox (needs a security level),
         // OpenInBrowser_DONOTUSE (needs a security level),
         // PivotSnapToGeometry (needs a security level), PromptImportFile (needs a security level),
         // PromptImportFileAsync (needs a security level), PromptImportFiles (needs a security level),
-        // PromptImportFilesAsync (needs a security level), PromptTransformPluginCheckEnable (event),
-        // SaveLocallyAsComplete (event), Secrets (needs a security level),
+        // PromptImportFilesAsync (needs a security level),
+        // PromptTransformPluginCheckEnable (needs a security level),
+        // SaveLocallyAsComplete (needs a security level), Secrets (needs a security level),
         // SetPluginEnabled (needs a security level), ShowPublishToRoblox (needs a security level),
         // ShowWeldDetails (needs a security level), TryInstallPlugin (needs a security level),
         // UninstallPlugin (needs a security level), UpdatePluginManagement (needs a security level).
@@ -7959,7 +8298,7 @@
         @thread_safety(Unsafe) fn GetStyleRules() -> Array<Instance>;
         @thread_safety(Unsafe) fn InsertStyleRule(rule: StyleRule, priority: Int?);
         @thread_safety(Unsafe) fn SetStyleRules(rules: Array<Instance>);
-        // Skipped: StyleRulesChanged (event).
+        @thread_safety(Unsafe) let StyleRulesChanged: Signal;
     }
 
     @creatable class StyleRule : StyleBase {
@@ -7971,7 +8310,7 @@
         // GetPropertyResolved (needs a security level), GetPropertyTransitions (unbound type),
         // SetDefaultPropertyTransition (unbound type), SetProperties (unbound type),
         // SetProperty (unbound type), SetPropertyTransition (unbound type),
-        // SetPropertyTransitions (unbound type), StyleRulePropertyChanged (event).
+        // SetPropertyTransitions (unbound type), StyleRulePropertyChanged (needs a security level).
     }
 
     @creatable class StyleSheet : StyleBase {
@@ -8021,7 +8360,7 @@
     }
 
     @service class SystemThemeService : Instance {
-        // Skipped: OnLuaThemeUpdated (event), getSystemTheme (needs a security level),
+        // Skipped: OnLuaThemeUpdated (needs a security level), getSystemTheme (needs a security level),
         // getSystemThemeAsync (needs a security level),
         // isSystemThemeAvailable (needs a security level), setAppIcon (needs a security level),
         // setClassicThemeActive (needs a security level), setTheme (needs a security level).
@@ -8038,16 +8377,18 @@
         @thread_safety(ReadSafe) let mut AutoAssignable: Bool;
         @deprecated @thread_safety(ReadSafe) let mut AutoColorCharacters: Bool;
         @thread_safety(Safe) fn GetPlayers() -> Array<Instance>;
+        @thread_safety(Unsafe) let PlayerAdded: Signal<Player>;
+        @thread_safety(Unsafe) let PlayerRemoved: Signal<Player>;
         @deprecated @thread_safety(ReadSafe) let mut Score: Int;
         @thread_safety(ReadSafe) let mut TeamColor: BrickColor;
-        // Skipped: ChildOrder (needs a security level), PlayerAdded (event), PlayerRemoved (event).
+        // Skipped: ChildOrder (needs a security level).
     }
 
     @service class TeamCreateData : Instance {
     }
 
     @service class TeamCreatePublishService : Instance {
-        // Skipped: TeamCreateErrorStatus (event).
+        // Skipped: TeamCreateErrorStatus (needs a security level).
     }
 
     @service class TeamCreateService : Instance {
@@ -8083,17 +8424,20 @@
     @service class TeleportService : Instance {
         @deprecated @thread_safety(ReadSafe) let mut CustomizedTeleportUI: Bool;
         @thread_safety(Unsafe) fn GetArrivingTeleportGui() -> Instance?;
+        @thread_safety(Unsafe) let LocalPlayerArrivedFromTeleport: Signal<Player, Unknown>;
         @yields @thread_safety(Unsafe) fn PromptExperienceDetailsAsync(player: Player, universeId: Int) -> Enum.PromptExperienceDetailsResult;
         @thread_safety(Unsafe) fn SetTeleportGui(gui: Instance);
         @yields @thread_safety(Unsafe) fn TeleportAsync(placeId: Int, players: Array<Instance>, teleportOptions: Instance? = nil) -> Instance?;
+        @thread_safety(Unsafe) let TeleportInitFailed: Signal<Player, Enum.TeleportResult, String, Number, TeleportOptions>;
         // Skipped: Block (needs a security level), GetLocalPlayerTeleportData (unbound type),
         // GetPlayerPlaceInstanceAsync (unbound type), GetTeleportSetting (unbound type),
-        // GetThirdPartyTeleportInfo (needs a security level), LocalPlayerArrivedFromTeleport (event),
-        // MenuTeleportAttempt (event), OpenExperienceDetailsPrompt (event),
+        // GetThirdPartyTeleportInfo (needs a security level),
+        // MenuTeleportAttempt (needs a security level),
+        // OpenExperienceDetailsPrompt (needs a security level),
         // PromptExperienceDetailsCompleted (needs a security level),
-        // ReconnectTeleportInitFailed (event), ReserveServer (unbound type),
+        // ReconnectTeleportInitFailed (needs a security level), ReserveServer (unbound type),
         // ReserveServerAsync (unbound type), SetTeleportSetting (unbound type),
-        // Teleport (unbound type), TeleportCancel (needs a security level), TeleportInitFailed (event),
+        // Teleport (unbound type), TeleportCancel (needs a security level),
         // TeleportPartyAsync (unbound type), TeleportReconnect (needs a security level),
         // TeleportSwitchServer (needs a security level), TeleportToPlaceInstance (unbound type),
         // TeleportToPrivateServer (unbound type), TeleportToSpawnByName (unbound type),
@@ -8150,6 +8494,8 @@
         @thread_safety(Unsafe) fn Require(condition: Bool, description: String, source: Instance? = nil, line: Int = 0);
         @thread_safety(Unsafe) fn ResetTestControl(providerName: String, controlName: String);
         @thread_safety(Unsafe) fn ResetTestRegistry();
+        @thread_safety(Unsafe) let ServerCollectConditionalResult: Signal<Bool, String, Instance, Number>;
+        @thread_safety(Unsafe) let ServerCollectResult: Signal<String, Instance, Number>;
         @thread_safety(Unsafe) fn SignalProfilingStop(target: String = "");
         @thread_safety(ReadSafe) let mut SimulateSecondsLag: Number;
         @thread_safety(Unsafe) fn StartTestSession();
@@ -8166,15 +8512,14 @@
         // CreateExtraAssetsFileFromPropertySet (needs a security level),
         // FetchExtraAssets (needs a security level), FetchTestControlsAsync (unbound type),
         // GetTestControlSchema (unbound type), GetTestControls (unbound type),
-        // ListTests (unbound type), RegisterSuite (unbound type), RegisterTest (unbound data type),
+        // ListTests (unbound type), RegisterSuite (unbound type), RegisterTest (function type),
         // RegisterTestLegacy (unbound type), RequestValidationAsync (unbound type),
         // Run (needs a security level), RunAsync (needs a security level),
-        // RunTestsAsync (unbound type), ScopeTime (unbound type),
-        // ServerCollectConditionalResult (event), ServerCollectResult (event),
-        // SetTestControl (unbound type), SignalProfilingCapture (unbound type),
-        // SignalProfilingStart (unbound type), StartAudioCaptureAsync (unbound type),
-        // StartVideoCaptureAsync (unbound type), StopAudioCaptureAsync (unbound type),
-        // StopVideoCaptureAsync (unbound type), TestRegistryChanged (event),
+        // RunTestsAsync (unbound type), ScopeTime (unbound type), SetTestControl (unbound type),
+        // SignalProfilingCapture (unbound type), SignalProfilingStart (unbound type),
+        // StartAudioCaptureAsync (unbound type), StartVideoCaptureAsync (unbound type),
+        // StopAudioCaptureAsync (unbound type), StopVideoCaptureAsync (unbound type),
+        // TestRegistryChanged (event missing from the definitions),
         // TranscodePropertySet (needs a security level), getTestSessionProviderStats (unbound type).
     }
 
@@ -8185,12 +8530,13 @@
         @thread_safety(ReadSafe) let mut AddPlayersOnJoin: Bool;
         @thread_safety(ReadSafe) let DirectChatRequester: Player?;
         @thread_safety(Unsafe) fn DisplaySystemMessage(systemMessage: String, metadata: String = "") -> TextChatMessage?;
+        @thread_safety(Unsafe) let MessageReceived: Signal<TextChatMessage>;
         @yields @thread_safety(Unsafe) fn SendAsync(message: String, metadata: String = "") -> TextChatMessage?;
         @thread_safety(Unsafe) fn SetDirectChatRequester(requester: Player);
         // Skipped: AddUserAsync (unbound type), IsDefaultTextChannel (needs a security level),
-        // MessageReceived (event), OnIncomingMessage (callback),
-        // SendDictatedSpeechAsync (needs a security level), SendInternalAsync (needs a security level),
-        // SendPresetAsync (needs a security level), ShouldDeliverCallback (callback).
+        // OnIncomingMessage (callback), SendDictatedSpeechAsync (needs a security level),
+        // SendInternalAsync (needs a security level), SendPresetAsync (needs a security level),
+        // ShouldDeliverCallback (callback).
     }
 
     @creatable class TextChatCommand : Instance {
@@ -8198,7 +8544,7 @@
         @thread_safety(ReadSafe) let mut Enabled: Bool;
         @thread_safety(ReadSafe) let mut PrimaryAlias: String;
         @thread_safety(ReadSafe) let mut SecondaryAlias: String;
-        // Skipped: Triggered (event).
+        @thread_safety(Unsafe) let Triggered: Signal<TextSource, String>;
     }
 
     class TextChatConfigurations : Instance {
@@ -8328,6 +8674,7 @@
     }
 
     @service class TextChatService : Instance {
+        @thread_safety(Unsafe) let BubbleDisplayed: Signal<Instance, TextChatMessage>;
         @yields @thread_safety(Unsafe) fn CanUserChatAsync(userId: User) -> Bool;
         @yields @thread_safety(Unsafe) fn CanUsersChatAsync(userIdFrom: User, userIdTo: User) -> Bool;
         @thread_safety(ReadSafe) let mut ChatTranslationEnabled: Bool;
@@ -8335,19 +8682,23 @@
         @thread_safety(ReadSafe) let mut CreateDefaultCommands: Bool;
         @thread_safety(ReadSafe) let mut CreateDefaultTextChannels: Bool;
         @thread_safety(Unsafe) fn DisplayBubble(partOrCharacter: Instance, message: String);
-        // Skipped: BubbleDisplayed (event), CanUsersDirectChatAsync (unbound type),
-        // CanUsersWhisperAsync (needs a security level), ChatActionReceived (event),
+        @thread_safety(Unsafe) let MessageReceived: Signal<TextChatMessage>;
+        @thread_safety(Unsafe) let SendingMessage: Signal<TextChatMessage>;
+        // Skipped: CanUsersDirectChatAsync (unbound type),
+        // CanUsersWhisperAsync (needs a security level), ChatActionReceived (needs a security level),
         // ChatIsLoaded (needs a security level), ChatTranslationFTUXShown (needs a security level),
-        // ChatTranslationToggleEnabled (needs a security level), CoreMessageReceived (event),
-        // ExpChatFeatureValueChanged (event), GetChatGroupsAsync (unbound type),
+        // ChatTranslationToggleEnabled (needs a security level),
+        // CoreMessageReceived (needs a security level),
+        // ExpChatFeatureValueChanged (needs a security level), GetChatGroupsAsync (unbound type),
         // GetChatableUserCountAsync (needs a security level), GetPresetsAsync (needs a security level),
         // GetTextChannelWindows (needs a security level),
         // HasAllocatedUniverseChatContext (needs a security level),
         // HasSeenDeprecationDialog (needs a security level),
         // IsLegacyChatDisabled (needs a security level),
-        // IsProtectedChatEnabled (needs a security level), MessageReceived (event),
-        // OnBubbleAdded (callback), OnChatWindowAdded (callback), OnIncomingMessage (callback),
-        // OnIncomingMessageEvent (event), OnUserChatSettingUpdateAsync (needs a security level),
+        // IsProtectedChatEnabled (needs a security level), OnBubbleAdded (callback),
+        // OnChatWindowAdded (callback), OnIncomingMessage (callback),
+        // OnIncomingMessageEvent (needs a security level),
+        // OnUserChatSettingUpdateAsync (needs a security level),
         // PlatformIntegratedChat (needs a security level),
         // SendDictatedSpeechUniverseChatAsync (needs a security level),
         // SendEnableChatButtonClicked (needs a security level),
@@ -8358,10 +8709,13 @@
         // SendExpChatWindowStatusChange (needs a security level),
         // SendTextChatCommandClientSent (needs a security level),
         // SendUniverseChatMessageAsync (needs a security level),
-        // SendUniverseChatPresetAsync (needs a security level), SendingMessage (event),
-        // SendingUniverseChatMessage (event), TextChannelWindowAdded (event),
-        // TextChannelWindowRemoved (event), UniverseChatChannelAllocated (event),
-        // UniverseChatMessageReceived (event), UserMessageIntentSent (event),
+        // SendUniverseChatPresetAsync (needs a security level),
+        // SendingUniverseChatMessage (needs a security level),
+        // TextChannelWindowAdded (needs a security level),
+        // TextChannelWindowRemoved (needs a security level),
+        // UniverseChatChannelAllocated (needs a security level),
+        // UniverseChatMessageReceived (needs a security level),
+        // UserMessageIntentSent (needs a security level),
         // setModerationModeEnabled (needs a security level).
     }
 
@@ -8408,8 +8762,9 @@
     @service class TextureGenerationService : Instance {
         // Skipped: CancelGenerationRequest (needs a security level),
         // CreatePartGroup (needs a security level), GenerateTexture (needs a security level),
-        // GenerationNotificationSignal (event), GetQuotasAsync (needs a security level),
-        // PreviewNotificationSignal (event), PreviewTexture (needs a security level).
+        // GenerationNotificationSignal (needs a security level),
+        // GetQuotasAsync (needs a security level), PreviewNotificationSignal (needs a security level),
+        // PreviewTexture (needs a security level).
     }
 
     class TextureGenerationUnwrappingRequest : Instance {
@@ -8417,7 +8772,7 @@
     }
 
     @service class ThirdPartyUserService : Instance {
-        // Skipped: ActiveUserSignedOut (event),
+        // Skipped: ActiveUserSignedOut (needs a security level),
         // FriendCommunicationRestrictionStatus (needs a security level),
         // GetUserPlatformName (needs a security level),
         // GetVoiceChatRestrictionStatus (needs a security level),
@@ -8460,7 +8815,7 @@
         @thread_safety(ReadSafe) let mut VideoExtrapolationMode: Enum.TrackerExtrapolationFlagMode;
         @thread_safety(ReadSafe) let mut VideoLodMode: Enum.TrackerLodValueMode;
         @thread_safety(ReadSafe) let mut VideoMode: Enum.TrackerLodFlagMode;
-        // Skipped: UpdateState (event), getExtrapolation (needs a security level),
+        // Skipped: UpdateState (needs a security level), getExtrapolation (needs a security level),
         // getVideoLod (needs a security level), isAudioEnabled (needs a security level),
         // isVideoEnabled (needs a security level).
     }
@@ -8506,10 +8861,10 @@
 
     class TweenBase : Instance {
         @thread_safety(Unsafe) fn Cancel();
+        @thread_safety(Unsafe) let Completed: Signal<Enum.PlaybackState>;
         @thread_safety(Unsafe) fn Pause();
         @thread_safety(Unsafe) fn Play();
         @thread_safety(ReadSafe) let PlaybackState: Enum.PlaybackState;
-        // Skipped: Completed (event).
     }
 
     @creatable class Tween : TweenBase {
@@ -8635,9 +8990,12 @@
         @thread_safety(ReadSafe) let mut CursorIcon: String;
         @thread_safety(ReadSafe) let mut CursorIconContent: String;
         @thread_safety(ReadSafe) let mut DragAxis: Vector2;
+        @thread_safety(Unsafe) let DragContinue: Signal<Vector2>;
+        @thread_safety(Unsafe) let DragEnd: Signal<Vector2>;
         @thread_safety(ReadSafe) let mut DragRelativity: Enum.UIDragDetectorDragRelativity;
         @thread_safety(ReadSafe) let mut DragRotation: Number;
         @thread_safety(ReadSafe) let mut DragSpace: Enum.UIDragDetectorDragSpace;
+        @thread_safety(Unsafe) let DragStart: Signal<Vector2>;
         @thread_safety(ReadSafe) let mut DragStyle: Enum.UIDragDetectorDragStyle;
         @thread_safety(ReadSafe) let mut DragUDim2: UDim2;
         @thread_safety(ReadSafe) let mut Enabled: Bool;
@@ -8653,8 +9011,7 @@
         @thread_safety(ReadSafe) let mut SelectionModeDragSpeed: UDim2;
         @thread_safety(ReadSafe) let mut SelectionModeRotateSpeed: Number;
         @thread_safety(ReadSafe) let mut UIDragSpeedAxisMapping: Enum.UIDragSpeedAxisMapping;
-        // Skipped: AddConstraintFunction (unbound data type), DragContinue (event), DragEnd (event),
-        // DragStart (event), SetDragStyleFunction (unbound data type).
+        // Skipped: AddConstraintFunction (function type), SetDragStyleFunction (function type).
     }
 
     @creatable class UIFlexItem : UIComponent {
@@ -8685,7 +9042,7 @@
         @thread_safety(ReadSafe) let mut HorizontalAlignment: Enum.HorizontalAlignment;
         @thread_safety(ReadSafe) let mut SortOrder: Enum.SortOrder;
         @thread_safety(ReadSafe) let mut VerticalAlignment: Enum.VerticalAlignment;
-        // Skipped: SetCustomSortFunction (unbound data type).
+        // Skipped: SetCustomSortFunction (function type).
     }
 
     @creatable class UIGridLayout : UIGridStyleLayout {
@@ -8716,11 +9073,13 @@
         @thread_safety(Unsafe) fn JumpToIndex(index: Int);
         @thread_safety(Unsafe) fn Next();
         @thread_safety(ReadSafe) let mut Padding: UDim;
+        @thread_safety(Unsafe) let PageEnter: Signal<Instance>;
+        @thread_safety(Unsafe) let PageLeave: Signal<Instance>;
         @thread_safety(Unsafe) fn Previous();
         @thread_safety(ReadSafe) let mut ScrollWheelInputEnabled: Bool;
+        @thread_safety(Unsafe) let Stopped: Signal<Instance>;
         @thread_safety(ReadSafe) let mut TouchInputEnabled: Bool;
         @thread_safety(ReadSafe) let mut TweenTime: Number;
-        // Skipped: PageEnter (event), PageLeave (event), Stopped (event).
     }
 
     @creatable class UITableLayout : UIGridStyleLayout {
@@ -8785,6 +9144,7 @@
         @thread_safety(ReadSafe) let mut ComputerCameraMovementMode: Enum.ComputerCameraMovementMode;
         @thread_safety(ReadSafe) let mut ComputerMovementMode: Enum.ComputerMovementMode;
         @thread_safety(ReadSafe) let mut ControlMode: Enum.ControlMode;
+        @thread_safety(Unsafe) let FullscreenChanged: Signal<Bool>;
         @thread_safety(ReadSafe) let mut GamepadCameraSensitivity: Number;
         @thread_safety(Unsafe) fn GetCameraYInvertValue() -> Int;
         @thread_safety(Unsafe) fn GetOnboardingCompleted(onboardingId: String) -> Bool;
@@ -8798,6 +9158,7 @@
         @thread_safety(Unsafe) fn SetCameraYInvertVisible();
         @thread_safety(Unsafe) fn SetGamepadCameraSensitivityVisible();
         @thread_safety(Unsafe) fn SetOnboardingCompleted(onboardingId: String);
+        @thread_safety(Unsafe) let StudioModeChanged: Signal<Bool>;
         @thread_safety(ReadSafe) let mut TouchCameraMovementMode: Enum.TouchCameraMovementMode;
         @thread_safety(ReadSafe) let mut TouchMovementMode: Enum.TouchMovementMode;
         @thread_safety(ReadSafe) let VRSmoothRotationEnabled: Bool;
@@ -8809,9 +9170,8 @@
         // ChatTranslationLocale (needs a security level),
         // ChatTranslationToggleEnabled (needs a security level), ChatVisible (needs a security level),
         // DefaultCameraID (needs a security level), FramerateCap (needs a security level),
-        // Fullscreen (needs a security level), FullscreenChanged (event),
-        // GetDefaultFramerateCap (needs a security level), GetTutorialState (needs a security level),
-        // GraphicsOptimizationMode (needs a security level),
+        // Fullscreen (needs a security level), GetDefaultFramerateCap (needs a security level),
+        // GetTutorialState (needs a security level), GraphicsOptimizationMode (needs a security level),
         // GraphicsQualityLevel (needs a security level), HapticStrength (needs a security level),
         // HasEverUsedVR (needs a security level), IsUsingCameraYInverted (needs a security level),
         // IsUsingGamepadCameraSensitivity (needs a security level),
@@ -8825,14 +9185,14 @@
         // OnScreenProfilerEnabled (needs a security level),
         // OnboardingsCompleted (needs a security level), PartyVoiceVolume (needs a security level),
         // PeoplePageLayout (needs a security level), PerformanceStatsVisible (needs a security level),
-        // PerformanceStatsVisibleChanged (event), PlayerHeight (needs a security level),
-        // PlayerListVisible (needs a security level), PlayerNamesEnabled (needs a security level),
-        // PreferredTextSize (needs a security level), PreferredTransparency (needs a security level),
-        // QualityResetLevel (needs a security level), ReadAloud (needs a security level),
-        // ReducedMotion (needs a security level), ResetOnboardingCompleted (needs a security level),
-        // SetTutorialState (needs a security level), StartMaximized (not scriptable),
-        // StartScreenPosition (not scriptable), StartScreenSize (not scriptable),
-        // StudioModeChanged (event), StudioPreferredTextSize (needs a security level),
+        // PerformanceStatsVisibleChanged (needs a security level),
+        // PlayerHeight (needs a security level), PlayerListVisible (needs a security level),
+        // PlayerNamesEnabled (needs a security level), PreferredTextSize (needs a security level),
+        // PreferredTransparency (needs a security level), QualityResetLevel (needs a security level),
+        // ReadAloud (needs a security level), ReducedMotion (needs a security level),
+        // ResetOnboardingCompleted (needs a security level), SetTutorialState (needs a security level),
+        // StartMaximized (not scriptable), StartScreenPosition (not scriptable),
+        // StartScreenSize (not scriptable), StudioPreferredTextSize (needs a security level),
         // UIScaleMultiplierHundredths (needs a security level),
         // UiNavigationKeyBindEnabled (needs a security level),
         // UsedCoreGuiIsVisibleToggle (needs a security level),
@@ -8849,6 +9209,11 @@
 
     @service class UserInputService : Instance {
         @thread_safety(ReadSafe) let AccelerometerEnabled: Bool;
+        @thread_safety(Unsafe) let DeviceAccelerationChanged: Signal<InputObject>;
+        @thread_safety(Unsafe) let DeviceGravityChanged: Signal<InputObject>;
+        @thread_safety(Unsafe) let DeviceRotationChanged: Signal<InputObject, CFrame>;
+        @thread_safety(Unsafe) let GamepadConnected: Signal<Enum.UserInputType>;
+        @thread_safety(Unsafe) let GamepadDisconnected: Signal<Enum.UserInputType>;
         @thread_safety(ReadSafe) let GamepadEnabled: Bool;
         @thread_safety(Unsafe) fn GamepadSupports(gamepadNum: Enum.UserInputType, gamepadKeyCode: Enum.KeyCode) -> Bool;
         @thread_safety(Unsafe) fn GetDeviceAcceleration() -> InputObject?;
@@ -8865,11 +9230,16 @@
         @thread_safety(Unsafe) fn GetStringForKeyCode(keyCode: Enum.KeyCode, format: Enum.KeyCodeStringFormat? = nil) -> String;
         @deprecated @thread_safety(Unsafe) fn GetUserCFrame(type_: Enum.UserCFrame) -> CFrame;
         @thread_safety(ReadSafe) let GyroscopeEnabled: Bool;
+        @thread_safety(Unsafe) let InputBegan: Signal<InputObject, Bool>;
+        @thread_safety(Unsafe) let InputChanged: Signal<InputObject, Bool>;
+        @thread_safety(Unsafe) let InputEnded: Signal<InputObject, Bool>;
         @thread_safety(Unsafe) fn IsGamepadButtonDown(gamepadNum: Enum.UserInputType, gamepadKeyCode: Enum.KeyCode) -> Bool;
         @thread_safety(Unsafe) fn IsKeyDown(keyCode: Enum.KeyCode) -> Bool;
         @thread_safety(Unsafe) fn IsMouseButtonPressed(mouseButton: Enum.UserInputType) -> Bool;
         @thread_safety(Unsafe) fn IsNavigationGamepad(gamepadEnum: Enum.UserInputType) -> Bool;
+        @thread_safety(Unsafe) let JumpRequest: Signal;
         @thread_safety(ReadSafe) let KeyboardEnabled: Bool;
+        @thread_safety(Unsafe) let LastInputTypeChanged: Signal<Enum.UserInputType>;
         @deprecated @thread_safety(ReadSafe) let mut ModalEnabled: Bool;
         @thread_safety(ReadSafe) let mut MouseBehavior: Enum.MouseBehavior;
         @thread_safety(ReadSafe) let mut MouseDeltaSensitivity: Number;
@@ -8880,31 +9250,40 @@
         @thread_safety(ReadSafe) let OnScreenKeyboardPosition: Vector2;
         @thread_safety(ReadSafe) let OnScreenKeyboardSize: Vector2;
         @thread_safety(ReadSafe) let OnScreenKeyboardVisible: Bool;
+        @thread_safety(Unsafe) let PointerAction: Signal<Number, Vector2, Number, Bool>;
         @thread_safety(ReadSafe) let PreferredInput: Enum.PreferredInput;
         @thread_safety(Unsafe) fn RecenterUserHeadCFrame();
         @thread_safety(Unsafe) fn SetNavigationGamepad(gamepadEnum: Enum.UserInputType, enabled: Bool);
+        @thread_safety(Unsafe) let TextBoxFocusReleased: Signal<TextBox>;
+        @thread_safety(Unsafe) let TextBoxFocused: Signal<TextBox>;
+        @thread_safety(Unsafe) let TouchDrag: Signal<Enum.SwipeDirection, Number, Bool>;
         @thread_safety(ReadSafe) let TouchEnabled: Bool;
+        @thread_safety(Unsafe) let TouchEnded: Signal<InputObject, Bool>;
+        @thread_safety(Unsafe) let TouchLongPress: Signal<Array<Vector2>, Enum.UserInputState, Bool>;
+        @thread_safety(Unsafe) let TouchMoved: Signal<InputObject, Bool>;
+        @thread_safety(Unsafe) let TouchPan: Signal<Array<Vector2>, Vector2, Vector2, Enum.UserInputState, Bool>;
+        @thread_safety(Unsafe) let TouchPinch: Signal<Array<Vector2>, Number, Number, Enum.UserInputState, Bool>;
+        @thread_safety(Unsafe) let TouchRotate: Signal<Array<Vector2>, Number, Number, Enum.UserInputState, Bool>;
+        @thread_safety(Unsafe) let TouchStarted: Signal<InputObject, Bool>;
+        @thread_safety(Unsafe) let TouchSwipe: Signal<Enum.SwipeDirection, Number, Bool>;
+        @thread_safety(Unsafe) let TouchTap: Signal<Array<Vector2>, Bool>;
+        @thread_safety(Unsafe) let TouchTapInWorld: Signal<Vector2, Bool>;
         @deprecated @thread_safety(ReadSafe) let UserHeadCFrame: CFrame;
         @thread_safety(ReadSafe) let VREnabled: Bool;
+        @thread_safety(Unsafe) let WindowFocusReleased: Signal;
+        @thread_safety(Unsafe) let WindowFocused: Signal;
         // Skipped: BottomBarSize (needs a security level), CreateVirtualInput (unbound class),
-        // CreateVirtualInputForPluginGuiId (needs a security level), DeviceAccelerationChanged (event),
-        // DeviceGravityChanged (event), DeviceRotationChanged (event), GamepadConnected (event),
-        // GamepadDisconnected (event), GetConnectedGamepads (unbound type),
-        // GetDeviceLevel (needs a security level), GetDeviceRotation (unbound type),
-        // GetDeviceType (needs a security level), GetNavigationGamepads (unbound type),
-        // GetPasteText (needs a security level), GetPlatform (needs a security level),
-        // GetSupportedGamepadKeyCodes (unbound type), InputBegan (event), InputChanged (event),
-        // InputEnded (event), JumpRequest (event), LastInputTypeChanged (event),
+        // CreateVirtualInputForPluginGuiId (needs a security level),
+        // GetConnectedGamepads (unbound type), GetDeviceLevel (needs a security level),
+        // GetDeviceRotation (unbound type), GetDeviceType (needs a security level),
+        // GetNavigationGamepads (unbound type), GetPasteText (needs a security level),
+        // GetPlatform (needs a security level), GetSupportedGamepadKeyCodes (unbound type),
         // LegacyInputEventsEnabled (needs a security level), NavBarSize (needs a security level),
         // OnScreenKeyboardAnimationDuration (needs a security level),
-        // OverrideMouseIconBehavior (needs a security level), PointerAction (event),
-        // RightBarSize (needs a security level), SendAppUISizes (needs a security level),
-        // StatusBarSize (needs a security level), StatusBarTapped (event),
-        // TextBoxFocusReleased (event), TextBoxFocused (event), TouchDrag (event), TouchEnded (event),
-        // TouchLongPress (event), TouchMoved (event), TouchPan (event), TouchPinch (event),
-        // TouchRotate (event), TouchScreenEnabled (needs a security level), TouchStarted (event),
-        // TouchSwipe (event), TouchTap (event), TouchTapInWorld (event), UserCFrameChanged (event),
-        // WindowFocusReleased (event), WindowFocused (event).
+        // OverrideMouseIconBehavior (needs a security level), RightBarSize (needs a security level),
+        // SendAppUISizes (needs a security level), StatusBarSize (needs a security level),
+        // StatusBarTapped (needs a security level), TouchScreenEnabled (needs a security level),
+        // UserCFrameChanged (event missing from the definitions).
     }
 
     @service class UserService : Instance {
@@ -8922,19 +9301,22 @@
         @thread_safety(Unsafe) fn GetUserCFrameEnabled(type_: Enum.UserCFrame) -> Bool;
         @thread_safety(ReadSafe) let mut GuiInputUserCFrame: Enum.UserCFrame;
         @thread_safety(ReadSafe) let mut LaserPointer: Enum.VRLaserPointerMode;
+        @thread_safety(Unsafe) let NavigationRequested: Signal<CFrame, Enum.UserCFrame>;
         @thread_safety(Unsafe) fn RecenterUserHeadCFrame();
         @thread_safety(Unsafe) fn RequestNavigation(cframe: CFrame, inputUserCFrame: Enum.UserCFrame);
         @thread_safety(Unsafe) fn SetTouchpadMode(pad: Enum.VRTouchpad, mode: Enum.VRTouchpadMode);
         @thread_safety(ReadSafe) let ThirdPersonFollowCamEnabled: Bool;
+        @thread_safety(Unsafe) let TouchpadModeChanged: Signal<Enum.VRTouchpad, Enum.VRTouchpadMode>;
+        @thread_safety(Unsafe) let UserCFrameChanged: Signal<Enum.UserCFrame, CFrame>;
+        @thread_safety(Unsafe) let UserCFrameEnabled: Signal<Enum.UserCFrame, Bool>;
         @thread_safety(ReadSafe) let VREnabled: Bool;
         // Skipped: DidPointerHit (needs a security level), IsMaquettes (needs a security level),
         // IsVRAppBuild (needs a security level), LaserDistance (needs a security level),
-        // LaserPointerTriggered (event), NavigationRequested (event),
-        // PointerHitCFrame (needs a security level), PresentationMode (needs a security level),
-        // QuestASWState (needs a security level), QuestDisplayRefreshRate (needs a security level),
-        // TouchpadModeChanged (event), UserCFrameChanged (event), UserCFrameEnabled (event),
-        // VRDeviceAvailable (needs a security level), VRDeviceName (needs a security level),
-        // VRSessionActive (needs a security level), VRSessionState (needs a security level).
+        // LaserPointerTriggered (needs a security level), PointerHitCFrame (needs a security level),
+        // PresentationMode (needs a security level), QuestASWState (needs a security level),
+        // QuestDisplayRefreshRate (needs a security level), VRDeviceAvailable (needs a security level),
+        // VRDeviceName (needs a security level), VRSessionActive (needs a security level),
+        // VRSessionState (needs a security level).
     }
 
     @service class VRStatusService : Instance {
@@ -8944,73 +9326,85 @@
     }
 
     @creatable class BinaryStringValue : ValueBase {
-        // Skipped: Changed (event).
+        // Skipped: Changed (unbound type).
     }
 
     @creatable class BoolValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Bool>;
         @thread_safety(ReadSafe) let mut Value: Bool;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class BrickColorValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<BrickColor>;
         @thread_safety(ReadSafe) let mut Value: BrickColor;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class CFrameValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<CFrame>;
         @thread_safety(ReadSafe) let mut Value: CFrame;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class Color3Value : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Color3>;
         @thread_safety(ReadSafe) let mut Value: Color3;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable @deprecated class DoubleConstrainedValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Number>;
         @thread_safety(ReadSafe) let mut ConstrainedValue: Number;
         @thread_safety(ReadSafe) let mut MaxValue: Number;
         @thread_safety(ReadSafe) let mut MinValue: Number;
         @thread_safety(ReadSafe) let mut Value: Number;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable @deprecated class IntConstrainedValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Number>;
         @thread_safety(ReadSafe) let mut ConstrainedValue: Int;
         @thread_safety(ReadSafe) let mut MaxValue: Int;
         @thread_safety(ReadSafe) let mut MinValue: Int;
         @thread_safety(ReadSafe) let mut Value: Int;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class IntValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Number>;
         @thread_safety(ReadSafe) let mut Value: Int;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class NumberValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Number>;
         @thread_safety(ReadSafe) let mut Value: Number;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class ObjectValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Instance?>;
         @thread_safety(ReadSafe) let mut Value: Instance?;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class RayValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Ray>;
         @thread_safety(ReadSafe) let mut Value: Ray;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class StringValue : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let mut Value: String;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class Vector3Value : ValueBase {
+        @thread_safety(Unsafe) let Changed: Signal<Vector3>;
         @thread_safety(ReadSafe) let mut Value: Vector3;
-        // Skipped: Changed (event), changed (event).
+        // Skipped: changed (event missing from the definitions).
     }
 
     @creatable class ValueCurve : Instance {
@@ -9037,8 +9431,9 @@
     @service class VideoCaptureService : Instance {
         @thread_safety(Unsafe) fn ClearMockInput();
         // Skipped: Active (needs a security level), CameraID (needs a security level),
-        // DevicesChanged (event), Error (event), GetCameraDevices (needs a security level),
-        // SetMockInputAsync (unbound type), Started (event), Stopped (event).
+        // DevicesChanged (needs a security level), Error (needs a security level),
+        // GetCameraDevices (needs a security level), SetMockInputAsync (unbound type),
+        // Started (needs a security level), Stopped (needs a security level).
     }
 
     @creatable class VideoDeviceInput : Instance {
@@ -9049,6 +9444,8 @@
     }
 
     @creatable class VideoPlayer : Instance {
+        @thread_safety(Unsafe) let DidEnd: Signal;
+        @thread_safety(Unsafe) let DidLoop: Signal;
         @thread_safety(Unsafe) fn GetConnectedWires(pin: String) -> Array<Instance>;
         @thread_safety(ReadSafe) let mut InternalVideoUsage: Enum.InternalVideoUsage;
         @thread_safety(ReadSafe) let IsLoaded: Bool;
@@ -9058,6 +9455,7 @@
         @thread_safety(ReadSafe) let mut MaximumResolution: Enum.VideoSampleSize;
         @thread_safety(Unsafe) fn Pause();
         @thread_safety(Unsafe) fn Play();
+        @thread_safety(Unsafe) let PlayFailed: Signal<Enum.AssetFetchStatus>;
         @thread_safety(ReadSafe) let mut PlaybackSpeed: Number;
         @thread_safety(ReadSafe) let Resolution: Vector2;
         @thread_safety(ReadSafe) let TimeLength: Number;
@@ -9065,9 +9463,10 @@
         @thread_safety(Unsafe) fn Unload();
         @thread_safety(ReadSafe) let mut VideoContent: String;
         @thread_safety(ReadSafe) let mut Volume: Number;
+        @thread_safety(Unsafe) let WiringChanged: Signal<Bool, String, Wire, Instance>;
         // Skipped: AutoLoadInStudio (not scriptable), AutoPlayInStudio (not scriptable),
-        // DidEnd (event), DidLoop (event), GetInputPins (unbound type), GetOutputPins (unbound type),
-        // PlayFailed (event), SetStudioPreview (needs a security level), WiringChanged (event).
+        // GetInputPins (unbound type), GetOutputPins (unbound type),
+        // SetStudioPreview (needs a security level).
     }
 
     @service class VideoScreenCaptureService : Instance {
@@ -9075,7 +9474,8 @@
 
     @service class VideoService : Instance {
         // Skipped: CreateVideoSamplerAsync (unbound type),
-        // GameStreamingEnabled (needs a security level), GameStreamingResolutionReady (event).
+        // GameStreamingEnabled (needs a security level),
+        // GameStreamingResolutionReady (needs a security level).
     }
 
     @creatable @service class VirtualInputManager : Instance {
@@ -9083,8 +9483,8 @@
         // HandleGamepadAxisInput (needs a security level),
         // HandleGamepadButtonInput (needs a security level),
         // HandleGamepadConnect (needs a security level),
-        // HandleGamepadDisconnect (needs a security level), PlaybackCompleted (event),
-        // RecordingCompleted (event), SendAccelerometerEvent (needs a security level),
+        // HandleGamepadDisconnect (needs a security level), PlaybackCompleted (needs a security level),
+        // RecordingCompleted (needs a security level), SendAccelerometerEvent (needs a security level),
         // SendGravityEvent (needs a security level), SendGyroscopeEvent (needs a security level),
         // SendKeyEvent (needs a security level), SendMouseButtonEvent (needs a security level),
         // SendMouseMoveDeltaEvent (needs a security level),
@@ -9144,12 +9544,15 @@
         // GetGroupId (needs a security level), GetMicDevices (unbound type),
         // GetParticipants (unbound type), GetSessionId (needs a security level),
         // GetVoiceExperienceId (needs a security level),
-        // IsContextVoiceEnabled (needs a security level), LocalPlayerModerated (event),
+        // IsContextVoiceEnabled (needs a security level),
+        // LocalPlayerModerated (needs a security level),
         // LogPublisherWebRTCStats (needs a security level),
-        // LogSubscriptionWebRTCStats (needs a security level), ParticipantsStateChanged (event),
-        // PlayerMicActivitySignalChange (event), StateChanged (event),
-        // SubscribeBlock (needs a security level), SubscribeRetry (needs a security level),
-        // SubscribeUnblock (needs a security level), TempSetMicMutedToggleMic (event).
+        // LogSubscriptionWebRTCStats (needs a security level),
+        // ParticipantsStateChanged (needs a security level),
+        // PlayerMicActivitySignalChange (needs a security level),
+        // StateChanged (event missing from the definitions), SubscribeBlock (needs a security level),
+        // SubscribeRetry (needs a security level), SubscribeUnblock (needs a security level),
+        // TempSetMicMutedToggleMic (needs a security level).
     }
 
     @service class VoiceChatService : Instance {
@@ -9162,7 +9565,8 @@
         // UseNewControlPaths (needs a security level), UseNewJoinFlow (needs a security level),
         // UseStreamSwitching (needs a security level),
         // VoiceChatEnabledForPlaceOnRcc (needs a security level),
-        // VoiceChatEnabledForUniverseOnRcc (needs a security level), VoiceChatStatsCollected (event),
+        // VoiceChatEnabledForUniverseOnRcc (needs a security level),
+        // VoiceChatStatsCollected (needs a security level),
         // getInternalChannelId (needs a security level), getInternalGroupId (needs a security level),
         // getInternalPublishPause (needs a security level),
         // getInternalSessionId (needs a security level),
@@ -9179,9 +9583,11 @@
 
     class WebSocketClient : Instance {
         @thread_safety(Unsafe) fn Close();
+        @thread_safety(Unsafe) let Closed: Signal;
         @thread_safety(ReadSafe) let ConnectionState: Enum.WebSocketState;
+        @thread_safety(Unsafe) let MessageReceived: Signal<String>;
+        @thread_safety(Unsafe) let Opened: Signal;
         @thread_safety(Unsafe) fn Send(data_: String);
-        // Skipped: Closed (event), MessageReceived (event), Opened (event).
     }
 
     @service class WebSocketService : Instance {
@@ -9190,8 +9596,9 @@
 
     @service class WebViewService : Instance {
         // Skipped: CloseWindow (needs a security level), IsAvailable (needs a security level),
-        // MutateWindow (needs a security level), OnJavaScriptCall (event), OnWindowClosed (event),
-        // OpenWindow (needs a security level), OpenWindowV2 (needs a security level).
+        // MutateWindow (needs a security level), OnJavaScriptCall (needs a security level),
+        // OnWindowClosed (needs a security level), OpenWindow (needs a security level),
+        // OpenWindowV2 (needs a security level).
     }
 
     @creatable class WeldConstraint : Instance {
@@ -9218,82 +9625,89 @@
     }
 
     class MLSession {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), ForwardAsync (unbound type),
-        // GetPropertyChangedSignal (unbound data type).
+        // Skipped: ForwardAsync (unbound type), GetPropertyChangedSignal (unbound data type).
     }
 
     class OutputLink {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type),
-        // Print (needs a security level).
+        // Skipped: GetPropertyChangedSignal (unbound data type), Print (needs a security level).
     }
 
     class PluginConnection {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: BindToMessage (needs a security level), Changed (event),
-        // Connected (needs a security level), GetPropertyChangedSignal (unbound data type),
-        // SendMessage (needs a security level), TargetId (needs a security level),
-        // Type (needs a security level).
+        // Skipped: BindToMessage (needs a security level), Connected (needs a security level),
+        // GetPropertyChangedSignal (unbound data type), SendMessage (needs a security level),
+        // TargetId (needs a security level), Type (needs a security level).
     }
 
     class StudioActionOverride {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), Enabled (needs a security level),
-        // GetPropertyChangedSignal (unbound data type), Release (needs a security level),
-        // Released (needs a security level), StudioAction (needs a security level), Triggered (event).
+        // Skipped: Enabled (needs a security level), GetPropertyChangedSignal (unbound data type),
+        // Release (needs a security level), Released (needs a security level),
+        // StudioAction (needs a security level), Triggered (needs a security level).
     }
 
     class TerrainIterateOperation {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
+        @thread_safety(Unsafe) let Ready: Signal<Map<String, Unknown>>;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), CommitBlock (unbound type),
-        // GetPropertyChangedSignal (unbound data type), Ready (event).
+        // Skipped: CommitBlock (unbound type), GetPropertyChangedSignal (unbound data type).
     }
 
     class TerrainModifyOperation {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
+        @thread_safety(Unsafe) let Ready: Signal<Map<String, Unknown>>;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), CommitBlock (unbound type),
-        // GetPropertyChangedSignal (unbound data type), Ready (event).
+        // Skipped: CommitBlock (unbound type), GetPropertyChangedSignal (unbound data type).
     }
 
     class TerrainReadOperation {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
+        @thread_safety(Unsafe) let Ready: Signal<Map<String, Unknown>>;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type), Ready (event).
+        // Skipped: GetPropertyChangedSignal (unbound data type).
     }
 
     class TerrainWriteOperation {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), CommitBlock (unbound type), GetBlock (unbound type),
+        // Skipped: CommitBlock (unbound type), GetBlock (unbound type),
         // GetPropertyChangedSignal (unbound data type).
     }
 
     class TestCase {
         @thread_safety(Unsafe) fn Assert(condition: Bool, message: String = "", source: Instance? = nil, line: Int = 0);
         @thread_safety(Unsafe) fn AssertLegacy(condition: Bool, message: String = "", source: Instance? = nil, line: Int = 0);
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Unsafe) fn EndTest(message: String = "", source: Instance? = nil, line: Int = 0);
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
@@ -9305,22 +9719,23 @@
         @thread_safety(ReadSafe) let TimeoutSec: Number;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), Check (unbound type), GetPropertyChangedSignal (unbound data type),
+        // Skipped: Check (unbound type), GetPropertyChangedSignal (unbound data type),
         // GetTestTags (unbound type), Require (unbound type).
     }
 
     class VideoSampler {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @thread_safety(ReadSafe) let TimeLength: Number;
         @thread_safety(ReadSafe) let VideoContent: String;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type),
-        // GetSamplesAtTimesAsync (unbound type).
+        // Skipped: GetPropertyChangedSignal (unbound data type), GetSamplesAtTimesAsync (unbound type).
     }
 
     class VirtualInput {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @thread_safety(Unsafe) fn SendKey(isPressed: Bool, keyCode: Enum.KeyCode, isRepeatedKey: Bool = false);
@@ -9330,32 +9745,36 @@
         @thread_safety(Unsafe) fn SendTextInput(text: String);
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), GetPropertyChangedSignal (unbound data type),
-        // SendPointerAction (unbound type).
+        // Skipped: GetPropertyChangedSignal (unbound data type), SendPointerAction (unbound type).
     }
 
     class VoxelBuffer {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), ClearAsync (needs a security level),
-        // DrawBufferAsync (needs a security level), FromHeightmapAsync (needs a security level),
-        // GetPropertyChangedSignal (unbound data type), GetSizeInVoxels (needs a security level),
-        // NormalizeAsync (needs a security level), ReadVoxels (needs a security level),
-        // UnclampAsync (needs a security level), WriteVoxels (needs a security level).
+        // Skipped: ClearAsync (needs a security level), DrawBufferAsync (needs a security level),
+        // FromHeightmapAsync (needs a security level), GetPropertyChangedSignal (unbound data type),
+        // GetSizeInVoxels (needs a security level), NormalizeAsync (needs a security level),
+        // ReadVoxels (needs a security level), UnclampAsync (needs a security level),
+        // WriteVoxels (needs a security level).
     }
 
     class WebStreamClient {
+        @thread_safety(Unsafe) let Changed: Signal<String>;
         @thread_safety(ReadSafe) let ClassName: String;
         @thread_safety(Unsafe) fn Close();
+        @thread_safety(Unsafe) let Closed: Signal;
         @thread_safety(ReadSafe) let ConnectionState: Enum.WebStreamClientState;
+        @thread_safety(Unsafe) let Error: Signal<Number, String>;
         @thread_safety(Safe) fn IsA(className: String) -> Bool;
+        @thread_safety(Unsafe) let MessageReceived: Signal<String>;
+        @thread_safety(Unsafe) let Opened: Signal<Number, String>;
         @thread_safety(Unsafe) fn Send(data_: String);
         @deprecated @thread_safety(ReadSafe) let className: String;
         @deprecated @thread_safety(Unsafe) fn isA(className: String) -> Bool;
-        // Skipped: Changed (event), Closed (event), Error (event),
-        // GetPropertyChangedSignal (unbound data type), MessageReceived (event), Opened (event).
+        // Skipped: GetPropertyChangedSignal (unbound data type).
     }
 
     namespace Enum {
@@ -9671,6 +10090,12 @@
             static let Bundle: AvatarItemType;
         }
 
+        class AvatarPromptResult {
+            static let Success: AvatarPromptResult;
+            static let PermissionDenied: AvatarPromptResult;
+            static let Failed: AvatarPromptResult;
+        }
+
         class AvatarSettingsAccessoryLimitMethod {
             static let Scale: AvatarSettingsAccessoryLimitMethod;
             static let Remove: AvatarSettingsAccessoryLimitMethod;
@@ -9775,6 +10200,13 @@
             static let Outer: BorderStrokePosition;
             static let Center: BorderStrokePosition;
             static let Inner: BorderStrokePosition;
+        }
+
+        class BreakReason {
+            static let Other: BreakReason;
+            static let Error: BreakReason;
+            static let SpecialBreakpoint: BreakReason;
+            static let UserBreakpoint: BreakReason;
         }
 
         class BundleType {
@@ -9924,6 +10356,16 @@
             static let Enabled: ClientAnimatorThrottlingMode;
         }
 
+        class CloseReason {
+            static let Unknown: CloseReason;
+            static let RobloxMaintenance: CloseReason;
+            static let DeveloperShutdown: CloseReason;
+            static let DeveloperUpdate: CloseReason;
+            static let ServerEmpty: CloseReason;
+            static let OutOfMemory: CloseReason;
+            static let Moderation: CloseReason;
+        }
+
         class CollaboratorStatus {
             static let None: CollaboratorStatus;
             static let Editing3D: CollaboratorStatus;
@@ -9974,6 +10416,16 @@
         class ConfigSnapshotErrorState {
             static let None: ConfigSnapshotErrorState;
             static let LoadFailed: ConfigSnapshotErrorState;
+        }
+
+        class ConnectionState {
+            static let Connected: ConnectionState;
+            static let Disconnected: ConnectionState;
+        }
+
+        class ContextActionResult {
+            static let Sink: ContextActionResult;
+            static let Pass: ContextActionResult;
         }
 
         class ControlMode {
@@ -10650,6 +11102,13 @@
             static let Enabled: InterpolationThrottlingMode;
         }
 
+        class InviteState {
+            static let Placed: InviteState;
+            static let Accepted: InviteState;
+            static let Declined: InviteState;
+            static let Missed: InviteState;
+        }
+
         class ItemLineAlignment {
             static let Automatic: ItemLineAlignment;
             static let Start: ItemLineAlignment;
@@ -11025,6 +11484,12 @@
             static let Eye: MakeupType;
         }
 
+        class MarketplaceBulkPurchasePromptStatus {
+            static let Completed: MarketplaceBulkPurchasePromptStatus;
+            static let Aborted: MarketplaceBulkPurchasePromptStatus;
+            static let Error: MarketplaceBulkPurchasePromptStatus;
+        }
+
         class MatchmakingType {
             static let Default: MatchmakingType;
             static let XboxOnly: MatchmakingType;
@@ -11146,6 +11611,14 @@
             static let Nonatomic: ModelStreamingMode;
         }
 
+        class ModerationStatus {
+            static let ReviewedApproved: ModerationStatus;
+            static let ReviewedRejected: ModerationStatus;
+            static let NotReviewed: ModerationStatus;
+            static let NotApplicable: ModerationStatus;
+            static let Invalid: ModerationStatus;
+        }
+
         class ModifierKey {
             static let Shift: ModifierKey;
             static let Ctrl: ModifierKey;
@@ -11157,6 +11630,14 @@
             static let Default: MouseBehavior;
             static let LockCenter: MouseBehavior;
             static let LockCurrentPosition: MouseBehavior;
+        }
+
+        class MoveState {
+            static let Stopped: MoveState;
+            static let Coasting: MoveState;
+            static let Pushing: MoveState;
+            static let Stopping: MoveState;
+            static let AirFree: MoveState;
         }
 
         class NameOcclusion {
@@ -11286,6 +11767,12 @@
             static let Full: PlayerDeviceTrustLevel;
         }
 
+        class PlayerExitReason {
+            static let Unknown: PlayerExitReason;
+            static let PlatformKick: PlayerExitReason;
+            static let CreatorKick: PlayerExitReason;
+        }
+
         class PoseEasingDirection {
             static let In: PoseEasingDirection;
             static let Out: PoseEasingDirection;
@@ -11352,6 +11839,12 @@
             static let OnePerButton: ProximityPromptExclusivity;
             static let OneGlobally: ProximityPromptExclusivity;
             static let AlwaysShow: ProximityPromptExclusivity;
+        }
+
+        class ProximityPromptInputType {
+            static let Keyboard: ProximityPromptInputType;
+            static let Gamepad: ProximityPromptInputType;
+            static let Touch: ProximityPromptInputType;
         }
 
         class ProximityPromptStyle {
@@ -11786,9 +12279,36 @@
             static let SmoothNoOutlines: SurfaceType;
         }
 
+        class SwipeDirection {
+            static let Right: SwipeDirection;
+            static let Left: SwipeDirection;
+            static let Up: SwipeDirection;
+            static let Down: SwipeDirection;
+            static let None: SwipeDirection;
+        }
+
         class TableMajorAxis {
             static let RowMajor: TableMajorAxis;
             static let ColumnMajor: TableMajorAxis;
+        }
+
+        class TeleportResult {
+            static let Success: TeleportResult;
+            static let Failure: TeleportResult;
+            static let GameNotFound: TeleportResult;
+            static let GameEnded: TeleportResult;
+            static let GameFull: TeleportResult;
+            static let Unauthorized: TeleportResult;
+            static let Flooded: TeleportResult;
+            static let IsTeleporting: TeleportResult;
+        }
+
+        class TeleportState {
+            static let RequestedFromServer: TeleportState;
+            static let Started: TeleportState;
+            static let WaitingForServer: TeleportState;
+            static let Failed: TeleportState;
+            static let InProgress: TeleportState;
         }
 
         class TerrainFace {
@@ -11906,6 +12426,20 @@
             static let DynamicThumbstick: TouchMovementMode;
         }
 
+        class TrackerError {
+            static let Ok: TrackerError;
+            static let NoService: TrackerError;
+            static let InitFailed: TrackerError;
+            static let NoVideo: TrackerError;
+            static let VideoError: TrackerError;
+            static let VideoNoPermission: TrackerError;
+            static let VideoUnsupported: TrackerError;
+            static let NoAudio: TrackerError;
+            static let AudioError: TrackerError;
+            static let AudioNoPermission: TrackerError;
+            static let UnsupportedDevice: TrackerError;
+        }
+
         class TrackerExtrapolationFlagMode {
             static let ForceDisabled: TrackerExtrapolationFlagMode;
             static let ExtrapolateFacsAndPose: TrackerExtrapolationFlagMode;
@@ -11930,6 +12464,10 @@
             static let Audio: TrackerMode;
             static let Video: TrackerMode;
             static let AudioVideo: TrackerMode;
+        }
+
+        class TrackerPromptEvent {
+            static let LODCameraRecommendDisable: TrackerPromptEvent;
         }
 
         class TrackerType {

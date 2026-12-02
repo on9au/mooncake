@@ -6,14 +6,16 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 ## Project state
 
 - The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided, and later
-  decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads). One
-  post-v1 question is open (O1, `?.` versus Result `?`), to settle before M11.
+  decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads, then
+  M9's Q66 to Q71). One post-v1 question is open (O1, `?.` versus Result `?`), to settle before
+  M11.
 - M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
   line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
   and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution
   and type checking with smart casts, classes and sealed classes in `mooncake_sema`, code
-  generation in `mooncake_luau`, and the engine bindings. The post-v1 milestones (M9 onwards,
-  DESIGN.md §8) are each to be re-planned with the user before they start.
+  generation in `mooncake_luau`, and the engine bindings. M9 (lambdas, function types, events) is
+  done too. The other post-v1 milestones (M10 onwards, DESIGN.md §8) are each to be re-planned
+  with the user before they start.
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -91,6 +93,18 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   `[contexts]` through `compile_in`. Lowering is in `lower/engine.rs`: services become file-top
   `local X = game:GetService("X")`, and `for` over `childrenOf` is fused into the loop. User names
   that shadow an engine name are renamed in the output (`Names`).
+- **Lambdas and function types (M9).** `ExprKind::Lambda`'s parameters are locals of the enclosing
+  body; the resolver sets `Local::assigned_by_lambda` on outer locals a lambda assigns (Q69), and
+  `break`/`continue` can't cross a lambda. Types are `TyKind::Fn`, and `TyKind::Pack` holds a
+  type pack's arguments (`Signal<..T>`; `TypeRef::Spread` is `..T`). `check/lambda.rs` checks
+  lambdas against the expected function type (`LambdaFrame` tracks the result, `return`s and the
+  first `await`), named functions as values (`fn_value`), calls of function values
+  (`CallRes::Value`) and generic declaration-file methods (`check_generic_args`, for `map<U>`).
+  `first_await` and `may_hoist` don't look inside lambdas. `lower/lambda.rs` writes anonymous
+  functions, and the higher-order built-ins as loops (`higher_order`), inlining a lambda argument
+  without a `return` (`inline_callback`). Events are `Signal<…>` properties: `bindings.rs` reads
+  their types from the definitions, and `libraries.d.mc` declares `Signal` and `Connection` with
+  `@luau_name`.
 - Tooling is planned in DESIGN.md §13. T1 (error-code registry, `mooncake explain`) is done; the
   others aren't scheduled, so ask before starting one.
 - Cases under `tests/cases/lexer/` snapshot `tokens`, cases under `tests/cases/parser/` snapshot
@@ -232,6 +246,16 @@ These are tested facts; don't re-derive them.
   `CFrame * Vector3`), `x:IsA("Part")` refinement (in `if`, `if`-expressions, after `not x:IsA`
   with an early exit, and after `x ~= nil and`), `c :: T` after an `IsA` check, and
   `FindFirstChildWhichIsA("T") :: T?`.
+- **Functions (M9)** pass both solvers: anonymous functions with typed parameters and results,
+  as values, arguments and results; function types `(number) -> ()`, nullable
+  `((number) -> ())?` and as record fields; contravariant parameters and covariant results;
+  `print` where a `(number) -> ()` is expected; refinements of an outer local inside a closure.
+  The new solver rejects `(number) -> number` where `(number) -> ()` is expected, and types
+  `table.create(n)` as `{unknown}`. The old solver can't call a local typed by an `if`-expression
+  choosing between two function literals (a union of functions) unless it's annotated. With the
+  Roblox definitions, both accept `sig:Connect(f)`, `sig:Once(f)`, `sig:Wait()`,
+  `RBXScriptSignal<A, B>` annotations, `conn.Connected`, `conn:Disconnect()`, `task.delay(n, f)`
+  and `RunService:BindToRenderStep(name, priority, f)`.
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

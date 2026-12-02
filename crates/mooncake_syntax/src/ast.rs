@@ -210,6 +210,12 @@ nodes! {
     RangeExpr,
     /// `x is T` or `x !is T`.
     IsExpr,
+    /// `|params| body`.
+    LambdaExpr,
+    /// The parameters of a lambda.
+    LambdaParamList,
+    /// `name` or `name: T` in a lambda's parameters.
+    LambdaParam,
 
     /// `a.B<T>`.
     PathType,
@@ -219,6 +225,12 @@ nodes! {
     NullableType,
     /// `(T)`.
     ParenType,
+    /// `fn(A) yields -> R`.
+    FnType,
+    /// `(A, B)` of a function type.
+    FnTypeParamList,
+    /// `..T` in a declaration file.
+    SpreadType,
 }
 
 node_enum! {
@@ -282,6 +294,7 @@ node_enum! {
         BinExpr,
         RangeExpr,
         IsExpr,
+        LambdaExpr,
     }
 }
 
@@ -291,6 +304,8 @@ node_enum! {
         PathType,
         NullableType,
         ParenType,
+        FnType,
+        SpreadType,
     }
 }
 
@@ -466,6 +481,11 @@ impl TypeParam {
     /// The parameter's name.
     pub fn name(&self) -> Option<Name> {
         child(&self.0)
+    }
+
+    /// Whether it's a pack, `..T`, standing for any number of types.
+    pub fn is_pack(&self) -> bool {
+        has_token(&self.0, SyntaxKind::DotDot)
     }
 }
 
@@ -1336,6 +1356,70 @@ impl NullableType {
 impl ParenType {
     /// The type in parentheses.
     pub fn inner(&self) -> Option<Type> {
+        child(&self.0)
+    }
+}
+
+impl FnType {
+    /// The parameter types.
+    pub fn params(&self) -> impl Iterator<Item = Type> + use<> {
+        child::<FnTypeParamList>(&self.0)
+            .into_iter()
+            .flat_map(|list| children(&list.0))
+    }
+
+    /// Whether it's written `yields`.
+    pub fn yields(&self) -> bool {
+        has_token(&self.0, SyntaxKind::YieldsKw)
+    }
+
+    /// The result type, absent for a procedure.
+    pub fn ret_type(&self) -> Option<Type> {
+        child::<RetType>(&self.0).and_then(|r| r.ty())
+    }
+}
+
+impl SpreadType {
+    /// The spread type parameter pack.
+    pub fn path(&self) -> Option<Path> {
+        child(&self.0)
+    }
+}
+
+// ---- lambdas --------------------------------------------------------------------------------
+
+impl LambdaExpr {
+    /// The parameters.
+    pub fn params(&self) -> impl Iterator<Item = LambdaParam> + use<> {
+        child::<LambdaParamList>(&self.0)
+            .into_iter()
+            .flat_map(|list| children(&list.0))
+    }
+
+    /// The parameter list, `||` included.
+    pub fn param_list(&self) -> Option<LambdaParamList> {
+        child(&self.0)
+    }
+
+    /// The declared result type, which comes with a block body.
+    pub fn ret_type(&self) -> Option<Type> {
+        child::<RetType>(&self.0).and_then(|r| r.ty())
+    }
+
+    /// The body.
+    pub fn body(&self) -> Option<Expr> {
+        child(&self.0)
+    }
+}
+
+impl LambdaParam {
+    /// The parameter's name.
+    pub fn name(&self) -> Option<Name> {
+        child(&self.0)
+    }
+
+    /// The parameter's type, when written.
+    pub fn ty(&self) -> Option<Type> {
         child(&self.0)
     }
 }

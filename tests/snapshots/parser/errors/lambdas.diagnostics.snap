@@ -1,0 +1,50 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/lambdas.mc
+---
+error[E0123]: a single `|` isn't an operator
+   ╭─[ parser/errors/lambdas.mc:4:7 ]
+   │
+ 4 │     a | b
+   │       ┬  
+   │       ╰── expected `||`
+   │ 
+   │ Help: logical or is `||`
+───╯
+error[E0123]: a single `|` isn't an operator
+   ╭─[ parser/errors/lambdas.mc:8:12 ]
+   │
+ 8 │     a && b | c
+   │            ┬  
+   │            ╰── expected `||`
+   │ 
+   │ Help: logical or is `||`
+───╯
+error[E0102]: unclosed `|`
+    ╭─[ parser/errors/lambdas.mc:12:13 ]
+    │
+ 12 │     let f = |x, y x + y;
+    │             ┬    │ 
+    │             ╰────── this `|` is never closed
+    │                  │ 
+    │                  ╰─ expected `|` here
+────╯
+error[E0101]: expected `{`, found `x`
+    ╭─[ parser/errors/lambdas.mc:13:23 ]
+    │
+ 13 │     let g = |x| -> Int x;
+    │                       │ 
+    │                       ╰─ a lambda with a result type needs a block body
+    │ 
+    │ Help: put the body in braces, or leave the result type out
+────╯
+error[E0102]: unclosed `(`
+    ╭─[ parser/errors/lambdas.mc:14:14 ]
+    │
+ 14 │     let h: fn(Int -> Int = |x| x;
+    │              ┬   │ 
+    │              ╰───── this `(` is never closed
+    │                  │ 
+    │                  ╰─ expected `)` here
+────╯

@@ -446,6 +446,7 @@ impl Lexer<'_> {
             ("*", Star),
             ("/", Slash),
             ("%", Percent),
+            ("|", Pipe),
         ];
         let rest = &self.text[self.pos..];
         let (text, kind) = [THREE, TWO, ONE]
@@ -483,7 +484,6 @@ impl Lexer<'_> {
         diagnostic = match first {
             Some('\'') => diagnostic.with_help("strings use double quotes: \"text\""),
             Some('&') => diagnostic.with_help("logical and is `&&`"),
-            Some('|') => diagnostic.with_help("logical or is `||`"),
             Some('$') => diagnostic.with_help("`$` interpolates only inside a string"),
             _ => diagnostic,
         };
@@ -513,11 +513,11 @@ impl Lexer<'_> {
         {
             return false;
         }
-        // `&` and `|` start tokens only when doubled.
-        if matches!(c, '&' | '|') {
+        // `&` starts a token only when doubled.
+        if c == '&' {
             return self.peek_at(1) != Some(c);
         }
-        !"()[]<>,;:.?@!=+-*/%".contains(c)
+        !"()[]<>,;:.?@!=+-*/%|".contains(c)
     }
 
     // ---- strings ----------------------------------------------------------------------------

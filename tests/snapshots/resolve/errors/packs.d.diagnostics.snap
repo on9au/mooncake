@@ -1,0 +1,42 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/packs.d.mc
+---
+error[E0223]: `T` is a type pack, not a type
+   ╭─[ resolve/errors/packs.d.mc:7:21 ]
+   │
+ 7 │     fn fire(values: T);
+   │                     ┬  
+   │                     ╰── a pack stands for any number of types
+   │ 
+   │ Help: spread it into a function type: `fn(..T)`
+───╯
+error[E0223]: a type pack can only be spread as the last parameter of a function type, or as a function's result
+   ╭─[ resolve/errors/packs.d.mc:8:23 ]
+   │
+ 8 │     fn spread(values: ..T);
+   │                       ─┬─  
+   │                        ╰─── not allowed here
+───╯
+error[E0223]: a type pack can only be spread as the last parameter of a function type, or as a function's result
+   ╭─[ resolve/errors/packs.d.mc:9:27 ]
+   │
+ 9 │     fn early(callback: fn(..T, Int));
+   │                           ─┬─  
+   │                            ╰─── not allowed here
+───╯
+error[E0223]: the type pack `A` must be the last type parameter
+    ╭─[ resolve/errors/packs.d.mc:12:22 ]
+    │
+ 12 │ extern class Wrong<..A, B> {
+    │                      ┬  
+    │                      ╰── a pack takes all the remaining type arguments
+────╯
+error[E0223]: `T` isn't a type pack
+    ╭─[ resolve/errors/packs.d.mc:16:35 ]
+    │
+ 16 │ extern fn notPack<T>(callback: fn(..T));
+    │                                   ─┬─  
+    │                                    ╰─── only a pack declared `<..T>` can be spread
+────╯

@@ -5,7 +5,9 @@ use mooncake_sema::Builtin;
 use mooncake_sema::hir::ExprId;
 use mooncake_sema::ty::TyKind;
 
+use super::lambda::Callback;
 use super::{Block, BodyLowerer, Result};
+use crate::Unsupported;
 use crate::ast::{BinOp, Expr, ExprKind as Luau, Stmt, StmtKind, UnOp};
 
 impl BodyLowerer<'_, '_> {
@@ -22,6 +24,23 @@ impl BodyLowerer<'_, '_> {
         let span = self.body.expr(call).span;
         let mut args = args.into_iter();
         let mut arg = || args.next().unwrap_or_else(Expr::nil);
+        if Self::loops_over(builtin) {
+            // A function value; a lambda written in the call is usually inlined before this.
+            let initial = (builtin == Builtin::Fold).then(&mut arg);
+            let function = arg();
+            // The loop evaluates `recv` last, so it's saved first when the others need saving.
+            let reorders = !self.is_stable(&function)
+                || initial.as_ref().is_some_and(|value| !self.is_stable(value));
+            let recv = if reorders {
+                self.stabilize(recv, out)
+            } else {
+                recv
+            };
+            let initial = initial.map(|value| self.stabilize(value, out));
+            let function = self.stabilize(function, out);
+            let callback = Callback::Value(function);
+            return self.higher_order(builtin, call, recv, initial, callback, out);
+        }
         let lowered = match builtin {
             Builtin::Floor => Expr::call_path("math.floor", vec![recv]),
             Builtin::Ceil => Expr::call_path("math.ceil", vec![recv]),
@@ -96,6 +115,20 @@ impl BodyLowerer<'_, '_> {
                 )
             }
             Builtin::Pop => Expr::call_path("table.remove", vec![recv]),
+            Builtin::Sort => {
+                let less = arg();
+                self.statement(Expr::call_path("table.sort", vec![recv, less]), span, out)
+            }
+            Builtin::ForEach
+            | Builtin::MapArray
+            | Builtin::Filter
+            | Builtin::Any
+            | Builtin::All
+            | Builtin::FindFirst
+            | Builtin::FindIndex
+            | Builtin::Fold
+            | Builtin::MapForEach
+            | Builtin::MapFilter => return Err(Unsupported::new(span, "this call")),
             Builtin::Insert => {
                 let index = arg().plus(1);
                 let value = arg();

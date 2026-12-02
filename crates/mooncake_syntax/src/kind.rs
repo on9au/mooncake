@@ -169,8 +169,10 @@ syntax_kinds! {
     PercentEq,
     /// `&&`
     AmpAmp,
-    /// `||`
+    /// `||`, also the empty parameter list of a lambda.
     PipePipe,
+    /// `|`, around a lambda's parameters.
+    Pipe,
 
     /// Characters that start no token.
     Error,
@@ -322,6 +324,12 @@ syntax_kinds! {
     RangeExpr,
     /// `x is T` or `x !is T`.
     IsExpr,
+    /// `|params| body`.
+    LambdaExpr,
+    /// `|a, b: T|`, the parameters of a lambda.
+    LambdaParamList,
+    /// `name` or `name: T` in a lambda's parameters.
+    LambdaParam,
 
     // ---- Nodes: types ----
     /// A named type with optional type arguments: `Array<Int>`.
@@ -332,6 +340,12 @@ syntax_kinds! {
     NullableType,
     /// `( T )`.
     ParenType,
+    /// `fn(A, B) yields -> R`.
+    FnType,
+    /// `(A, B)` of a function type.
+    FnTypeParamList,
+    /// `..T`: a type parameter pack spread into a function type (declaration files only).
+    SpreadType,
 }
 
 impl SyntaxKind {
@@ -488,6 +502,7 @@ impl SyntaxKind {
             PercentEq => "`%=`",
             AmpAmp => "`&&`",
             PipePipe => "`||`",
+            Pipe => "`|`",
             Error => "an unexpected character",
             Eof => "the end of the file",
             _ => "a syntax node",

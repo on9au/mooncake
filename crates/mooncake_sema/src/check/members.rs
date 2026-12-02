@@ -342,8 +342,24 @@ impl BodyChecker<'_, '_> {
                 error
             }
             Some(Member::Field(field)) => {
-                self.infer_args(args);
                 let ty = self.field_type(field);
+                // A field holding a function: `self.onDone()`.
+                if self.is_fn_type(ty) && !access.safe {
+                    let crate::hir::ExprKind::Call { callee, .. } = self.body.expr(access.id).kind
+                    else {
+                        return error;
+                    };
+                    let read = self.object_field(
+                        owner,
+                        Access {
+                            id: callee,
+                            ..access
+                        },
+                    );
+                    self.types.expr_tys[callee.index()] = read;
+                    return self.call_value(access.id, callee, read, name, args);
+                }
+                self.infer_args(args);
                 let shown = self.show(ty);
                 self.error(
                     Diagnostic::error(

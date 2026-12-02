@@ -6,8 +6,9 @@ use rowan::Checkpoint;
 use super::{delimited, stmts, types};
 use crate::SyntaxKind::{self, *};
 use crate::parser::{
-    ASSIGNMENT_IN_ARM, CHAINED_COMPARISON, EXPECTED_EXPRESSION, KEYWORD_INTERPOLATION, Parser,
-    RANGE_OUTSIDE_FOR, REDUNDANT_PARENS, SINGLE_POSTFIX_BANG, SPECIALIZE_ELSE,
+    ASSIGNMENT_IN_ARM, CHAINED_COMPARISON, EXPECTED_EXPRESSION, EXPECTED_TOKEN,
+    KEYWORD_INTERPOLATION, Parser, RANGE_OUTSIDE_FOR, REDUNDANT_PARENS, SINGLE_PIPE,
+    SINGLE_POSTFIX_BANG, SPECIALIZE_ELSE,
 };
 
 /// Whether `..`/`..=` may appear: only directly in a `for … in`.
@@ -29,7 +30,8 @@ enum Assoc {
 /// Binding power, associativity and node kind of the infix operator at the cursor.
 fn infix_op(p: &mut Parser<'_>) -> Option<(u8, Assoc, SyntaxKind)> {
     let op = match p.current() {
-        PipePipe => (1, Assoc::Left, BinExpr),
+        // A single `|` is a mistyped `||`, reported where it's parsed.
+        PipePipe | Pipe => (1, Assoc::Left, BinExpr),
         AmpAmp => (2, Assoc::Left, BinExpr),
         EqEq | BangEq => (3, Assoc::None, BinExpr),
         Lt | LtEq | Gt | GtEq => (4, Assoc::None, BinExpr),
@@ -67,6 +69,8 @@ const EXPR_START: &[SyntaxKind] = &[
     Minus,
     Bang,
     AwaitKw,
+    Pipe,
+    PipePipe,
 ];
 
 /// Whether an expression can start at the current token.
@@ -145,6 +149,14 @@ fn expr_bp(p: &mut Parser<'_>, min_bp: u8, ranges: Ranges) -> Option<SyntaxKind>
             break;
         }
         let op_span = p.current_span();
+        // `a | b`: a lambda can't follow a value, so this is a mistyped `||`, parsed as one.
+        if p.at(Pipe) {
+            p.push_diagnostic(
+                Diagnostic::error(SINGLE_PIPE, op_span, "a single `|` isn't an operator")
+                    .with_label(op_span, "expected `||`")
+                    .with_help("logical or is `||`"),
+            );
+        }
         if node == RangeExpr && ranges == Ranges::Rejected {
             p.push_diagnostic(
                 Diagnostic::error(RANGE_OUTSIDE_FOR, op_span, "a range can only be iterated")
@@ -250,7 +262,9 @@ fn postfix(p: &mut Parser<'_>) -> Option<SyntaxKind> {
                 p.bump();
                 NonNullExpr
             }
-            Bang if !p.nth_at(1, IsKw) && !EXPR_START.contains(&p.nth(1)) => {
+            Bang if !p.nth_at(1, IsKw)
+                && (p.nth_at(1, PipePipe) || !EXPR_START.contains(&p.nth(1))) =>
+            {
                 let span = p.current_span();
                 p.push_diagnostic(
                     Diagnostic::error(
@@ -374,9 +388,68 @@ fn primary(p: &mut Parser<'_>) -> Option<SyntaxKind> {
             p.finish();
             ReturnExpr
         }
+        Pipe | PipePipe => {
+            lambda(p);
+            LambdaExpr
+        }
         _ => return None,
     };
     Some(kind)
+}
+
+/// `|a, b: T| body`, `|| body` or `|x| -> T { … }`. The body is a whole expression, so a lambda
+/// extends as far to the right as it can.
+fn lambda(p: &mut Parser<'_>) {
+    p.start(LambdaExpr);
+    if p.at(PipePipe) {
+        p.start(LambdaParamList);
+        p.bump();
+        p.finish();
+    } else {
+        // Not `delimited`: when the closing `|` is missing, the body most likely starts where
+        // the parameters stop, so it's reported once and parsing goes on from there.
+        p.start(LambdaParamList);
+        let open = p.current_span();
+        p.bump();
+        while p.at(Ident) {
+            p.start(LambdaParam);
+            super::name(p);
+            if p.eat(Colon) {
+                types::type_(p);
+            }
+            p.finish();
+            if !p.eat(Comma) {
+                break;
+            }
+        }
+        p.expect_closing(Pipe, open);
+        p.finish();
+    }
+    if p.at(Arrow) {
+        p.start(RetType);
+        p.bump();
+        types::type_(p);
+        p.finish();
+        if p.at(LBrace) {
+            stmts::block(p);
+        } else {
+            let span = p.expected_at();
+            let found = p.found();
+            p.push_diagnostic(
+                Diagnostic::error(
+                    EXPECTED_TOKEN,
+                    span,
+                    format!("expected `{{`, found {found}"),
+                )
+                .with_label(span, "a lambda with a result type needs a block body")
+                .with_help("put the body in braces, or leave the result type out"),
+            );
+            expect_expr(p);
+        }
+    } else {
+        expect_expr(p);
+    }
+    p.finish();
 }
 
 fn single(p: &mut Parser<'_>, node: SyntaxKind) -> SyntaxKind {

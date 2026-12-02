@@ -12,15 +12,6 @@ error[E0001]: unexpected character `&`
    │ 
    │ Help: logical and is `&&`
 ───╯
-error[E0001]: unexpected character `|`
-   ╭─[ lexer/unexpected.mc:2:11 ]
-   │
- 2 │ let d = e | f;
-   │           ┬  
-   │           ╰── not part of any token
-   │ 
-   │ Help: logical or is `||`
-───╯
 error[E0001]: strings use double quotes
    ╭─[ lexer/unexpected.mc:3:9 ]
    │

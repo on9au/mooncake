@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 
 use super::{FnContext, Pending, Resolver, Scope, name_of, node_span};
-use crate::codes::{DUPLICATE_DEFINITION, SHADOWS_BUILTIN, STATEMENT_IN_MODULE};
+use crate::codes::{DUPLICATE_DEFINITION, INVALID_TYPE_PACK, SHADOWS_BUILTIN, STATEMENT_IN_MODULE};
 use crate::hir::{
     ClassDef, ClassModifier, ConstructorDef, Def, DefId, DefKind, FieldDef, FileHir, FileRole,
     FnDef, GlobalDef, ImplDef, InterfaceDef, MethodModifier, NamespaceDef, OperatorDef, Origin,
@@ -226,10 +226,21 @@ impl Resolver<'_> {
     ) -> Vec<DefId> {
         let mut seen: Vec<(String, Span)> = Vec::new();
         let mut params = Vec::new();
-        for param in list.iter().flat_map(ast::TypeParamList::params) {
+        let all: Vec<ast::TypeParam> = list.iter().flat_map(ast::TypeParamList::params).collect();
+        for (index, param) in all.iter().enumerate() {
             let Some((name, span)) = name_of(param.name(), file) else {
                 continue;
             };
+            if param.is_pack() && index + 1 != all.len() {
+                self.error(
+                    Diagnostic::error(
+                        INVALID_TYPE_PACK,
+                        span,
+                        format!("the type pack `{name}` must be the last type parameter"),
+                    )
+                    .with_label(span, "a pack takes all the remaining type arguments"),
+                );
+            }
             if let Some((_, first)) = seen.iter().find(|(n, _)| *n == name) {
                 let first = *first;
                 self.duplicate(&name, span, first, "type parameter");
@@ -241,7 +252,9 @@ impl Resolver<'_> {
                 span,
                 parent: Some(owner),
                 visibility: Visibility::Public,
-                kind: DefKind::TypeParam,
+                kind: DefKind::TypeParam {
+                    pack: param.is_pack(),
+                },
             }));
         }
         params

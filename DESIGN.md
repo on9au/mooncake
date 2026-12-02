@@ -276,6 +276,44 @@ for _, player in Players:GetPlayers() do
 end
 ```
 
+### Lambdas and events
+
+```rust
+let crate = Part();
+crate.Parent = workspace;
+
+crate.Touched.Connect(|hit| {                        // hit: BasePart, from Signal<BasePart>
+    print("${hit.Name} found the crate");
+    await task.wait(1);                              // a listener may wait
+    crate.Destroy();
+});
+
+let scores = [12, 40, 7];
+let high = scores.filter(|s| s > 10);                // the lambda is inlined into a loop
+print(high.len());
+```
+
+It compiles to:
+
+```lua
+local crate = Instance.new("Part")
+crate.Parent = workspace
+crate.Touched:Connect(function(hit: BasePart)
+	print(`{hit.Name} found the crate`)
+	task.wait(1)
+	crate:Destroy()
+end)
+local scores: {number} = {12, 40, 7}
+local results: {number} = {}
+for _, s in scores do
+	if s > 10 then
+		table.insert(results, s)
+	end
+end
+local high = results
+print(#high)
+```
+
 ---
 
 ## 1. Lexical structure
@@ -289,7 +327,7 @@ end
 | String | `"text"`, escapes `\n \t \\ \" \$ \u{1F600}`, interpolation `"hp: ${self.hp}"` and `"hi $name"` (Q34). No line breaks (Q33). |
 | Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator` |
 | Reserved (future) | `scope spawn select defer atomic actor parallel synchronize on unsafe trait enum data type match async` |
-| Punctuation | `{ } ( ) [ ] < > , ; : :: . ?. ?: ? -> => .. ..= @ ! = == != < <= > >= + - * / % += -= *= /= %= && \|\|` |
+| Punctuation | `{ } ( ) [ ] < > , ; : :: . ?. ?: ? -> => .. ..= @ ! = == != < <= > >= + - * / % += -= *= /= %= && \|\| \|` |
 
 Statements end with `;`. A block's value is its final expression, written without a `;` (Q1).
 
@@ -361,7 +399,11 @@ Expr         = Prefix { InfixOp Expr } ;
 Primary      = Literal | Path | "self" | "nil" | "(" Expr ")" | ArrayLit
              | Block | IfExpr | WhenExpr | SpecializeExpr
              | "return" [ Expr ] | "break" | "continue"
-             | "super" "." Ident "(" [ Args ] ")" ;
+             | "super" "." Ident "(" [ Args ] ")"
+             | Lambda ;
+Lambda       = ( "||" | "|" [ LambdaParam { "," LambdaParam } [ "," ] ] "|" )   (* Q66 *)
+               ( "->" Type Block | Expr ) ;                (* the body extends as far right as it can *)
+LambdaParam  = Ident [ ":" Type ] ;
 Postfix      = Primary { "." Ident [ TypeArgs ] | "?." Ident [ TypeArgs ] | "(" [ Args ] ")" | "[" Expr "]"
                        | "?" | "!!" } ;                           (* `?`: Result propagation, post-v1; `!!`: Q62 *)
 TypeArgs     = "::" "<" Type { "," Type } ">" ;                   (* turbofish (Q20); v1: built-in intrinsics only *)
@@ -377,20 +419,23 @@ ArmBody      = Expr "," | Block [ "," ] ;                         (* the last ar
 
 (* ---------- types ---------- *)
 Type         = BaseType { "?" } ;                                 (* T?? means T? (§3.1) *)
-BaseType     = Path [ "<" Type { "," Type } ">" ] | "(" Type ")" ;
+BaseType     = Path [ "<" Type { "," Type } ">" ] | "(" Type ")" | FnType ;
+FnType       = "fn" "(" [ FnParamType { "," FnParamType } [ "," ] ] ")" [ "yields" ] [ "->" Type ] ;
+FnParamType  = Type | ".." Path ;                                 (* `..T`: a spread pack, last, decl files only *)
 Path         = Ident { "." Ident } ;                              (* Enum.Material *)
 
 (* ---------- declaration files only (Q36-Q38, Q40) ---------- *)
 ExternItem   = { Attr } "extern" ( ExternClass | ExternFn | ExternLet | ExternNs ) ;
 Attr         = "@" ( Ident | Keyword ) [ "(" AttrArg { "," AttrArg } ")" ] ;   (* @yields *)
 AttrArg      = Path | Literal ;
-TypeParams   = "<" Ident { "," Ident } [ "," ] ">" ;
+TypeParams   = "<" TypeParam { "," TypeParam } [ "," ] ">" ;
+TypeParam    = [ ".." ] Ident ;                                   (* `..T`: a pack, only last (Q71) *)
 ExternClass  = "class" Ident [ TypeParams ] [ ":" Type ] "{" { { Attr } ExternMember } "}" ;
 ExternMember = [ "static" ] ExternLet | [ "static" ] ExternFn
              | "constructor" "(" [ ExtParams ] ")" ";"
              | "operator" OpName "(" [ ExtParams ] ")" "->" Type ";" ;
 OpName       = "+" | "-" | "*" | "/" | "%" | "==" | "<" | "<=" ;  (* "-" with no params negates *)
-ExternFn     = "fn" Ident [ TypeParams ] "(" [ ExtParams ] ")" [ "->" Type ] ";" ;
+ExternFn     = "fn" Ident [ TypeParams ] "(" [ ExtParams ] ")" [ "->" ( Type | ".." Path ) ] ";" ;
 ExternLet    = "let" [ "mut" ] Ident ":" Type ";" ;
 ExternNs     = "namespace" Ident "{" { { Attr } NsMember } "}" ;  (* "namespace" is contextual *)
 NsMember     = ExternFn | ExternLet | ExternClass | ExternNs ;
@@ -413,8 +458,10 @@ ExtParam     = [ ".." ] Ident ":" Type [ "=" [ "-" ] Literal ] ; (* "..": variad
 | equality | `==` `!=` | none |
 | and | `&&` | left |
 | or | `\|\|` | left |
+| lambda | `\|x\| body` (the body takes everything to its right) | — |
 
-Assignment is a statement, not an expression.
+Assignment is a statement, not an expression. A single `|` between two values is a mistyped `||`
+(E0123): mooncake has no bitwise operators.
 
 ### Error recovery
 
@@ -460,6 +507,7 @@ Assignment is a statement, not an expression.
 | `Array<T>` | read-only view of a dense list (covariant). `T` must be non-nullable. | `{T}` |
 | `MutArray<T>` | mutable dense list (invariant), `MutArray<T> <: Array<T>` | `{T}` |
 | `Map<K, V>` / `MutMap<K, V>` | the same split. `K` and `V` must be non-nullable. | `{[K]: V}` |
+| `fn(A, B) yields -> R` | function type (§3.12); `fn(A)` for a procedure | `(A, B) -> R` |
 | class / interface | nominal | `type C = …` (`export type` if `pub`) |
 | engine class (`Part`) | nominal, from bindings | Roblox type `Part` |
 | `Enum.Material` | engine enum | `Enum.Material` |
@@ -497,6 +545,10 @@ holes break `#`, and a nil map value is just a missing key.
   * `MutArray<T> <: Array<T>`, and `MutArray` is invariant.
   * `Map<K, S> <: Map<K, T>` if `S <: T` (`K` is invariant), and `MutMap<K, V> <: Map<K, V>`.
   * Luau's arrays are invariant (verified), so a covariant upcast emits `xs :: any` at that one site.
+* **Function types (§3.12).** `fn(A) -> R <: fn(B) -> S` if `B <: A` and `R <: S`, with the same
+  number of parameters. A function that doesn't yield is also a function that may:
+  `fn(A) <: fn(A) yields`. A result is never dropped: `fn() -> Int` isn't a `fn()`.
+* **Generic extern classes** such as `Signal<Player>` are invariant in their type arguments.
 * **Collection literals.** `[a, b]` takes its type from the expected type. With no expected type, it
   infers `MutArray<T>`, the most specific choice. Engine methods that return fresh arrays
   (`GetChildren`) return `MutArray<…>`.
@@ -598,6 +650,10 @@ sees the left's true facts, and the right side of `||` its false facts.
 | `let` field of a stable receiver (`self.f`, `a.f` with `a` stable) | yes |
 | `let mut` field | no. The fix suggests `let t = x.f;`. |
 | engine property (`part.Parent`) | **no**, because the engine can change it at any time |
+| `let mut` local that a lambda assigns (Q69) | **no**: the lambda may run at any time |
+
+Inside a lambda, facts from the code around it hold only for immutable locals and `self`, since a
+`let mut` local may change before the lambda runs (Q69). The lambda's own checks narrow as usual.
 
 ### 3.5 Classes and impl blocks
 
@@ -998,6 +1054,46 @@ end
   structured concurrency are additive later, not breaking.
 * **Script top level.** Top-level statements in script files run in the script's own thread, so
   they may `await`.
+* **Lambdas (M9).** A lambda yields when its own body awaits, and its type says so:
+  `fn(Player) yields`. That `await` doesn't make the enclosing function yield, and a lambda may
+  wait even inside a field initializer, since it runs later. A call of a function value whose type
+  says `yields` must be awaited.
+
+### 3.12 Lambdas and function types (M9)
+
+* **Syntax (Q66).** `|x| x * 2`, `|a: Int, b: Int| a + b`, `|| print("hi")`, and
+  `|x: Int| -> Int { … }` with a declared result type and a block body. Function types are
+  `fn(Int, String) -> Bool`, `fn()` for a procedure, and `fn(Player) yields` for one that may wait.
+  `fn() -> Int?` returns `Int?`; a nullable function type is `(fn() -> Int)?`, or `fn()?` without
+  a result.
+* **Checking.** A lambda checked against a function type takes its parameter and result types
+  from it. Its parameters may be annotated instead; without either, E0309 asks for an annotation.
+  With no expected result type, the result is the join of the body's value and every `return`'s.
+  A lambda checked against a procedure type may end in a value, which is discarded, so
+  `xs.forEach(|x| ys.push(x))` works.
+* **`return`** inside a lambda returns from the lambda. `break` and `continue` can't leave it
+  (E0213).
+* **Captures.** A lambda sees the locals around it and shares them: assigning a captured
+  `let mut` local changes it for everyone. Smart casts follow Q69 (§3.4).
+* **Yielding (§3.11).** A lambda that awaits where the expected function type can't yield is
+  E0327. Collection methods take functions that don't yield (Q71); a `for` loop can wait.
+* **Function values.** A named function is a value of its function type: `let f = double;`,
+  `xs.filter(isEven)`. Methods aren't values (E0209); a lambda wraps a call: `|x| obj.m(x)`. A
+  declaration-file function is a value unless it's generic, an intrinsic, overloaded, or has
+  optional parameters; a variadic one such as `print` takes the shape of the expected function
+  type when its parameters fit (`let say: fn(String) = print;`), and needs one.
+* **Calls of function values.** `f(x)` calls a local, a field (`self.onDone()`), any expression
+  (`(|x| x)(1)`, `adders[0]!!(1)`), or an extern `let` of function type. A nullable one must be
+  checked first. `obj?.field()` on a function field isn't supported yet.
+* **Equality.** Functions compare by reference, like objects.
+* **Generic declaration-file methods** such as `map<U>` infer their type parameters from the
+  arguments in order; a lambda argument gets the known parameter types and its result is inferred.
+  A type parameter the arguments don't determine is E0309.
+* **Type packs (Q71).** A declaration-file class or function may end its type parameters with a
+  pack, `<..T>`, which stands for any number of types: `Signal<..T>` covers `Signal` and
+  `Signal<InputObject, Bool>`. A pack can only be spread with `..T`: as the last parameter of a
+  function type, `fn(..T)`, or as a function's result, `-> ..T`, which is `Unit` for no types,
+  the type itself for one, and an error at the call (E0326) for several. Misuse is E0223.
 
 ---
 
@@ -1132,6 +1228,15 @@ assignment. A local `when` subject is tested by name, so its arms refine as the 
 
   For example, `xs.len()` becomes `#xs`, `xs.push(v)` becomes `table.insert(xs, v)`, and
   `s.find(n)` becomes `string.find(s, n, 1, true)` with the result shifted down by 1.
+
+* **Higher-order methods (M9, Q68).** They take functions that don't yield (Q71) and lower to
+  loops (§4.11):
+
+  | Type | Methods |
+  |---|---|
+  | `Array<T>` | `forEach(f)`, `map(f)` → `MutArray<U>`, `filter(p)` → `MutArray<T>`, `any(p)`, `all(p)`, `find(p)` → `T?`, `findIndex(p)` → `Int?`, `fold(initial, f)` |
+  | `MutArray<T>` | `sort(less)`, in place (`table.sort`) |
+  | `Map<K, V>` | `forEach(f)`, `filter(p)` → `MutMap<K, V>`, with `f(key, value)` |
 
 ### 4.5 Plain classes (no metatable)
 
@@ -1452,6 +1557,39 @@ User classes can't extend engine classes in v1. §10 has the plan for that.
   of each statement's first line.
 * **Later.** `mooncake symbolize` will rewrite Roblox error traces using the map.
 
+### 4.11 Lambdas and function values (M9)
+
+* **Lambdas** become anonymous functions with typed parameters and, unless they return nothing,
+  a typed result: `|x| x * 2` against `fn(Int) -> Int` is
+  `function(x: number): number return x * 2 end`. Statements the body needs go inside it.
+* **Function types** become `(number, string) -> boolean`, with `()` for a procedure. `yields`
+  leaves no trace.
+* **Named functions as values** are their Luau names: a local function by name, `math.abs` by its
+  path, `panic` as `error`.
+* **Calls of function values** are plain calls, `f(x)` or `self.onDone()`. A callee that isn't a
+  name, field, index or call is parenthesized: `(function(x) … end)(1)`.
+* **Higher-order methods** become loops. A lambda written in the call is inlined, its parameters
+  becoming the loop's variables, unless its body has a `return`:
+
+  ```lua
+  -- let doubled = xs.map(|x| x * 2);
+  local results: {number} = {}
+  for _, x in xs do
+  	table.insert(results, x * 2)
+  end
+  local doubled = results
+  ```
+
+  Any other function value is saved in a local and called in the loop. `any`, `all`, `find` and
+  `findIndex` `break` at their answer, and `fold`'s accumulator is a local the loop updates.
+  `sort(less)` is `table.sort(xs, less)`.
+* **Annotations.** A `let` whose function value comes from something other than a lambda or a
+  name, such as an `if` choosing between two lambdas, is annotated with its type: Luau's old solver
+  gives such an `if`-expression a union of function types that it can't call.
+* **Events** are method calls through the signal: `part.Touched:Connect(function(hit: BasePart)
+  … end)`, `part.Touched:Wait()`. `Signal<A, B>` is `RBXScriptSignal<A, B>` and `Connection` is
+  `RBXScriptConnection`, named by their `@luau_name` attributes.
+
 ---
 
 ## 5. Engine bindings
@@ -1522,11 +1660,23 @@ bindings/libraries.d.mc  (hand-written: the `task` library)
 * **Execution context.** `overrides.toml` tags classes and members `@context(server)` or
   `@context(client)`. The API dump doesn't record this, so the list is maintained by hand. v1
   enforces it (§3.10, M8).
+* **Events (M9, Q67).** An event is a read-only property of type `Signal<…>`:
+  `let Touched: Signal<BasePart>;`. Its type comes from luau-lsp's definitions, which say which
+  arguments may be nil; the dump doesn't. `Signal<..T>` and `Connection` are declared by hand in
+  `libraries.d.mc`: `Connect` and `Once` take a `fn(..T) yields` (each listener runs in its own
+  thread) and return a `Connection`, and `@yields Wait() -> ..T` waits for the next firing.
+  `ConnectParallel` waits for parallel phases (§11). Events whose arguments the definitions type
+  as `...any` (remotes, `BindableEvent`) are skipped until typed remotes.
+* **Function parameters (M9).** A parameter the dump types as `Function`, such as
+  `BindToRenderStep`'s, takes its function type from the definitions: `fn(Number)`. Such callbacks
+  don't yield.
 * **Skipped members.** A member is skipped, and listed in a comment at the end of its class, when
-  its type isn't bound (events and callbacks until function types exist, tuples, several results,
-  records, unions in results), when it needs a security level, when the dump tags it
-  `NotScriptable`, or when its name is a mooncake keyword or reserved word. The dump's `Hidden`
-  tag only hides a member from Studio's property window, so it's kept.
+  its type isn't bound (callback properties such as `OnServerInvoke`, whose types are mostly
+  `...any`, tuples, several results, records, unions in results), when it needs a security level,
+  when the dump tags it `NotScriptable`, or when its name is a mooncake keyword or reserved word.
+  The dump's `Hidden` tag only hides a member from Studio's property window, so it's kept.
+* **`task`** binds `wait` and `delay(seconds, callback)`. `spawn` and `defer` are reserved words,
+  kept for structured concurrency (§11), so `task.spawn` and `task.defer` aren't bound (Q70).
 * **Parameter defaults** that are literals of the parameter's type stay defaults (`= false`).
   Other defaults (enum items, `{}`, `0, 0, 0`) make the parameter nullable with `= nil`, so callers
   may still leave it out.
@@ -1680,7 +1830,7 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 
 | # | Milestone |
 |---|---|
-| M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings |
+| M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings (done) |
 | M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules |
 | M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) |
 | M12 | Default and named arguments (Q25) |
@@ -1697,7 +1847,7 @@ describes.
 These are designed around but not built:
 
 * user generics;
-* lambdas and function types, and therefore events (Q7);
+* lambdas and function types, and therefore events (Q7), which M9 added;
 * imports between `.mc` files;
 * nested classes;
 * interface default methods and fields;
@@ -1893,7 +2043,7 @@ let path = await pool.solve(req);
 | Q4 | `let` / `let mut` (locals and fields) |
 | Q5 | `nil` |
 | Q6 | Top-level statements only in `.server.mc`/`.client.mc` |
-| Q7 | Lambdas/function types not in v1; they're M9 |
+| Q7 | Lambdas/function types not in v1; they came in M9 (Q66 to Q71) |
 | Q8 | ~~No `!!`~~ Replaced by Q62. |
 | Q9 | Explicit `self`: a parameter, and `self.x` for field access. Field initializers can't see other fields. |
 | Q10 | Two-phase construction |
@@ -1952,6 +2102,12 @@ let path = await pool.solve(req);
 | Q63 | Items see a script's immutable top-level `let`s set to a constant (literals, strings without interpolation, negated numbers, arrays of those); codegen defines the ones items read above the items (§3.7) |
 | Q64 | Engine bindings live in the `@global` namespace `Roblox`: reachable as `Roblox.X` and unqualified; a file's items may shadow engine names, and codegen renames them in the output (§3.7) |
 | Q65 | Declaration files may overload functions and constructors; a call picks the first form whose arity and parameter types accept its arguments, else E0325 (§5) |
+| Q66 | Rust-style lambdas `\|x\| body` and function types `fn(A) yields -> R`; Kotlin-style trailing lambdas were ruled out because `if ready() { … }` would read as one (§3.12) |
+| Q67 | Engine events are bound as the API has them: `part.Touched` is a `Signal<BasePart>` with `Connect`, `Once` and `Wait`; `on` stays reserved for §11's scope-owned connections (§5) |
+| Q68 | M9 also adds the higher-order collection methods, named functions as values (not methods), and engine functions that take callbacks (§3.12, §4.4) |
+| Q69 | Kotlin's rule for smart casts and lambdas: a `let mut` local a lambda assigns is never narrowed, and inside a lambda, facts about the enclosing body's `let mut` locals don't hold (§3.4) |
+| Q70 | `task.spawn` and `task.defer` aren't bound: `spawn` and `defer` stay reserved for structured concurrency (§5, §11) |
+| Q71 | Smaller M9 defaults, each relaxable later: collection methods take functions that don't yield; a result is never dropped (`fn() -> Int` isn't a `fn()`); a procedure lambda may end in a value, which is discarded; `return` returns from the lambda; declaration files may declare type packs `<..T>`; callback properties stay skipped; `Wait` on an event with several values is E0326 (§3.12, §5) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

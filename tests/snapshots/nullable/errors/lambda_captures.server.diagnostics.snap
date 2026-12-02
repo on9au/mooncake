@@ -1,0 +1,23 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/nullable/errors/lambda_captures.server.mc
+---
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/lambda_captures.server.mc:14:11 ]
+    │
+ 14 │     print(name.len());
+    │           ──┬─  
+    │             ╰─── this may be nil
+    │ 
+    │ Help: a lambda assigns `name` and may run at any time, so checks don't narrow it; copy it into a local first (`let value = name;`) and check that
+────╯
+error[E0301]: value of type `String?` may be nil
+    ╭─[ nullable/errors/lambda_captures.server.mc:19:26 ]
+    │
+ 19 │     let later = || print(other.len());
+    │                          ──┬──  
+    │                            ╰──── this may be nil
+    │ 
+    │ Help: checks outside a lambda don't hold inside it for the `let mut` local `other`, which may change before the lambda runs; check it inside the lambda
+────╯

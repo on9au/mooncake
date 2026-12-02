@@ -1,0 +1,227 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/lambdas.mc
+---
+SourceFile@0..266
+  LineComment@0..46 "// Mistakes around la ..."
+  Whitespace@46..48 "\n\n"
+  FnDecl@48..97
+    FnKw@48..50 "fn"
+    Whitespace@50..51 " "
+    Name@51..57
+      Ident@51..57 "either"
+    ParamList@57..75
+      LParen@57..58 "("
+      Param@58..65
+        Name@58..59
+          Ident@58..59 "a"
+        Colon@59..60 ":"
+        Whitespace@60..61 " "
+        PathType@61..65
+          Path@61..65
+            Ident@61..65 "Bool"
+      Comma@65..66 ","
+      Whitespace@66..67 " "
+      Param@67..74
+        Name@67..68
+          Ident@67..68 "b"
+        Colon@68..69 ":"
+        Whitespace@69..70 " "
+        PathType@70..74
+          Path@70..74
+            Ident@70..74 "Bool"
+      RParen@74..75 ")"
+    Whitespace@75..76 " "
+    RetType@76..83
+      Arrow@76..78 "->"
+      Whitespace@78..79 " "
+      PathType@79..83
+        Path@79..83
+          Ident@79..83 "Bool"
+    Whitespace@83..84 " "
+    Block@84..97
+      LBrace@84..85 "{"
+      Whitespace@85..90 "\n    "
+      BinExpr@90..95
+        NameRef@90..91
+          Ident@90..91 "a"
+        Whitespace@91..92 " "
+        Pipe@92..93 "|"
+        Whitespace@93..94 " "
+        NameRef@94..95
+          Ident@94..95 "b"
+      Whitespace@95..96 "\n"
+      RBrace@96..97 "}"
+  Whitespace@97..99 "\n\n"
+  FnDecl@99..161
+    FnKw@99..101 "fn"
+    Whitespace@101..102 " "
+    Name@102..107
+      Ident@102..107 "later"
+    ParamList@107..134
+      LParen@107..108 "("
+      Param@108..115
+        Name@108..109
+          Ident@108..109 "a"
+        Colon@109..110 ":"
+        Whitespace@110..111 " "
+        PathType@111..115
+          Path@111..115
+            Ident@111..115 "Bool"
+      Comma@115..116 ","
+      Whitespace@116..117 " "
+      Param@117..124
+        Name@117..118
+          Ident@117..118 "b"
+        Colon@118..119 ":"
+        Whitespace@119..120 " "
+        PathType@120..124
+          Path@120..124
+            Ident@120..124 "Bool"
+      Comma@124..125 ","
+      Whitespace@125..126 " "
+      Param@126..133
+        Name@126..127
+          Ident@126..127 "c"
+        Colon@127..128 ":"
+        Whitespace@128..129 " "
+        PathType@129..133
+          Path@129..133
+            Ident@129..133 "Bool"
+      RParen@133..134 ")"
+    Whitespace@134..135 " "
+    RetType@135..142
+      Arrow@135..137 "->"
+      Whitespace@137..138 " "
+      PathType@138..142
+        Path@138..142
+          Ident@138..142 "Bool"
+    Whitespace@142..143 " "
+    Block@143..161
+      LBrace@143..144 "{"
+      Whitespace@144..149 "\n    "
+      BinExpr@149..159
+        BinExpr@149..155
+          NameRef@149..150
+            Ident@149..150 "a"
+          Whitespace@150..151 " "
+          AmpAmp@151..153 "&&"
+          Whitespace@153..154 " "
+          NameRef@154..155
+            Ident@154..155 "b"
+        Whitespace@155..156 " "
+        Pipe@156..157 "|"
+        Whitespace@157..158 " "
+        NameRef@158..159
+          Ident@158..159 "c"
+      Whitespace@159..160 "\n"
+      RBrace@160..161 "}"
+  Whitespace@161..163 "\n\n"
+  FnDecl@163..265
+    FnKw@163..165 "fn"
+    Whitespace@165..166 " "
+    Name@166..174
+      Ident@166..174 "unclosed"
+    ParamList@174..176
+      LParen@174..175 "("
+      RParen@175..176 ")"
+    Whitespace@176..177 " "
+    Block@177..265
+      LBrace@177..178 "{"
+      Whitespace@178..183 "\n    "
+      LetStmt@183..203
+        LetKw@183..186 "let"
+        Whitespace@186..187 " "
+        Name@187..188
+          Ident@187..188 "f"
+        Whitespace@188..189 " "
+        Eq@189..190 "="
+        Whitespace@190..191 " "
+        LambdaExpr@191..202
+          LambdaParamList@191..196
+            Pipe@191..192 "|"
+            LambdaParam@192..193
+              Name@192..193
+                Ident@192..193 "x"
+            Comma@193..194 ","
+            Whitespace@194..195 " "
+            LambdaParam@195..196
+              Name@195..196
+                Ident@195..196 "y"
+          Whitespace@196..197 " "
+          BinExpr@197..202
+            NameRef@197..198
+              Ident@197..198 "x"
+            Whitespace@198..199 " "
+            Plus@199..200 "+"
+            Whitespace@200..201 " "
+            NameRef@201..202
+              Ident@201..202 "y"
+        Semi@202..203 ";"
+      Whitespace@203..208 "\n    "
+      LetStmt@208..229
+        LetKw@208..211 "let"
+        Whitespace@211..212 " "
+        Name@212..213
+          Ident@212..213 "g"
+        Whitespace@213..214 " "
+        Eq@214..215 "="
+        Whitespace@215..216 " "
+        LambdaExpr@216..228
+          LambdaParamList@216..219
+            Pipe@216..217 "|"
+            LambdaParam@217..218
+              Name@217..218
+                Ident@217..218 "x"
+            Pipe@218..219 "|"
+          Whitespace@219..220 " "
+          RetType@220..226
+            Arrow@220..222 "->"
+            Whitespace@222..223 " "
+            PathType@223..226
+              Path@223..226
+                Ident@223..226 "Int"
+          Whitespace@226..227 " "
+          NameRef@227..228
+            Ident@227..228 "x"
+        Semi@228..229 ";"
+      Whitespace@229..234 "\n    "
+      LetStmt@234..263
+        LetKw@234..237 "let"
+        Whitespace@237..238 " "
+        Name@238..239
+          Ident@238..239 "h"
+        Colon@239..240 ":"
+        Whitespace@240..241 " "
+        FnType@241..254
+          FnKw@241..243 "fn"
+          FnTypeParamList@243..247
+            LParen@243..244 "("
+            PathType@244..247
+              Path@244..247
+                Ident@244..247 "Int"
+          Whitespace@247..248 " "
+          RetType@248..254
+            Arrow@248..250 "->"
+            Whitespace@250..251 " "
+            PathType@251..254
+              Path@251..254
+                Ident@251..254 "Int"
+        Whitespace@254..255 " "
+        Eq@255..256 "="
+        Whitespace@256..257 " "
+        LambdaExpr@257..262
+          LambdaParamList@257..260
+            Pipe@257..258 "|"
+            LambdaParam@258..259
+              Name@258..259
+                Ident@258..259 "x"
+            Pipe@259..260 "|"
+          Whitespace@260..261 " "
+          NameRef@261..262
+            Ident@261..262 "x"
+        Semi@262..263 ";"
+      Whitespace@263..264 "\n"
+      RBrace@264..265 "}"
+  Whitespace@265..266 "\n"

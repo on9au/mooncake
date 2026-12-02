@@ -299,7 +299,10 @@ pub enum DefKind {
     /// An `extern namespace`.
     Namespace(NamespaceDef),
     /// A type parameter of an extern class or function.
-    TypeParam,
+    TypeParam {
+        /// Whether it's a pack, `..T`, standing for any number of types.
+        pack: bool,
+    },
     /// An extern class's `constructor`.
     Constructor(ConstructorDef),
     /// An extern class's `operator`.
@@ -318,7 +321,7 @@ impl DefKind {
             Self::Field(_) => "field",
             Self::Global(_) => "value",
             Self::Namespace(_) => "namespace",
-            Self::TypeParam => "type parameter",
+            Self::TypeParam { .. } => "type parameter",
             Self::Constructor(_) => "constructor",
             Self::Operator(_) => "operator",
         }
@@ -593,6 +596,25 @@ pub enum TypeRef {
         /// The span of the whole type.
         span: Span,
     },
+    /// `fn(A, B) yields -> R`.
+    Fn {
+        /// The parameter types. In a declaration file, the last may be a pack spread `..T`.
+        params: Vec<TypeRef>,
+        /// The result type; `None` means `Unit`.
+        ret: Option<Box<TypeRef>>,
+        /// Whether it's written `yields`.
+        yields: bool,
+        /// The span of the whole type.
+        span: Span,
+    },
+    /// `..T`: a type parameter pack, spread into a function type's parameters or an extern
+    /// function's result (declaration files only).
+    Spread {
+        /// The pack.
+        def: DefId,
+        /// The span of the whole type.
+        span: Span,
+    },
     /// A type that's missing or failed to resolve. It has been reported.
     Error {
         /// Where the type was expected.
@@ -703,6 +725,7 @@ impl Body {
                 expr(*base, visit);
                 expr(*index, visit);
             }
+            ExprKind::Lambda { body, .. } => expr(*body, visit),
             ExprKind::Try(inner)
             | ExprKind::NonNull(inner)
             | ExprKind::Await(inner)
@@ -800,6 +823,10 @@ impl Body {
         self.locals.len()
     }
 
+    pub(crate) fn local_mut(&mut self, id: LocalId) -> &mut Local {
+        &mut self.locals[id.index()]
+    }
+
     pub(crate) fn add_local(&mut self, local: Local) -> LocalId {
         self.locals.push(local);
         LocalId::new(self.locals.len() - 1)
@@ -860,6 +887,9 @@ pub struct Local {
     pub mutable: bool,
     /// How it was bound.
     pub kind: LocalKind,
+    /// Whether a lambda that doesn't declare it assigns it. Such a local is never smart cast,
+    /// because the lambda may run at any time.
+    pub assigned_by_lambda: bool,
 }
 
 /// How a [`Local`] was bound.
@@ -873,6 +903,8 @@ pub enum LocalKind {
     Let,
     /// A `for` binding.
     For,
+    /// A lambda's parameter.
+    LambdaParam,
 }
 
 /// An expression with its span.
@@ -1027,6 +1059,24 @@ pub enum ExprKind {
     Break,
     /// `continue`.
     Continue,
+    /// `|params| body`.
+    Lambda {
+        /// The parameters, locals of the enclosing body.
+        params: Vec<LambdaParam>,
+        /// The declared result type.
+        ret: Option<TypeRef>,
+        /// The body.
+        body: ExprId,
+    },
+}
+
+/// A parameter of a lambda.
+#[derive(Debug, Clone)]
+pub struct LambdaParam {
+    /// The parameter's local.
+    pub local: LocalId,
+    /// Its declared type, when written.
+    pub ty: Option<TypeRef>,
 }
 
 /// A literal.

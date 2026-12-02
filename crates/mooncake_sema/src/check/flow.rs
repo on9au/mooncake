@@ -10,9 +10,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::body::{BodyChecker, Expect};
+use super::body::{BodyChecker, Expect, Unnarrowed};
 use crate::hir::{
-    BinaryOp, DefKind, ExprId, ExprKind, LocalId, Node, Res, StmtKind, TypeRef, UnaryOp,
+    BinaryOp, Body, DefKind, ExprId, ExprKind, LocalId, Node, Res, StmtKind, TypeRef, UnaryOp,
 };
 use crate::ty::TyId;
 
@@ -68,6 +68,16 @@ impl Facts {
     fn forget(&mut self, local: LocalId) {
         self.0.retain(|place, _| place.root() != Some(local));
     }
+
+    /// Copies the facts of `outer` that hold whenever a lambda created here runs: those about
+    /// `self` and immutable locals, which nothing can change in between.
+    pub(super) fn keep_immutable(&mut self, outer: &Facts, body: &Body) {
+        for (place, fact) in &outer.0 {
+            if place.root().is_none_or(|local| !body.local(local).mutable) {
+                self.0.insert(place.clone(), *fact);
+            }
+        }
+    }
 }
 
 /// The facts after a condition, depending on its value.
@@ -109,12 +119,36 @@ impl BodyChecker<'_, '_> {
     /// The type of a local where it's read; see [`Self::read_place`].
     pub(super) fn read_local(&mut self, expr: ExprId, local: LocalId) -> TyId {
         let declared = self.types.local(local);
+        let def = self.body.local(local);
+        if self.cx.tcx.is_nullable(declared) {
+            let outside = self.lambdas.last().is_some_and(|frame| {
+                let inside =
+                    frame.span.start() <= def.span.start() && def.span.end() <= frame.span.end();
+                def.mutable && !inside
+            });
+            let reason = if def.assigned_by_lambda {
+                Some(Unnarrowed::AssignedByLambda)
+            } else if outside {
+                Some(Unnarrowed::OutsideLambda)
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                let span = self.body.expr(expr).span;
+                self.unnarrowed_locals
+                    .insert(span, (def.name.clone(), reason));
+            }
+        }
         self.read_place(expr, &Place::Local(local), declared)
     }
 
     /// Records that `place`, declared `declared`, has type `ty` from here on.
     pub(super) fn narrow(&mut self, place: Place, declared: TyId, ty: TyId, visible: bool) {
-        if ty == declared || self.is_error(ty) {
+        // A lambda may assign the local at any time.
+        let assigned_by_lambda = place
+            .root()
+            .is_some_and(|local| self.body.local(local).assigned_by_lambda);
+        if ty == declared || self.is_error(ty) || assigned_by_lambda {
             self.facts.0.remove(&place);
         } else {
             self.facts.0.insert(
@@ -470,6 +504,10 @@ impl BodyChecker<'_, '_> {
                 hoists = true;
                 return false;
             };
+            // A lambda lowers to one function expression, whatever its body needs.
+            if matches!(body.expr(id).kind, ExprKind::Lambda { .. }) {
+                return false;
+            }
             hoists |= match &body.expr(id).kind {
                 ExprKind::Block { stmts, .. } => !stmts.is_empty(),
                 ExprKind::If { .. }
@@ -500,6 +538,15 @@ impl BodyChecker<'_, '_> {
                             | "insert"
                             | "clear"
                             | "remove"
+                            // The higher-order methods lower to loops.
+                            | "forEach"
+                            | "map"
+                            | "filter"
+                            | "any"
+                            | "all"
+                            | "findIndex"
+                            | "fold"
+                            | "sort"
                     ),
                     ExprKind::Path {
                         res: Res::Def(def), ..

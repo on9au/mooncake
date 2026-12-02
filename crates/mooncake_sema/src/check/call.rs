@@ -89,6 +89,30 @@ impl BodyChecker<'_, '_> {
                         );
                         error
                     }
+                    DefKind::Global(_) => {
+                        let ty = self.expr(callee, Expect::Infer);
+                        if self.is_fn_type(ty) {
+                            let name = self.cx.hir.path(def);
+                            return self.call_value(id, callee, ty, &name, args);
+                        }
+                        self.infer_args(args);
+                        if !self.is_error(ty) {
+                            let callee_span = self.span(callee);
+                            let shown = self.show(ty);
+                            self.error(
+                                Diagnostic::error(
+                                    NOT_CALLABLE,
+                                    callee_span,
+                                    format!("{} can't be called", A(&shown)),
+                                )
+                                .with_label(
+                                    callee_span,
+                                    format!("this is {}, not a function", A(&shown)),
+                                ),
+                            );
+                        }
+                        error
+                    }
                     _ => {
                         self.infer_args(args);
                         error
@@ -106,6 +130,16 @@ impl BodyChecker<'_, '_> {
             }
             _ => {
                 let ty = self.expr(callee, Expect::Infer);
+                if self.is_fn_type(ty) {
+                    let name = match &body.expr(callee).kind {
+                        ExprKind::Path {
+                            res: Res::Local(local),
+                            ..
+                        } => body.local(*local).name.clone(),
+                        _ => "this function".to_owned(),
+                    };
+                    return self.call_value(id, callee, ty, &name, args);
+                }
                 self.infer_args(args);
                 if !self.is_error(ty) && !self.is_never(ty) {
                     let callee_span = self.span(callee);
@@ -436,11 +470,11 @@ impl BodyChecker<'_, '_> {
             .map(|&ty| self.cx.tcx.subst(ty, &method.subst))
             .collect();
         if !safe {
-            self.check_args(name, &params, sig.required, sig.variadic, args, span);
+            let ret = self.builtin_args(&method, &sig, &params, args, span);
             self.types
                 .calls
                 .insert(id, CallRes::Builtin(method.builtin));
-            return self.cx.tcx.subst(sig.ret, &method.subst);
+            return ret;
         }
         // `a?.m(args)` only evaluates the arguments when `a` isn't nil, and a local `a` is
         // non-nil while they run.
@@ -450,13 +484,12 @@ impl BodyChecker<'_, '_> {
             let visible = matches!(place, Place::Local(_)) && !self.may_hoist(id);
             self.narrow(place, declared, recv, visible);
         }
-        self.check_args(name, &params, sig.required, sig.variadic, args, span);
+        let ret = self.builtin_args(&method, &sig, &params, args, span);
         let after = self.facts.clone();
         self.facts = self.intersect(&entry, &after);
         self.types
             .calls
             .insert(id, CallRes::Builtin(method.builtin));
-        let ret = self.cx.tcx.subst(sig.ret, &method.subst);
         if ret == self.cx.tcx.unit {
             ret
         } else {
@@ -515,6 +548,32 @@ impl BodyChecker<'_, '_> {
             );
         }
         error
+    }
+
+    /// Checks the arguments of a built-in method, `params` being its parameter types for this
+    /// receiver, and returns its result type. A generic method such as `map<U>` infers its type
+    /// parameters from the arguments.
+    fn builtin_args(
+        &mut self,
+        method: &Method,
+        sig: &FnSig,
+        params: &[TyId],
+        args: &[ExprId],
+        span: Span,
+    ) -> TyId {
+        let hir = self.cx.hir;
+        let name = &hir.def(method.def).name;
+        let vars = match &hir.def(method.def).kind {
+            DefKind::Fn(f) => f.type_params.as_slice(),
+            _ => &[],
+        };
+        let ret = self.cx.tcx.subst(sig.ret, &method.subst);
+        if vars.is_empty() {
+            self.check_args(name, params, sig.required, sig.variadic, args, span);
+            return ret;
+        }
+        let solved = self.check_generic_args(name, params, vars, args, span);
+        self.cx.tcx.subst(ret, &solved)
     }
 
     /// The class `expr` names, as the base of `Point.make()`.

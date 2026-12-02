@@ -26,6 +26,10 @@ inheritance, sealed classes with exhaustive `when`, `is` and `specialize`, and R
 strict Luau with source maps, through `mooncake build`. The engine bindings cover every class and
 data type luau-lsp knows, generated from the Roblox API dump and luau-lsp's definitions.
 
+The first post-v1 milestone, M9, is done too: lambdas (`|x| x * 2`), function types
+(`fn(Player) yields`), named functions as values, `map`/`filter`/`fold` and the other
+higher-order collection methods, and engine events (`part.Touched.Connect(|hit| …)`).
+
 Planned tooling (DESIGN.md §13): a language server, highlighting for VS Code and Neovim, Nix flake
 packages for both, `mooncake doc` for docs.rs-style API docs, and an error-code index generated from
 the compiler itself.

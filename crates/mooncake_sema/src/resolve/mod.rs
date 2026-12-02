@@ -20,7 +20,9 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::codes::{DECL_ONLY_TYPE, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE};
+use crate::codes::{
+    DECL_ONLY_TYPE, INVALID_TYPE_PACK, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE,
+};
 use crate::hir::{BodyId, DefId, DefKind, FileRole, Hir, LangItems, LocalId, TypeRef};
 
 /// The resolved program and every problem found while resolving it.
@@ -292,6 +294,19 @@ impl Resolver<'_> {
                 else {
                     return TypeRef::Error { span };
                 };
+                if let DefKind::TypeParam { pack: true } = self.hir.def(def).kind {
+                    let name = self.hir.def(def).name.clone();
+                    self.error(
+                        Diagnostic::error(
+                            INVALID_TYPE_PACK,
+                            span,
+                            format!("`{name}` is a type pack, not a type"),
+                        )
+                        .with_label(span, "a pack stands for any number of types")
+                        .with_help(format!("spread it into a function type: `fn(..{name})`")),
+                    );
+                    return TypeRef::Error { span };
+                }
                 let args = path_type
                     .args()
                     .map(|arg| self.lower_type(Some(&arg), scope, span))
@@ -303,7 +318,73 @@ impl Resolver<'_> {
                 span,
             },
             ast::Type::ParenType(paren) => self.lower_type(paren.inner().as_ref(), scope, span),
+            ast::Type::FnType(fn_type) => {
+                let count = fn_type.params().count();
+                let params = fn_type
+                    .params()
+                    .enumerate()
+                    .map(|(index, param)| match &param {
+                        ast::Type::SpreadType(spread) if index + 1 == count => {
+                            self.lower_spread(spread, scope, file)
+                        }
+                        _ => self.lower_type(Some(&param), scope, span),
+                    })
+                    .collect();
+                let ret = fn_type
+                    .ret_type()
+                    .map(|ret| Box::new(self.lower_type(Some(&ret), scope, span)));
+                TypeRef::Fn {
+                    params,
+                    ret,
+                    yields: fn_type.yields(),
+                    span,
+                }
+            }
+            ast::Type::SpreadType(_) => {
+                self.error(
+                    Diagnostic::error(
+                        INVALID_TYPE_PACK,
+                        span,
+                        "a type pack can only be spread as the last parameter of a function type, \
+                         or as a function's result",
+                    )
+                    .with_label(span, "not allowed here"),
+                );
+                TypeRef::Error { span }
+            }
         }
+    }
+
+    /// `..T`, where `T` must be a type parameter pack.
+    fn lower_spread(
+        &mut self,
+        spread: &ast::SpreadType,
+        scope: &TypeScope,
+        file: FileId,
+    ) -> TypeRef {
+        let span = node_span(file, spread.syntax());
+        let Some(def) = spread
+            .path()
+            .and_then(|path| self.resolve_type_path(&path, scope, file))
+        else {
+            return TypeRef::Error { span };
+        };
+        if let DefKind::TypeParam { pack: true } = self.hir.def(def).kind {
+            return TypeRef::Spread { def, span };
+        }
+        let name = match self.hir.def(def).kind {
+            DefKind::TypeParam { .. } => self.hir.def(def).name.clone(),
+            _ => self.hir.path(def),
+        };
+        self.error(
+            Diagnostic::error(
+                INVALID_TYPE_PACK,
+                span,
+                format!("`{name}` isn't a type pack"),
+            )
+            .with_label(span, "only a pack declared `<..T>` can be spread"),
+        );
+        TypeRef::Error { span }
     }
 
     /// Resolves the path of a type or impl header to a class, interface or type parameter.
@@ -345,7 +426,7 @@ impl Resolver<'_> {
             def_span = span;
         }
         match &self.hir.def(def).kind {
-            DefKind::Class(_) | DefKind::Interface(_) | DefKind::TypeParam => {}
+            DefKind::Class(_) | DefKind::Interface(_) | DefKind::TypeParam { .. } => {}
             kind => {
                 let kind = kind.describe();
                 let name = self.hir.path(def);

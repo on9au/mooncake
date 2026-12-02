@@ -87,8 +87,13 @@ impl BodyLowerer<'_, '_> {
         let init_kind = &self.body.expr(init).kind;
         // Luau infers most locals, but not an empty table's element type or a nullable that
         // starts out as `nil`, so those keep the annotation.
+        // Luau's old solver types an `if`-expression choosing between functions as a union it
+        // can't call, so a function value from anything but a lambda or a name is annotated.
+        let computed_fn = matches!(self.tcx().kind(ty), TyKind::Fn { .. })
+            && !matches!(init_kind, ExprKind::Lambda { .. } | ExprKind::Path { .. });
         let needs_type = annotated
             || self.tcx().is_nullable(ty)
+            || computed_fn
             || matches!(init_kind, ExprKind::Array(_))
             || matches!(self.types.call(init), Some(mooncake_sema::CallRes::NewMap));
         let luau_ty = if needs_type {

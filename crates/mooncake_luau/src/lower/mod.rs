@@ -8,14 +8,15 @@ mod builtin;
 mod classes;
 mod engine;
 mod expr;
+mod lambda;
 mod nullable;
 mod objects;
 mod stmt;
 mod type_test;
 
 use mooncake_sema::hir::{
-    Body, BodyId, BodyRoot, DefId, DefKind, ExprKind, FileRole, Hir, LocalId, Origin, Res, StmtId,
-    Visibility,
+    AttrArg, Body, BodyId, BodyRoot, DefId, DefKind, ExprKind, FileRole, Hir, Literal, LocalId,
+    Origin, Res, StmtId, Visibility,
 };
 use mooncake_sema::ty::{TyCtx, TyId, TyKind};
 use mooncake_sema::{BodyTypes, Typeck};
@@ -328,17 +329,52 @@ impl<'a> FileLowerer<'a> {
                 Box::new(self.luau_type(*key, span)?),
                 Box::new(self.luau_type(*value, span)?),
             ),
-            TyKind::Adt { def, .. } => match &self.hir.def(*def).kind {
+            TyKind::Adt { def, args } => match &self.hir.def(*def).kind {
                 DefKind::Class(c) if c.origin == Origin::User => {
                     Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
                 }
                 DefKind::Interface(_) => {
                     Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
                 }
-                DefKind::Class(_) => Type::Ref(self.hir.path(*def)),
+                DefKind::Class(class) => {
+                    // `@luau_name("RBXScriptSignal")` names the Luau type when it differs.
+                    let name = class
+                        .attrs
+                        .iter()
+                        .find(|attr| attr.name == "luau_name")
+                        .and_then(|attr| match attr.args.first() {
+                            Some(AttrArg::Literal(Literal::String(name))) => Some(name.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| self.hir.path(*def));
+                    let args = tcx.flat_args(args);
+                    if args.is_empty() {
+                        Type::Ref(name)
+                    } else {
+                        let args = args
+                            .into_iter()
+                            .map(|arg| self.luau_type(arg, span))
+                            .collect::<Result<_>>()?;
+                        Type::Generic(name, args)
+                    }
+                }
                 _ => return Err(Unsupported::new(span, "this type")),
             },
-            TyKind::Param(_) => return Err(Unsupported::new(span, "generic types")),
+            TyKind::Fn { params, ret, .. } => {
+                let params = params
+                    .iter()
+                    .map(|&param| Ok((String::new(), self.luau_type(param, span)?)))
+                    .collect::<Result<_>>()?;
+                let ret = if *ret == tcx.unit {
+                    None
+                } else {
+                    Some(Box::new(self.luau_type(*ret, span)?))
+                };
+                Type::Function { params, ret }
+            }
+            TyKind::Param(_) | TyKind::Pack(_) => {
+                return Err(Unsupported::new(span, "generic types"));
+            }
             TyKind::Unit | TyKind::Error => return Err(Unsupported::new(span, "this type")),
         })
     }

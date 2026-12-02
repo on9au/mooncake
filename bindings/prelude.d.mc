@@ -72,6 +72,22 @@ extern class Array<T> {
     /// Each position with its element. Only valid as a loop's iterable:
     /// `for (i, x) in xs.enumerate() { … }`.
     fn enumerate() -> Unknown;
+    /// Calls `action` with each element, in order.
+    fn forEach(action: fn(T));
+    /// A new array of `transform` applied to each element.
+    fn map<U>(transform: fn(T) -> U) -> MutArray<U>;
+    /// A new array of the elements `predicate` accepts, in order.
+    fn filter(predicate: fn(T) -> Bool) -> MutArray<T>;
+    /// Whether `predicate` accepts some element. Stops at the first one.
+    fn any(predicate: fn(T) -> Bool) -> Bool;
+    /// Whether `predicate` accepts every element. Stops at the first it rejects.
+    fn all(predicate: fn(T) -> Bool) -> Bool;
+    /// The first element `predicate` accepts, or `nil`.
+    fn find(predicate: fn(T) -> Bool) -> T?;
+    /// The position of the first element `predicate` accepts, or `nil`.
+    fn findIndex(predicate: fn(T) -> Bool) -> Int?;
+    /// Combines the elements in order, starting from `initial`: `combine(combine(initial, a), b)`.
+    fn fold<A>(initial: A, combine: fn(A, T) -> A) -> A;
 }
 
 /// A mutable dense list.
@@ -84,6 +100,9 @@ extern class MutArray<T> : Array<T> {
     fn insert(index: Int, value: T);
     /// Removes and returns the element at `index`, or `nil` when there's none.
     fn removeAt(index: Int) -> T?;
+    /// Sorts the elements in place, so that `less(a, b)` holds for no `b` before an `a`. It must be
+    /// a strict order: `less(x, x)` is false. The sort isn't stable.
+    fn sort(less: fn(T, T) -> Bool);
     /// Removes every element.
     fn clear();
 }
@@ -96,6 +115,10 @@ extern class Map<K, V> {
     fn keys() -> MutArray<K>;
     /// The values, in no particular order.
     fn values() -> MutArray<V>;
+    /// Calls `action` with each key and its value, in no particular order.
+    fn forEach(action: fn(K, V));
+    /// A new map of the entries `predicate` accepts.
+    fn filter(predicate: fn(K, V) -> Bool) -> MutMap<K, V>;
 }
 
 /// A mutable map.

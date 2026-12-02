@@ -1,0 +1,55 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/engine/errors/events.server.mc
+---
+error[E0326]: `Signal.Wait` returns 2 values here
+   ╭─[ engine/errors/events.server.mc:7:20 ]
+   │
+ 7 │ let change = await humanoid.StateChanged.Wait();
+   │                    ──────────────┬─────────────  
+   │                                  ╰─────────────── returns `Enum.HumanoidStateType`, `Enum.HumanoidStateType`
+   │ 
+   │ Help: mooncake can't hold several values in one expression yet
+───╯
+error[E0319]: `Signal.Wait` yields, so this call must be awaited
+   ╭─[ engine/errors/events.server.mc:9:11 ]
+   │
+ 9 │ let hit = part.Touched.Wait();
+   │           ─────────┬─────────  
+   │                    ╰─────────── other code can run while this call waits
+   │ 
+   │ Help: write `await` before the call
+───╯
+error[E0302]: expected `fn(BasePart) yields`, which takes 1 parameter, but this lambda takes 2
+    ╭─[ engine/errors/events.server.mc:11:22 ]
+    │
+ 11 │ part.Touched.Connect(|a, b| print(a, b));
+    │                      ─────────┬────────  
+    │                               ╰────────── takes 2 parameters
+────╯
+error[E0302]: mismatched types: expected `fn(BasePart) yields`, found `fn(Player)`
+    ╭─[ engine/errors/events.server.mc:12:22 ]
+    │
+ 12 │ part.Touched.Connect(|hit: Player| print(hit.Name));
+    │                      ──────────────┬──────────────  
+    │                                    ╰──────────────── expected `fn(BasePart) yields`, found `fn(Player)`
+────╯
+error[E0327]: this lambda waits, but `fn(Number)` is a function type that can't yield
+    ╭─[ engine/errors/events.server.mc:15:5 ]
+    │
+ 15 │     await task.wait(dt);
+    │     ─────────┬─────────  
+    │              ╰─────────── it waits here
+    │ 
+    │ Help: a function that waits can only go where its type says `yields`, since its caller must expect other code to run in between
+────╯
+error[E0209]: `Connect` is a method; methods aren't values
+    ╭─[ engine/errors/events.server.mc:19:19 ]
+    │
+ 19 │ let call = signal.Connect;
+    │                   ───┬───  
+    │                      ╰───── used as a value here
+    │ 
+    │ Help: add parentheses to call it: `.Connect()`
+────╯

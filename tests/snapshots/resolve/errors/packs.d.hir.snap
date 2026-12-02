@@ -1,0 +1,14 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/packs.d.mc
+---
+extern class Relay<T>
+  fn listen(callback: fn(..T))
+  fn wait() -> ..T
+  fn fire(values: {error})
+  fn spread(values: {error})
+  fn early(callback: fn({error}, Int))
+extern class Wrong<A, B>
+  fn take(value: B)
+fn notPack<T>(callback: fn({error}))

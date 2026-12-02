@@ -1,0 +1,32 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/lambdas.server.mc
+---
+error[E0213]: `break` can't leave a lambda
+   ╭─[ resolve/errors/lambdas.server.mc:5:9 ]
+   │
+ 5 │         break;
+   │         ──┬──  
+   │           ╰──── the loop is outside this lambda
+   │ 
+   │ Help: a lambda may run after the loop has finished; use `return` to leave the lambda
+───╯
+error[E0213]: `continue` can't leave a lambda
+   ╭─[ resolve/errors/lambdas.server.mc:8:9 ]
+   │
+ 8 │         continue;
+   │         ────┬───  
+   │             ╰───── the loop is outside this lambda
+   │ 
+   │ Help: a lambda may run after the loop has finished; use `return` to leave the lambda
+───╯
+error[E0203]: the parameter `a` is defined more than once
+    ╭─[ resolve/errors/lambdas.server.mc:16:21 ]
+    │
+ 16 │ let same = |a: Int, a: Int| a;
+    │             ┬       ┬  
+    │             ╰────────── first defined here
+    │                     │  
+    │                     ╰── defined again here
+────╯

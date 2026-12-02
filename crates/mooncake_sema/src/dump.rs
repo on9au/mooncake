@@ -204,7 +204,7 @@ impl Dumper<'_> {
                     self.def(member, depth + 1);
                 }
             }
-            DefKind::TypeParam => self.line(depth, &format!("type param {}", def.name)),
+            DefKind::TypeParam { .. } => self.line(depth, &format!("type param {}", def.name)),
             DefKind::Constructor(ctor) => {
                 let header = format!(
                     "{}constructor{}",
@@ -297,7 +297,7 @@ impl Dumper<'_> {
         match ty {
             TypeRef::Path { def, args, .. } => {
                 let name = match self.hir.def(*def).kind {
-                    DefKind::TypeParam => self.hir.def(*def).name.clone(),
+                    DefKind::TypeParam { .. } => self.hir.def(*def).name.clone(),
                     _ => self.hir.path(*def),
                 };
                 if args.is_empty() {
@@ -308,6 +308,21 @@ impl Dumper<'_> {
                 }
             }
             TypeRef::Nullable { inner, .. } => format!("{}?", self.ty(inner)),
+            TypeRef::Fn {
+                params,
+                ret,
+                yields,
+                ..
+            } => {
+                let params: Vec<String> = params.iter().map(|p| self.ty(p)).collect();
+                let yields = if *yields { " yields" } else { "" };
+                let ret = ret
+                    .as_ref()
+                    .map(|ret| format!(" -> {}", self.ty(ret)))
+                    .unwrap_or_default();
+                format!("fn({}){yields}{ret}", params.join(", "))
+            }
+            TypeRef::Spread { def, .. } => format!("..{}", self.hir.def(*def).name),
             TypeRef::Error { .. } => "{error}".to_owned(),
         }
     }
@@ -363,9 +378,17 @@ impl Dumper<'_> {
                     .as_ref()
                     .map(|ty| format!(": {}", self.ty(ty)))
                     .unwrap_or_default();
+                let note = if body.local(*local).assigned_by_lambda {
+                    " (assigned by a lambda)"
+                } else {
+                    ""
+                };
                 self.line(
                     depth,
-                    &format!("{keyword} {}{annotation} =", Self::local(body, *local)),
+                    &format!(
+                        "{keyword} {}{annotation} ={note}",
+                        Self::local(body, *local)
+                    ),
                 );
                 self.expr(body, *init, depth + 1);
             }
@@ -583,6 +606,29 @@ impl Dumper<'_> {
             }
             ExprKind::Break => self.line(depth, "break"),
             ExprKind::Continue => self.line(depth, "continue"),
+            ExprKind::Lambda {
+                params,
+                ret,
+                body: lambda_body,
+            } => {
+                let params: Vec<String> = params
+                    .iter()
+                    .map(|param| {
+                        let annotation = param
+                            .ty
+                            .as_ref()
+                            .map(|ty| format!(": {}", self.ty(ty)))
+                            .unwrap_or_default();
+                        format!("{}{annotation}", Self::local(body, param.local))
+                    })
+                    .collect();
+                let ret = ret
+                    .as_ref()
+                    .map(|ret| format!(" -> {}", self.ty(ret)))
+                    .unwrap_or_default();
+                self.line(depth, &format!("lambda |{}|{ret}", params.join(", ")));
+                self.expr(body, *lambda_body, depth + 1);
+            }
         }
     }
 }

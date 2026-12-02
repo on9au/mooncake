@@ -85,6 +85,8 @@ pub(crate) enum LuauType {
     Intersection(Vec<LuauType>),
     /// `(params) -> results`.
     Function(FnType),
+    /// `(A, B)` or `()`: a type pack, as in `RBXScriptSignal<(BasePart, BasePart)>`.
+    Pack(Vec<LuauType>),
     /// `...T` outside a parameter list.
     Variadic,
     /// Anything else: records, `typeof(…)`, generic packs.
@@ -303,10 +305,14 @@ impl<'a> Parser<'a> {
                 let results = self.results();
                 return LuauType::Function(FnType { params, results });
             }
-            // A parenthesized type.
-            return match <[Param; 1]>::try_from(params) {
-                Ok([param]) if param.name.is_none() && !param.variadic => param.ty,
-                _ => LuauType::Unsupported,
+            // A parenthesized type, or a pack of several or none.
+            if params.iter().any(|p| p.name.is_some() || p.variadic) {
+                return LuauType::Unsupported;
+            }
+            let mut types: Vec<LuauType> = params.into_iter().map(|p| p.ty).collect();
+            return match types.len() {
+                1 => types.remove(0),
+                _ => LuauType::Pack(types),
             };
         }
         if self.eat("{") {
@@ -343,7 +349,7 @@ impl<'a> Parser<'a> {
             return LuauType::Unsupported;
         }
         let mut args = Vec::new();
-        if self.eat("<") {
+        if self.eat("<") && !self.eat(">") {
             loop {
                 args.push(self.ty());
                 if !self.eat(",") {

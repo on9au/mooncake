@@ -1,0 +1,33 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/resolve/errors/lambdas.server.mc
+---
+script
+  block
+    for item#0 in
+      array
+        int 1
+        int 2
+      block
+        let stop#1 =
+          lambda ||
+            block
+              expr
+                missing
+        let skip#2 =
+          lambda ||
+            block
+              expr
+                missing
+        let inner#3 =
+          lambda ||
+            block
+              while
+                true
+                block
+                  expr
+                    break
+    let same#5 =
+      lambda |a#4: Int|
+        local a#4

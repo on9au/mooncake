@@ -179,6 +179,9 @@ impl Ctx<'_> {
                 out.push_str(if g.mutable { "let mut " } else { "let " });
                 out.push_str(&format!("{name}: {}", ty(&g.ty)));
             }
+            DefKind::Namespace(ns) if ns.module.is_some() => {
+                out.push_str(&format!("module {name}"));
+            }
             DefKind::Namespace(_) => out.push_str(&format!("namespace {name}")),
             DefKind::TypeParam { pack } => {
                 if *pack {

@@ -1,0 +1,68 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/imports.mc
+---
+SourceFile@0..172
+  LineComment@0..64 "// The three forms of ..."
+  Whitespace@64..65 "\n"
+  Import@65..89
+    ImportKw@65..71 "import"
+    Whitespace@71..72 " "
+    Path@72..88
+      Ident@72..78 "shared"
+      Dot@78..79 "."
+      Ident@79..83 "dice"
+      Dot@83..84 "."
+      Ident@84..88 "Dice"
+    Semi@88..89 ";"
+  Whitespace@89..90 "\n"
+  Import@90..123
+    ImportKw@90..96 "import"
+    Whitespace@96..97 " "
+    Path@97..108
+      Ident@97..103 "shared"
+      Dot@103..104 "."
+      Ident@104..108 "dice"
+    Dot@108..109 "."
+    ImportList@109..122
+      LBrace@109..110 "{"
+      Name@110..114
+        Ident@110..114 "Dice"
+      Comma@114..115 ","
+      Whitespace@115..116 " "
+      Name@116..120
+        Ident@116..120 "roll"
+      Comma@120..121 ","
+      RBrace@121..122 "}"
+    Semi@122..123 ";"
+  Whitespace@123..124 "\n"
+  Import@124..143
+    ImportKw@124..130 "import"
+    Whitespace@130..131 " "
+    Path@131..142
+      Ident@131..137 "shared"
+      Dot@137..138 "."
+      Ident@138..142 "dice"
+    Semi@142..143 ";"
+  Whitespace@143..145 "\n\n"
+  FnDecl@145..157
+    FnKw@145..147 "fn"
+    Whitespace@147..148 " "
+    Name@148..152
+      Ident@148..152 "main"
+    ParamList@152..154
+      LParen@152..153 "("
+      RParen@153..154 ")"
+    Whitespace@154..155 " "
+    Block@155..157
+      LBrace@155..156 "{"
+      RBrace@156..157 "}"
+  Whitespace@157..159 "\n\n"
+  Import@159..171
+    ImportKw@159..165 "import"
+    Whitespace@165..166 " "
+    Path@166..170
+      Ident@166..170 "util"
+    Semi@170..171 ";"
+  Whitespace@171..172 "\n"

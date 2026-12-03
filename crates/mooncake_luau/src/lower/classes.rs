@@ -11,8 +11,8 @@
 
 use mooncake_sema::hierarchy::ClassRepr;
 use mooncake_sema::hir::{
-    BodyId, BodyRoot, ClassDef, ClassModifier, DefId, DefKind, ExprKind, Hir, LocalId, Origin,
-    Visibility,
+    BodyId, BodyRoot, ClassDef, ClassModifier, DefId, DefKind, ExprKind, FileRole, Hir, LocalId,
+    Origin, Visibility,
 };
 use rustc_hash::FxHashMap;
 
@@ -20,6 +20,15 @@ use super::type_test::tag_test;
 use super::{Block, BodyLowerer, Dest, FileLowerer, Result};
 use crate::Unsupported;
 use crate::ast::{BinOp, Expr, ExprKind as Luau, Function, Stmt, StmtKind, Type};
+
+/// Which constructor function to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Construction {
+    /// `C.new`.
+    New,
+    /// `C.__fields`, for subclasses in other files.
+    Fields,
+}
 
 /// The bodies that belong to a class: its constructor and its methods.
 pub(super) fn class_bodies(hir: &Hir, class: DefId) -> Vec<BodyId> {
@@ -68,7 +77,7 @@ impl<'a> FileLowerer<'a> {
     }
 
     fn luau_name(&self, def: DefId) -> String {
-        self.names.luau(&self.hir.def(def).name).to_owned()
+        self.value_ref(def)
     }
 
     fn member_name(&self, def: DefId) -> String {
@@ -125,7 +134,7 @@ impl<'a> FileLowerer<'a> {
                     interface
                         .supers
                         .iter()
-                        .map(|&(parent, _)| Type::Ref(self.luau_name(parent))),
+                        .map(|&(parent, _)| Type::Ref(self.type_ref(parent))),
                 );
                 for &method in &interface.methods {
                     members.push(self.method_member(method, &name)?);
@@ -136,7 +145,7 @@ impl<'a> FileLowerer<'a> {
             }
             DefKind::Class(c) => {
                 if let Some(base) = c.base {
-                    parts.push(Type::Ref(self.luau_name(base)));
+                    parts.push(Type::Ref(self.type_ref(base)));
                 }
                 for &imp in &c.impls {
                     let DefKind::Impl(block) = &self.hir.def(imp).kind else {
@@ -151,7 +160,7 @@ impl<'a> FileLowerer<'a> {
                                     mooncake_sema::ty::is_nominal_subtype(self.hir, base, contract)
                                 }) =>
                         {
-                            parts.push(Type::Ref(self.luau_name(contract)));
+                            parts.push(Type::Ref(self.type_ref(contract)));
                         }
                         None if self.repr(def) == ClassRepr::Metatable => {
                             for &method in &block.methods {
@@ -205,7 +214,7 @@ impl<'a> FileLowerer<'a> {
                 .hierarchy()
                 .subclasses(class)
                 .iter()
-                .map(|&sub| Type::Ref(self.luau_name(sub)))
+                .map(|&sub| Type::Ref(self.type_ref(sub)))
                 .collect();
             return Ok(match parts.len() {
                 0 => Type::Named("never"),
@@ -278,6 +287,12 @@ impl<'a> FileLowerer<'a> {
         if !matches!(c.modifier, ClassModifier::Abstract | ClassModifier::Sealed) {
             out.push(Stmt::new(
                 StmtKind::Function(self.constructor(class)?),
+                Some(span),
+            ));
+        }
+        if self.exports_fields(class) {
+            out.push(Stmt::new(
+                StmtKind::Function(self.construction(class, Construction::Fields)?),
                 Some(span),
             ));
         }
@@ -454,6 +469,49 @@ impl<'a> FileLowerer<'a> {
 
     /// `C.new(params)`: the field phase of every class in the chain, then each `init` (§3.5).
     fn constructor(&self, class: DefId) -> Result<Function> {
+        self.construction(class, Construction::New)
+    }
+
+    /// Whether a class gets `C.__fields`, so subclasses in other files can build on it (§4.9).
+    fn exports_fields(&self, class: DefId) -> bool {
+        let def = self.hir.def(class);
+        def.visibility == Visibility::Public
+            && matches!(&def.kind, DefKind::Class(c) if matches!(c.modifier, ClassModifier::Open | ClassModifier::Abstract))
+            && self
+                .hir
+                .files()
+                .iter()
+                .any(|f| f.file == self.file && f.role == FileRole::Module)
+    }
+
+    /// Whether any class in `class`'s chain, in any file, has `init` blocks.
+    fn chain_has_inits(&self, class: DefId) -> bool {
+        let mut current = Some(class);
+        let mut seen = Vec::new();
+        while let Some(level) = current {
+            if seen.contains(&level) {
+                break;
+            }
+            seen.push(level);
+            if self
+                .ctor_body(level)
+                .is_ok_and(|(_, ctor)| !ctor.inits.is_empty())
+            {
+                return true;
+            }
+            current = match &self.hir.def(level).kind {
+                DefKind::Class(c) if c.origin == Origin::User => c.base,
+                _ => None,
+            };
+        }
+        false
+    }
+
+    /// `C.new(params)`, or `C.__fields(fields, params)`, which writes the fields of `C`'s chain
+    /// into `fields` and returns a function running the chain's `init` blocks when there are any.
+    /// Superclasses in this file are inlined; the first one from another file is built by its
+    /// own `__fields`.
+    fn construction(&self, class: DefId, mode: Construction) -> Result<Function> {
         let name = self.luau_name(class);
         let span = self.hir.def(class).span;
         let params = self.ctor_params(class)?;
@@ -462,7 +520,13 @@ impl<'a> FileLowerer<'a> {
         let types = self.types(body_id, span)?;
         let mut cx = BodyLowerer::new(self, body, types);
         let mut block = Block::default();
-        let chain = self.chain(class);
+        let full = self.chain(class);
+        let local_len = full
+            .iter()
+            .position(|&level| self.hir.def(level).span.file() != self.file)
+            .unwrap_or(full.len());
+        let chain = &full[..local_len];
+        let foreign = full.get(local_len).copied();
 
         // The arguments each class of the chain is constructed with: the parameters for the
         // class itself, then each superclass call's, evaluated derived to base.
@@ -472,7 +536,12 @@ impl<'a> FileLowerer<'a> {
                 .map(|(name, _)| Expr::name(name.clone()))
                 .collect(),
         ];
-        for (index, &level) in chain.iter().enumerate().take(chain.len().saturating_sub(1)) {
+        let super_calls = if foreign.is_some() {
+            local_len
+        } else {
+            local_len.saturating_sub(1)
+        };
+        for (index, &level) in chain.iter().enumerate().take(super_calls) {
             let (level_body, ctor) = self.ctor_body(level)?;
             let Some(call) = ctor.super_call else {
                 return Err(Unsupported::new(span, "a superclass without a call"));
@@ -494,7 +563,48 @@ impl<'a> FileLowerer<'a> {
             args.push(values);
         }
 
-        // Every field, base-most class first.
+        // Either one table constructor, or a table the fields are written into: the parameter
+        // of `__fields`, or a fresh table that a superclass from another file fills first.
+        let fields_table = match mode {
+            Construction::Fields => Some(cx.fresh.name("fields")),
+            Construction::New if foreign.is_some() => {
+                let table = cx.fresh.name("fields");
+                block.push(Stmt::new(
+                    StmtKind::Local {
+                        name: table.clone(),
+                        ty: Some(Type::Named("any")),
+                        value: Some(Expr::new(Luau::Constructor(Vec::new()), None)),
+                    },
+                    None,
+                ));
+                Some(table)
+            }
+            Construction::New => None,
+        };
+        let mut foreign_init = None;
+        if let (Some(base), Some(table)) = (foreign, &fields_table) {
+            let helper = Expr::field(Expr::name(self.luau_name(base)), "__fields");
+            let call_args = std::iter::once(Expr::name(table.clone()))
+                .chain(args[local_len].iter().cloned())
+                .collect();
+            let call = Expr::call(helper, call_args);
+            if self.chain_has_inits(base) {
+                let init = cx.fresh.name("init");
+                block.push(Stmt::new(
+                    StmtKind::Local {
+                        name: init.clone(),
+                        ty: None,
+                        value: Some(call),
+                    },
+                    None,
+                ));
+                foreign_init = Some(init);
+            } else {
+                block.push(Stmt::new(StmtKind::Call(call), None));
+            }
+        }
+
+        // Every field of this file's classes, base-most class first.
         let mut entries: Vec<(String, Expr)> = Vec::new();
         for (index, &level) in chain.iter().enumerate().rev() {
             let (_, ctor) = self.ctor_body(level)?;
@@ -503,6 +613,7 @@ impl<'a> FileLowerer<'a> {
             for &field in &c.fields {
                 let field_name = self.member_name(field);
                 let param = c.ctor_params.iter().position(|p| p.field == Some(field));
+                let mut pre = Block::default();
                 let value = match param {
                     Some(position) => args[index][position].clone(),
                     None => {
@@ -510,35 +621,121 @@ impl<'a> FileLowerer<'a> {
                         else {
                             return Err(Unsupported::new(span, "a field without a value"));
                         };
-                        let mut pre = Block::default();
-                        let value = cx.lower_expr(init, &mut pre)?;
-                        if !pre.is_empty() {
-                            // Earlier field values run before this one's statements.
-                            for (_, earlier) in &mut entries {
-                                let saved_value = std::mem::replace(earlier, Expr::nil());
-                                *earlier = cx.stabilize(saved_value, &mut block);
-                            }
-                            block.extend(pre);
-                        }
-                        value
+                        cx.lower_expr(init, &mut pre)?
                     }
                 };
+                if let Some(table) = &fields_table {
+                    block.extend(pre);
+                    block.push(Stmt::new(
+                        StmtKind::Assign {
+                            target: Expr::field(Expr::name(table.clone()), &field_name),
+                            value,
+                        },
+                        None,
+                    ));
+                    continue;
+                }
+                if !pre.is_empty() {
+                    // Earlier field values run before this one's statements.
+                    for (_, earlier) in &mut entries {
+                        let saved_value = std::mem::replace(earlier, Expr::nil());
+                        *earlier = cx.stabilize(saved_value, &mut block);
+                    }
+                    block.extend(pre);
+                }
                 entries.push((field_name, value));
             }
             cx.leave_body(saved);
         }
 
-        let repr = self.repr(class);
-        if repr == ClassRepr::Tagged {
-            entries.insert(
-                0,
-                (
-                    "__tag".to_owned(),
-                    Expr::string(self.hir.def(class).name.clone()),
-                ),
-            );
+        // The `init` calls after the field phase: the other file's chain, then this file's
+        // classes, base first.
+        let local_inits: Vec<(usize, DefId)> = chain
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|&(_, &level)| {
+                self.ctor_body(level)
+                    .is_ok_and(|(_, ctor)| !ctor.inits.is_empty())
+            })
+            .map(|(index, &level)| (index, level))
+            .collect();
+        let init_calls = |receiver: &str| -> Vec<Stmt> {
+            let mut calls = Vec::new();
+            if let Some(init) = &foreign_init {
+                calls.push(Stmt::new(
+                    StmtKind::Call(Expr::call(
+                        Expr::name(init.clone()),
+                        vec![Expr::name(receiver)],
+                    )),
+                    None,
+                ));
+            }
+            for &(index, level) in &local_inits {
+                let helper = Expr::field(Expr::name(self.luau_name(level)), "__init");
+                let call_args = std::iter::once(Expr::name(receiver))
+                    .chain(args[index].iter().cloned())
+                    .collect();
+                calls.push(Stmt::new(
+                    StmtKind::Call(Expr::call(helper, call_args)),
+                    None,
+                ));
+            }
+            calls
+        };
+
+        if let Construction::Fields = mode {
+            let Some(table) = fields_table else {
+                return Err(Unsupported::new(span, "this class"));
+            };
+            let calls = init_calls("self");
+            let ret = if calls.is_empty() {
+                None
+            } else {
+                let any = Type::Named("any");
+                block.push(Stmt::new(
+                    StmtKind::Return(Some(Expr::new(
+                        Luau::Function(Box::new(Function {
+                            name: String::new(),
+                            params: vec![("self".to_owned(), any.clone())],
+                            ret: None,
+                            body: calls,
+                        })),
+                        None,
+                    ))),
+                    None,
+                ));
+                Some(Type::Function {
+                    params: vec![(String::new(), any)],
+                    ret: None,
+                })
+            };
+            let mut helper_params = params;
+            helper_params.insert(0, (table, Type::Named("any")));
+            return Ok(Function {
+                name: format!("{name}.__fields"),
+                params: helper_params,
+                ret,
+                body: block.stmts,
+            });
         }
-        let table = Expr::new(Luau::Constructor(entries), None);
+
+        let repr = self.repr(class);
+        let table = match fields_table {
+            Some(table) => Expr::name(table),
+            None => {
+                if repr == ClassRepr::Tagged {
+                    entries.insert(
+                        0,
+                        (
+                            "__tag".to_owned(),
+                            Expr::string(self.hir.def(class).name.clone()),
+                        ),
+                    );
+                }
+                Expr::new(Luau::Constructor(entries), None)
+            }
+        };
         let object = if repr == ClassRepr::Metatable {
             let attached = Expr::call(
                 Expr::name("setmetatable"),
@@ -549,17 +746,8 @@ impl<'a> FileLowerer<'a> {
         } else {
             table
         };
-        let inits: Vec<(usize, DefId)> = chain
-            .iter()
-            .enumerate()
-            .rev()
-            .filter(|&(_, &level)| {
-                self.ctor_body(level)
-                    .is_ok_and(|(_, ctor)| !ctor.inits.is_empty())
-            })
-            .map(|(index, &level)| (index, level))
-            .collect();
-        if inits.is_empty() {
+        let calls = init_calls("self");
+        if calls.is_empty() {
             block.push(Stmt::new(StmtKind::Return(Some(object)), None));
         } else {
             block.push(Stmt::new(
@@ -570,15 +758,8 @@ impl<'a> FileLowerer<'a> {
                 },
                 None,
             ));
-            for (index, level) in inits {
-                let helper = Expr::field(Expr::name(self.luau_name(level)), "__init");
-                let call_args = std::iter::once(Expr::name("self"))
-                    .chain(args[index].iter().cloned())
-                    .collect();
-                block.push(Stmt::new(
-                    StmtKind::Call(Expr::call(helper, call_args)),
-                    None,
-                ));
+            for call in calls {
+                block.push(call);
             }
             block.push(Stmt::new(StmtKind::Return(Some(Expr::name("self"))), None));
         }

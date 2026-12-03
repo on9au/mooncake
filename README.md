@@ -30,6 +30,11 @@ The first post-v1 milestone, M9, is done too: lambdas (`|x| x * 2`), function ty
 (`fn(Player) yields`), named functions as values, `map`/`filter`/`fold` and the other
 higher-order collection methods, and engine events (`part.Touched.Connect(|hit| …)`).
 
+So is M10: files import each other (`import shared.dice.Dice;`), classes extend open classes
+from other modules, and `.d.mc` files describe hand-written Luau or Wally packages. The generated
+`require`s use the instance paths of Rojo's `default.project.json`, or of `rojo init`'s layout
+(`src/server`, `src/client`, `src/shared`) when there's no project file.
+
 Editor support (DESIGN.md §13) has started with a language server, `mooncake-lsp`. It reports
 diagnostics as you type and provides semantic highlighting, hover with types and doc comments, go
 to definition (into the built-in bindings too), find references, the document outline and

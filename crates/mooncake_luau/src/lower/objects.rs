@@ -28,10 +28,7 @@ impl BodyLowerer<'_, '_> {
     }
 
     fn member_name(&self, def: DefId) -> String {
-        self.file
-            .names
-            .luau(&self.file.hir.def(def).name)
-            .to_owned()
+        self.file.value_ref(def)
     }
 
     /// `x.f` or `x?.f` on an object.

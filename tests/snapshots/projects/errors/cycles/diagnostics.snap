@@ -1,0 +1,32 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/cycles
+---
+error[E0226]: imports form a cycle: `shared.a` imports `shared.b`, which imports `shared.a`
+   ╭─[ projects/errors/cycles/src/shared/a.mc:2:8 ]
+   │
+ 2 │ import shared.b.fromB;
+   │        ────┬───  
+   │            ╰───── this import is part of the cycle
+   │ 
+   │ Help: Luau can't require modules that require each other; move what they share into a module of its own
+───╯
+error[E0226]: imports form a cycle: `shared.b` imports `shared.a`, which imports `shared.b`
+   ╭─[ projects/errors/cycles/src/shared/b.mc:1:8 ]
+   │
+ 1 │ import shared.a.fromA;
+   │        ────┬───  
+   │            ╰───── this import is part of the cycle
+   │ 
+   │ Help: Luau can't require modules that require each other; move what they share into a module of its own
+───╯
+error[E0226]: the module `shared.c` imports itself
+   ╭─[ projects/errors/cycles/src/shared/c.mc:1:8 ]
+   │
+ 1 │ import shared.c;
+   │        ────┬───  
+   │            ╰───── this import is part of the cycle
+   │ 
+   │ Help: Luau can't require modules that require each other; move what they share into a module of its own
+───╯

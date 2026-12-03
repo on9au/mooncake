@@ -61,17 +61,18 @@ impl BodyLowerer<'_, '_> {
         }
         match &hir.def(def).kind {
             // An associated function lives in its class's table: `Point.origin`.
-            DefKind::Fn(f) if f.origin == Origin::User => {
-                let name = self.file.names.luau(&hir.def(def).name);
-                match self.assoc_class(def) {
-                    Some(class) => {
-                        Expr::field(Expr::name(self.file.names.luau(&hir.def(class).name)), name)
-                    }
-                    None => Expr::name(name),
-                }
-            }
+            DefKind::Fn(f) if f.origin == Origin::User => match self.assoc_class(def) {
+                Some(class) => Expr::field(
+                    Expr::name(self.file.value_ref(class)),
+                    &self.file.names.member(&hir.def(def).name),
+                ),
+                None => Expr::name(self.file.value_ref(def)),
+            },
             _ => {
-                let path = hir.path(def);
+                let path = self
+                    .file
+                    .foreign(def, false)
+                    .unwrap_or_else(|| hir.path(def));
                 let mut segments = path.split('.');
                 let first = segments.next().unwrap_or_default();
                 segments.fold(Expr::name(first), Expr::field)

@@ -21,6 +21,11 @@ enum Scope {
 
 /// One top-level declaration of a `.d.mc` file.
 pub(super) fn decl_item(p: &mut Parser<'_>) {
+    if p.at(ImportKw) {
+        let checkpoint = p.checkpoint();
+        items::import(p, checkpoint);
+        return;
+    }
     if p.at(RBrace) {
         p.error_and_bump(
             crate::parser::EXPECTED_ITEM,

@@ -5,6 +5,7 @@
 
 use mooncake_sema::hir::{
     Attr, BodyRoot, DefId, DefKind, ExprKind, FileRole, LocalKind, Origin, Res, StmtKind,
+    Visibility,
 };
 use mooncake_sema::ty::TyKind;
 use mooncake_span::{FileId, Span};
@@ -134,7 +135,13 @@ impl Ctx<'_> {
         {
             match &hir.def(def).kind {
                 DefKind::Namespace(ns) => {
-                    return ns.members.iter().filter_map(|&m| self.item(m)).collect();
+                    // A module imported whole offers only what it exports.
+                    return ns
+                        .members
+                        .iter()
+                        .filter(|&&m| hir.def(m).visibility == Visibility::Public)
+                        .filter_map(|&m| self.item(m))
+                        .collect();
                 }
                 DefKind::Class(_) if !self.is_service(def) => return self.static_members(def),
                 _ => {}
@@ -247,6 +254,12 @@ impl Ctx<'_> {
         self.locals_in_scope(offset, &mut out);
         if let Some(file) = hir.files().iter().find(|f| f.file == self.fa.file) {
             out.extend(file.items.iter().filter_map(|&item| self.item(item)));
+            // Imported names, under the name the import gives them.
+            out.extend(file.imports.iter().filter_map(|import| {
+                let mut item = self.item(import.def)?;
+                item.label.clone_from(&import.name);
+                Some(item)
+            }));
         }
         // The declaration files never change, so their globals are rendered once.
         let globals = self.globals.get_or_init(|| {

@@ -118,6 +118,16 @@ impl Names {
         }
     }
 
+    /// Whether `name` is a free Luau identifier in this file.
+    pub(crate) fn is_free(&self, name: &str) -> bool {
+        is_identifier(name) && !self.used.contains(name)
+    }
+
+    /// Takes `name` for a file-level local the compiler adds, such as a required module.
+    pub(crate) fn reserve(&mut self, name: &str) {
+        self.used.insert(name.to_owned());
+    }
+
     /// A generator of temporaries that can't collide with this file's names.
     pub(crate) fn fresh(&self) -> Fresh<'_> {
         Fresh {

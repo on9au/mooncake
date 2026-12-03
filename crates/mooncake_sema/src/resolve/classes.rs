@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::Resolver;
 use crate::codes::{
     DUPLICATE_IMPL, FINAL_SUPERCLASS, IMPL_NOT_ANCESTOR, INHERITANCE_CYCLE, INVALID_SUPERTYPE,
-    MISSING_SUPER_IMPL, OPEN_SEALED_CASE,
+    MISSING_SUPER_IMPL, OPEN_SEALED_CASE, ORPHAN_IMPL, SEALED_CASE_ELSEWHERE,
 };
 use crate::hir::{ClassModifier, DefId, DefKind, Origin, TypeRef};
 
@@ -70,6 +70,27 @@ impl Resolver<'_> {
                              `abstract` or `sealed`"
                         )),
                     );
+                }
+                let base_file = self.hir.def(base).span.file();
+                if base_modifier == ClassModifier::Sealed && base_file != span.file() {
+                    let base_span = self.hir.def(base).span;
+                    self.error(
+                        Diagnostic::error(
+                            SEALED_CASE_ELSEWHERE,
+                            span,
+                            format!(
+                                "`{base_name}` is sealed, so its subclasses must be in its file"
+                            ),
+                        )
+                        .with_label(span, "subclassed in another file")
+                        .with_label(base_span, format!("`{base_name}` is declared here"))
+                        .with_help(format!(
+                            "move this class into `{}`, or make `{base_name}` `open`",
+                            self.db.name(base_file)
+                        )),
+                    );
+                    // Not a case of `base`: its cases are only those in its file.
+                    return;
                 }
                 if base_modifier == ClassModifier::Sealed
                     && matches!(modifier, ClassModifier::Open | ClassModifier::Abstract)
@@ -242,7 +263,13 @@ impl Resolver<'_> {
             let DefKind::Impl(header) = &self.hir.def(imp).kind else {
                 continue;
             };
-            let (Some(target), Some((contract, span))) = (header.target, header.contract) else {
+            let (target, contract) = (header.target, header.contract);
+            if let Some(target) = target
+                && !self.check_orphan(imp, target, contract)
+            {
+                continue;
+            }
+            let (Some(target), Some((contract, span))) = (target, contract) else {
                 continue;
             };
             if let Some(&first) = seen.get(&(contract, target)) {
@@ -298,6 +325,51 @@ impl Resolver<'_> {
                 }
             }
         }
+    }
+
+    /// Checks the orphan rule (§3.5, Q75): an impl block sits in its class's file, or for an
+    /// interface impl, in the interface's file. Returns whether it does.
+    fn check_orphan(&mut self, imp: DefId, target: DefId, contract: Option<(DefId, Span)>) -> bool {
+        let imp_def = self.hir.def(imp);
+        let file = imp_def.span.file();
+        let header = imp_def.span;
+        let target_file = self.hir.def(target).span.file();
+        if target_file == file {
+            return true;
+        }
+        let interface =
+            contract.filter(|&(c, _)| matches!(self.hir.def(c).kind, DefKind::Interface(_)));
+        if interface.is_some_and(|(c, _)| self.hir.def(c).span.file() == file) {
+            return true;
+        }
+        let target_name = self.hir.path(target);
+        let help = match interface {
+            Some((c, _)) if self.hir.def(c).span.file() == target_file => format!(
+                "move it into `{}`, where `{target_name}` and `{}` are declared",
+                self.db.name(target_file),
+                self.hir.path(c)
+            ),
+            Some((c, _)) => format!(
+                "move it into `{}`, where `{target_name}` is declared, or into `{}`, where `{}` is",
+                self.db.name(target_file),
+                self.db.name(self.hir.def(c).span.file()),
+                self.hir.path(c)
+            ),
+            None => format!(
+                "move it into `{}`, where `{target_name}` is declared",
+                self.db.name(target_file)
+            ),
+        };
+        self.error(
+            Diagnostic::error(
+                ORPHAN_IMPL,
+                header,
+                format!("this impl block for `{target_name}` is in neither its class's file nor its interface's"),
+            )
+            .with_label(header, "declared in another file")
+            .with_help(help),
+        );
+        false
     }
 
     /// Whether `class` or an ancestor has an `impl interface for …` block. An impl of an interface

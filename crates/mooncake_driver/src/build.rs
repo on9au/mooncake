@@ -6,10 +6,11 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use mooncake_luau::{LowerOptions, Unsupported};
-use mooncake_span::{Diagnostic, Severity, SourceDb, Span};
+use mooncake_span::{Diagnostic, Severity, SourceDb};
 use thiserror::Error;
 
-use crate::{CompileError, Project, add_declarations, compile_in};
+use crate::project::luau_beside;
+use crate::{CompileError, Layout, LayoutError, Project, add_declarations, analyze_project, lower};
 
 /// What a build does besides checking.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -65,66 +66,84 @@ pub enum BuildError {
         /// What went wrong.
         source: io::Error,
     },
+    /// Rojo's project file can't be read.
+    #[error(transparent)]
+    Layout(#[from] LayoutError),
 }
 
 /// Compiles every `.mc` file of the project, and writes the output unless `options` says only
-/// to check. A file with errors writes nothing.
+/// to check. A file with errors writes nothing, and neither does one that imports a module with
+/// errors. The Luau that a declaration file describes is copied beside the output.
 ///
 /// # Errors
 ///
-/// Returns an error if the sources can't be read or the output can't be written.
+/// Returns an error if the sources or Rojo's project file can't be read, or the output can't be
+/// written.
 pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, BuildError> {
     let src = project.root.join(&project.manifest.build.src);
     if !src.is_dir() {
         return Err(BuildError::MissingSources { path: src });
     }
-    let mut sources = Vec::new();
-    collect_sources(&src, &mut sources)?;
-    sources.sort();
+    let layout = Layout::load(&project.root, &project.manifest.build.out)?;
+    let sources = project.source_files().map_err(|source| BuildError::Io {
+        action: "read",
+        path: src.clone(),
+        source,
+    })?;
 
     let mut db = SourceDb::new();
     let decls = add_declarations(&mut db);
-    let mut report = BuildReport {
-        db: SourceDb::new(),
-        diagnostics: Vec::new(),
-        unsupported: Vec::new(),
-        files: sources.len(),
-        written: Vec::new(),
-    };
-    for path in sources {
-        let rel_src = path
-            .strip_prefix(&project.root)
-            .unwrap_or(&path)
-            .to_path_buf();
+    let mut files = Vec::with_capacity(sources.len());
+    for rel_src in &sources {
+        let path = project.root.join(rel_src);
         let text = fs::read_to_string(&path).map_err(|source| BuildError::Io {
             action: "read",
             path: path.clone(),
             source,
         })?;
         let file = db
-            .add(display(&rel_src), text)
+            .add(display(rel_src), text)
             .map_err(|err| BuildError::Io {
                 action: "read",
                 path: path.clone(),
                 source: io::Error::other(err),
             })?;
-        if display(&rel_src).ends_with(".d.mc") {
-            report.unsupported.push(Unsupported {
-                span: Span::new(file, 0..0),
-                what: "declaration files in the source directory",
-            });
+        files.push(project.project_file(&layout, file, rel_src));
+    }
+    let analysis = analyze_project(&db, &decls, &files);
+
+    let mut report = BuildReport {
+        db: SourceDb::new(),
+        diagnostics: analysis
+            .diagnostics
+            .iter()
+            .filter(|d| !decls.contains(d.span().file()))
+            .cloned()
+            .collect(),
+        unsupported: Vec::new(),
+        files: sources.len(),
+        written: Vec::new(),
+    };
+    for (rel_src, input) in sources.iter().zip(&files) {
+        let Some(paths) = project.paths_of(rel_src) else {
+            continue;
+        };
+        if display(rel_src).ends_with(".d.mc") {
+            if options.write && input.luau_beside {
+                let from = project
+                    .root
+                    .join(luau_beside(&project.manifest.build.src, &paths.in_src));
+                let luau = fs::read_to_string(&from).map_err(|source| BuildError::Io {
+                    action: "read",
+                    path: from.clone(),
+                    source,
+                })?;
+                write(&project.root.join(&paths.output), &luau)?;
+                report.written.push(paths.output.clone());
+            }
             continue;
         }
-        let context = project.manifest.contexts.context_of(&rel_src);
-        let compiled = compile_in(&db, &decls, file, context, options.lower);
-        report.diagnostics.extend(
-            compiled
-                .analysis
-                .diagnostics
-                .into_iter()
-                .filter(|d| !decls.contains(d.span().file())),
-        );
-        let luau = match compiled.output {
+        let luau = match lower(&db, &analysis, input.file, options.lower) {
             Ok(luau) => luau,
             Err(CompileError::Errors) => continue,
             Err(CompileError::Unsupported(unsupported)) => {
@@ -135,52 +154,22 @@ pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, Bu
         if !options.write {
             continue;
         }
-        let rel_in_src = path.strip_prefix(&src).unwrap_or(&path);
-        let rel_out = project
-            .manifest
-            .build
-            .out
-            .join(rel_in_src)
-            .with_file_name(output_name(rel_in_src));
-        let out_path = project.root.join(&rel_out);
-        let map_path = out_path.with_file_name(format!("{}.map", output_name(rel_in_src)));
-        let out_dir = rel_out.parent().unwrap_or(Path::new(""));
-        let map_source = relative_to(out_dir, &rel_src);
-        let map = luau
-            .source_map
-            .to_json(&output_name(rel_in_src), &map_source);
-        write(&out_path, &luau.code)?;
-        write(&map_path, &map)?;
-        report.written.push(rel_out.clone());
-        report
-            .written
-            .push(rel_out.with_file_name(format!("{}.map", output_name(rel_in_src))));
+        let out_name = paths
+            .output
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let map_rel = paths.output.with_file_name(format!("{out_name}.map"));
+        let out_dir = paths.output.parent().unwrap_or(Path::new(""));
+        let map_source = relative_to(out_dir, rel_src);
+        let map = luau.source_map.to_json(&out_name, &map_source);
+        write(&project.root.join(&paths.output), &luau.code)?;
+        write(&project.root.join(&map_rel), &map)?;
+        report.written.push(paths.output.clone());
+        report.written.push(map_rel);
     }
     report.db = db;
     Ok(report)
-}
-
-fn collect_sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), BuildError> {
-    let entries = fs::read_dir(dir).map_err(|source| BuildError::Io {
-        action: "read",
-        path: dir.to_path_buf(),
-        source,
-    })?;
-    for entry in entries {
-        let path = entry
-            .map_err(|source| BuildError::Io {
-                action: "read",
-                path: dir.to_path_buf(),
-                source,
-            })?
-            .path();
-        if path.is_dir() {
-            collect_sources(&path, out)?;
-        } else if path.extension().is_some_and(|ext| ext == "mc") {
-            out.push(path);
-        }
-    }
-    Ok(())
 }
 
 fn write(path: &Path, contents: &str) -> Result<(), BuildError> {
@@ -199,14 +188,6 @@ fn write(path: &Path, contents: &str) -> Result<(), BuildError> {
 }
 
 /// `foo.server.luau` for `foo.server.mc`.
-fn output_name(source: &Path) -> String {
-    let name = source
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    format!("{}.luau", name.strip_suffix(".mc").unwrap_or(&name))
-}
-
 /// A path with `/` separators, as diagnostics and source maps show it.
 fn display(path: &Path) -> String {
     path.components()
@@ -232,15 +213,6 @@ fn relative_to(from: &Path, target: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn output_names_keep_the_script_suffix() {
-        assert_eq!(
-            output_name(Path::new("a/crates.server.mc")),
-            "crates.server.luau"
-        );
-        assert_eq!(output_name(Path::new("shapes.mc")), "shapes.luau");
-    }
 
     #[test]
     fn map_sources_are_relative_to_the_map() {

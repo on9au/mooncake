@@ -1,0 +1,53 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/orphans
+---
+error[E0232]: `Shape` is sealed, so its subclasses must be in its file
+   ╭─[ projects/errors/orphans/src/server/extra.mc:5:34 ]
+   │
+ 5 │ class Square(let side: Number) : Shape();
+   │                                  ──┬──  
+   │                                    ╰──── subclassed in another file
+   │
+   ├─[ projects/errors/orphans/src/shared/shapes.mc:1:18 ]
+   │
+ 1 │ pub sealed class Shape;
+   │                  ──┬──  
+   │                    ╰──── `Shape` is declared here
+   │ 
+   │ Help: move this class into `projects/errors/orphans/src/shared/shapes.mc`, or make `Shape` `open`
+───╯
+error[E0228]: this impl block for `Base` is in neither its class's file nor its interface's
+   ╭─[ projects/errors/orphans/src/server/extra.mc:7:16 ]
+   │
+ 7 │ impl Named for Base {
+   │                ──┬─  
+   │                  ╰─── declared in another file
+   │ 
+   │ Help: move it into `projects/errors/orphans/src/shared/shapes.mc`, where `Base` and `Named` are declared
+───╯
+error[E0228]: this impl block for `Base` is in neither its class's file nor its interface's
+    ╭─[ projects/errors/orphans/src/server/extra.mc:13:6 ]
+    │
+ 13 │ impl Base {
+    │      ──┬─  
+    │        ╰─── declared in another file
+    │ 
+    │ Help: move it into `projects/errors/orphans/src/shared/shapes.mc`, where `Base` is declared
+────╯
+error[E0225]: the method `Base.hidden` is private to its file
+    ╭─[ projects/errors/orphans/src/server/extra.mc:20:8 ]
+    │
+ 20 │     fn hidden(self) -> Int {
+    │        ───┬──  
+    │           ╰──── overridden from another file
+    │
+    ├─[ projects/errors/orphans/src/shared/shapes.mc:12:13 ]
+    │
+ 12 │     open fn hidden(self) -> Int {
+    │             ───┬──  
+    │                ╰──── declared without `pub`
+    │ 
+    │ Help: mark it `pub` to override it from other files
+────╯

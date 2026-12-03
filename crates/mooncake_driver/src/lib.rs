@@ -4,17 +4,22 @@
 //! Luau, and [`build`] compiles a whole project.
 
 mod build;
+mod layout;
 mod manifest;
+mod project;
 
 pub use mooncake_sema::Context;
-use mooncake_sema::{Hir, Typeck};
+use mooncake_sema::{Hir, SourceInput, Typeck};
 use mooncake_span::{CodeDoc, Diagnostic, FileId, Severity, SourceDb};
 use mooncake_syntax::{FileKind, Parse};
 use thiserror::Error;
 
 pub use build::{BuildError, BuildOptions, BuildReport, build};
+pub use layout::{Layout, LayoutError, ROJO_PROJECT_NAME};
 pub use manifest::{Build, Contexts, MANIFEST_NAME, Manifest, Package, Project, ProjectError};
 pub use mooncake_luau::{LowerOptions, LuauFile, SourceMap, Unsupported};
+pub use mooncake_sema::hir::Location;
+pub use project::{ProjectFile, SourcePaths};
 
 /// The prelude's file name in a [`SourceDb`], as diagnostics show it.
 pub const PRELUDE_NAME: &str = "prelude.d.mc";
@@ -114,15 +119,41 @@ pub fn resolve(
     declarations: &Declarations,
     file: FileId,
 ) -> mooncake_sema::Resolved {
-    let kind = FileKind::from_file_name(db.name(file));
-    let parse = mooncake_syntax::parse(db, file, kind);
+    resolve_project(db, declarations, &[ProjectFile::standalone(file)])
+}
+
+/// Parses and resolves the files of a project together, so they can import each other
+/// (§3.13), and stops before type checking.
+///
+/// # Panics
+///
+/// Panics if a file came from a different database.
+pub fn resolve_project(
+    db: &SourceDb,
+    declarations: &Declarations,
+    files: &[ProjectFile],
+) -> mooncake_sema::Resolved {
+    let inputs: Vec<SourceInput> = files
+        .iter()
+        .map(|file| SourceInput {
+            parse: mooncake_syntax::parse(
+                db,
+                file.file,
+                FileKind::from_file_name(db.name(file.file)),
+            ),
+            module: file.module.clone(),
+            context: file.context,
+            location: file.location.clone(),
+            luau_beside: file.luau_beside,
+        })
+        .collect();
     let mut diagnostics: Vec<Diagnostic> = declarations
         .parses
         .iter()
-        .chain([&parse])
+        .chain(inputs.iter().map(|input| &input.parse))
         .flat_map(|parse| parse.diagnostics().iter().cloned())
         .collect();
-    let resolved = mooncake_sema::resolve(db, &declarations.resolved, &[parse]);
+    let resolved = mooncake_sema::resolve(db, &declarations.resolved, &inputs);
     diagnostics.extend(resolved.diagnostics);
     sort(&mut diagnostics);
     mooncake_sema::Resolved {
@@ -153,9 +184,27 @@ pub fn analyze_in(
     file: FileId,
     context: Option<Context>,
 ) -> Analysis {
-    let resolved = resolve(db, declarations, file);
+    let mut input = ProjectFile::standalone(file);
+    input.context = context;
+    analyze_project(db, declarations, &[input])
+}
+
+/// Runs every phase up to type checking over the files of a project together.
+///
+/// # Panics
+///
+/// Panics if a file came from a different database.
+pub fn analyze_project(
+    db: &SourceDb,
+    declarations: &Declarations,
+    files: &[ProjectFile],
+) -> Analysis {
+    let resolved = resolve_project(db, declarations, files);
     let mut diagnostics = resolved.diagnostics;
-    let contexts: Vec<(FileId, Context)> = context.map(|c| (file, c)).into_iter().collect();
+    let contexts: Vec<(FileId, Context)> = files
+        .iter()
+        .filter_map(|file| Some((file.file, file.context?)))
+        .collect();
     let checked = mooncake_sema::check(&resolved.hir, &contexts);
     diagnostics.extend(checked.diagnostics);
     sort(&mut diagnostics);
@@ -217,17 +266,47 @@ pub fn compile_in(
     options: LowerOptions,
 ) -> Compilation {
     let analysis = analyze_in(db, declarations, file, context);
+    let output = lower(db, &analysis, file, options);
+    Compilation { analysis, output }
+}
+
+/// Generates the Luau of one file of an analysis. A file with errors produces none, and neither
+/// does one that imports a module with errors, directly or not.
+///
+/// # Panics
+///
+/// Panics if `file` isn't one of the analysis's files.
+pub fn lower(
+    db: &SourceDb,
+    analysis: &Analysis,
+    file: FileId,
+    options: LowerOptions,
+) -> Result<LuauFile, CompileError> {
+    let mut seen = vec![file];
+    let mut index = 0;
+    while let Some(&current) = seen.get(index) {
+        let imported = analysis
+            .hir
+            .files()
+            .iter()
+            .filter(|f| f.file == current)
+            .flat_map(|f| f.imports.iter().map(|import| import.module));
+        for module in imported {
+            if !seen.contains(&module) {
+                seen.push(module);
+            }
+        }
+        index += 1;
+    }
     let has_errors = analysis
         .diagnostics
         .iter()
-        .any(|d| d.severity() == Severity::Error);
-    let output = if has_errors {
-        Err(CompileError::Errors)
-    } else {
-        mooncake_luau::lower(db, &analysis.hir, &analysis.typeck, file, options)
-            .map_err(CompileError::from)
-    };
-    Compilation { analysis, output }
+        .any(|d| d.severity() == Severity::Error && seen.contains(&d.span().file()));
+    if has_errors {
+        return Err(CompileError::Errors);
+    }
+    mooncake_luau::lower(db, &analysis.hir, &analysis.typeck, file, options)
+        .map_err(CompileError::from)
 }
 
 #[cfg(test)]
@@ -354,6 +433,14 @@ mod tests {
             "'q'",
             "/* c */",
             "\n",
+            "import",
+            "shared",
+            "a",
+            "b",
+            "server",
+            "shared.a",
+            "shared.b.Foo",
+            "@require(\"ReplicatedStorage.P\")",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()
@@ -368,23 +455,57 @@ mod tests {
         };
         let mut db = SourceDb::new();
         let decls = add_declarations(&mut db);
+        // Every other round is a project of three files that may import each other.
+        let project = Project {
+            root: std::path::PathBuf::new(),
+            manifest: Manifest::default(),
+            manifest_path: None,
+        };
+        let layout = Layout::rojo_init(std::path::Path::new("out"));
+        let project_names = [
+            [
+                "src/shared/a.mc",
+                "src/shared/b.mc",
+                "src/server/c.server.mc",
+            ],
+            [
+                "src/shared/a.mc",
+                "src/shared/b.d.mc",
+                "src/client/c.client.mc",
+            ],
+        ];
         for round in 0..rounds {
-            let len = (next() % 60) as usize;
-            let mut text = String::new();
-            for _ in 0..len {
-                text.push_str(fragments[(next() % fragments.len() as u64) as usize]);
-                text.push(' ');
+            let names: &[&str] = if round % 2 == 1 {
+                &project_names[(round as usize / 2) % 2]
+            } else {
+                &[["a.mc", "a.server.mc", "a.d.mc"][(round as usize / 2) % 3]]
+            };
+            let mut files = Vec::new();
+            for &name in names {
+                let len = (next() % 60) as usize;
+                let mut text = String::new();
+                for _ in 0..len {
+                    text.push_str(fragments[(next() % fragments.len() as u64) as usize]);
+                    text.push(' ');
+                }
+                if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
+                    eprintln!("{name} {text:?}");
+                }
+                let file = db.add(name, text).unwrap();
+                files.push(if names.len() == 1 {
+                    ProjectFile::standalone(file)
+                } else {
+                    project.project_file(&layout, file, std::path::Path::new(name))
+                });
             }
-            let name = ["a.mc", "a.server.mc", "a.d.mc"][round as usize % 3];
-            if std::env::var_os("MOONCAKE_FUZZ_DEBUG").is_some() {
-                eprintln!("{name} {text:?}");
-            }
-            let file = db.add(name, text).unwrap();
-            let compiled = compile(&db, &decls, file, LowerOptions::default());
-            for diagnostic in &compiled.analysis.diagnostics {
+            let analysis = analyze_project(&db, &decls, &files);
+            for diagnostic in &analysis.diagnostics {
                 diagnostic.render(&db, mooncake_span::ColorChoice::Never);
             }
-            mooncake_sema::dump_file(&db, &compiled.analysis.hir, file);
+            for input in &files {
+                let _ = lower(&db, &analysis, input.file, LowerOptions::default());
+                mooncake_sema::dump_file(&db, &analysis.hir, input.file);
+            }
         }
     }
 
@@ -602,7 +723,8 @@ mod tests {
                 mooncake_syntax::parse(&db, file, FileKind::Declaration)
             })
             .collect();
-        let resolved = mooncake_sema::resolve(&db, &Default::default(), &parses);
+        let inputs: Vec<SourceInput> = parses.iter().cloned().map(SourceInput::new).collect();
+        let resolved = mooncake_sema::resolve(&db, &Default::default(), &inputs);
         let checked = mooncake_sema::check(&resolved.hir, &[]);
         let rendered: Vec<String> = parses
             .iter()

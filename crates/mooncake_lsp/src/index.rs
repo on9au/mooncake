@@ -123,6 +123,12 @@ impl Builder<'_> {
 
     fn defs(&mut self) {
         let hir = self.hir;
+        // The names imports bring in refer to the item, or to the module imported whole.
+        if let Some(entry) = hir.files().iter().find(|f| f.file == self.file) {
+            for import in &entry.imports {
+                self.push(import.span, Target::Def(import.def), false, None);
+            }
+        }
         for (id, def) in hir.new_defs() {
             if def.span.file() != self.file {
                 continue;

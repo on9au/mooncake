@@ -88,6 +88,7 @@ syntax_kinds! {
     StaticKw,
     ConstructorKw,
     OperatorKw,
+    ImportKw,
     /// `namespace`, a keyword only after `extern` and inside namespaces. The lexer produces
     /// `Ident`; the parser relabels it.
     NamespaceKw,
@@ -192,6 +193,12 @@ syntax_kinds! {
     Path,
     /// `@name` or `@name(args)`.
     Attr,
+    /// `@require("…")` at the top of a declaration file, which applies to the whole file.
+    FileAttr,
+    /// `import a.b.C;`, `import a.b.{C, d};` or `import a.b;`.
+    Import,
+    /// `{C, d}` at the end of an import.
+    ImportList,
     /// `(args)` of an attribute.
     AttrArgList,
     /// `<T, U>` declaring type parameters (declaration files only).
@@ -364,7 +371,7 @@ impl SyntaxKind {
 
     /// Every keyword's spelling, in kind order. The last, `namespace`, is contextual: the lexer
     /// produces an identifier, which the parser relabels.
-    pub const KEYWORDS: [&'static str; 35] = [
+    pub const KEYWORDS: [&'static str; 36] = [
         "fn",
         "let",
         "mut",
@@ -399,6 +406,7 @@ impl SyntaxKind {
         "static",
         "constructor",
         "operator",
+        "import",
         "namespace",
     ];
 
@@ -439,6 +447,7 @@ impl SyntaxKind {
             "static" => Self::StaticKw,
             "constructor" => Self::ConstructorKw,
             "operator" => Self::OperatorKw,
+            "import" => Self::ImportKw,
             _ => return None,
         };
         Some(kind)
@@ -502,6 +511,7 @@ impl SyntaxKind {
             StaticKw => "`static`",
             ConstructorKw => "`constructor`",
             OperatorKw => "`operator`",
+            ImportKw => "`import`",
             NamespaceKw => "`namespace`",
             LBrace => "`{`",
             RBrace => "`}`",

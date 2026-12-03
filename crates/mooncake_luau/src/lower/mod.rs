@@ -9,6 +9,7 @@ mod classes;
 mod engine;
 mod expr;
 mod lambda;
+mod modules;
 mod nullable;
 mod objects;
 mod stmt;
@@ -80,6 +81,8 @@ pub(crate) fn lower_file(
         let body = hir.body(body);
         user_names.extend(body.locals().map(|(_, local)| local.name.as_str()));
     }
+    // Imported names are names of the file too.
+    user_names.extend(entry.imports.iter().map(|import| import.name.as_str()));
     // The engine's global names, the members of the declaration files' `@global` namespaces,
     // which user names may shadow (Q64).
     let engine: FxHashSet<&str> = hir
@@ -94,12 +97,24 @@ pub(crate) fn lower_file(
         .flatten()
         .map(|&member| hir.def(member).name.as_str())
         .collect();
+    let mut names = Names::new(user_names, &engine);
+    let module_locals = modules::module_locals(hir, file, &mut names, &engine);
+    let imported = entry
+        .imports
+        .iter()
+        .map(|import| (import.def, import.name.clone()))
+        .collect();
     let lowerer = FileLowerer {
         db,
         hir,
         typeck,
-        names: Names::new(user_names, &engine),
+        names,
         services: RefCell::default(),
+        file,
+        module_locals,
+        imported,
+        required: RefCell::default(),
+        aliases: RefCell::default(),
     };
 
     // A function called by one declared before it is forward-declared, so the earlier one
@@ -211,7 +226,10 @@ pub(crate) fn lower_file(
             out.extend(block.stmts);
         }
     }
-    // The services the file uses, fetched once at its top (§4.8).
+    // The modules the file uses, required once at its top (§4.9), after the services some of
+    // them start at (§4.8).
+    let header = lowerer.module_header()?;
+    out.splice(0..0, header);
     let services: Vec<Stmt> = lowerer
         .services
         .borrow()
@@ -247,6 +265,17 @@ pub(crate) struct FileLowerer<'a> {
     pub(crate) names: Names,
     /// The services the file uses, by name.
     pub(crate) services: RefCell<BTreeSet<String>>,
+    /// The file being lowered.
+    pub(crate) file: FileId,
+    /// The local each module the file can reach is required into, unless it imports the module
+    /// whole, which uses the import's name.
+    module_locals: FxHashMap<FileId, String>,
+    /// The definitions the file imports, with the names it imports them as.
+    imported: FxHashMap<DefId, String>,
+    /// The modules the output refers to.
+    required: RefCell<BTreeSet<FileId>>,
+    /// The imported values the output refers to by their import's name.
+    aliases: RefCell<BTreeSet<(String, DefId)>>,
 }
 
 impl<'a> FileLowerer<'a> {
@@ -330,21 +359,24 @@ impl<'a> FileLowerer<'a> {
                 Box::new(self.luau_type(*value, span)?),
             ),
             TyKind::Adt { def, args } => match &self.hir.def(*def).kind {
-                DefKind::Class(c) if c.origin == Origin::User => {
-                    Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
-                }
-                DefKind::Interface(_) => {
-                    Type::Ref(self.names.luau(&self.hir.def(*def).name).to_owned())
-                }
+                DefKind::Class(c) if c.origin == Origin::User => Type::Ref(self.type_ref(*def)),
+                DefKind::Interface(_) => Type::Ref(self.type_ref(*def)),
                 DefKind::Class(class) => {
+                    // A user declaration file's class is reached through its module.
                     // `@luau_name("RBXScriptSignal")` names the Luau type when it differs.
-                    let name = class
-                        .attrs
-                        .iter()
-                        .find(|attr| attr.name == "luau_name")
-                        .and_then(|attr| match attr.args.first() {
-                            Some(AttrArg::Literal(Literal::String(name))) => Some(name.clone()),
-                            _ => None,
+                    let name = self
+                        .foreign(*def, true)
+                        .or_else(|| {
+                            class
+                                .attrs
+                                .iter()
+                                .find(|attr| attr.name == "luau_name")
+                                .and_then(|attr| match attr.args.first() {
+                                    Some(AttrArg::Literal(Literal::String(name))) => {
+                                        Some(name.clone())
+                                    }
+                                    _ => None,
+                                })
                         })
                         .unwrap_or_else(|| self.hir.path(*def));
                     let args = tcx.flat_args(args);

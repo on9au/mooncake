@@ -409,7 +409,11 @@ impl Resolver<'_> {
         params
     }
 
-    fn lower_attrs(&self, attrs: impl Iterator<Item = ast::Attr>, file: FileId) -> Vec<Attr> {
+    pub(super) fn lower_attrs(
+        &self,
+        attrs: impl Iterator<Item = ast::Attr>,
+        file: FileId,
+    ) -> Vec<Attr> {
         attrs
             .filter_map(|attr| {
                 let name = attr.name()?;

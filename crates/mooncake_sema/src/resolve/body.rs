@@ -906,14 +906,18 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                     .copied()
             });
             let res = match member {
-                Some(member) => self.check_value(member, span, pos),
+                Some(member) => {
+                    self.r.check_private(member, name_span, self.file);
+                    self.check_value(member, span, pos)
+                }
                 None => {
                     let owner = self.r.hir.path(ns);
+                    let kind = self.r.hir.def(ns).kind.describe();
                     self.r.error(
                         Diagnostic::error(
                             UNKNOWN_MEMBER,
                             name_span,
-                            format!("namespace `{owner}` has no member `{name}`"),
+                            format!("{kind} `{owner}` has no member `{name}`"),
                         )
                         .with_label(name_span, "not found"),
                     );
@@ -1002,6 +1006,9 @@ impl<'r, 'db> Lowerer<'r, 'db> {
     }
 
     fn unknown_name(&mut self, name: &str, span: Span) {
+        if self.r.failed_import(self.file, name) {
+            return;
+        }
         let mut diagnostic = Diagnostic::error(
             UNKNOWN_NAME,
             span,

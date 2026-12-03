@@ -10,6 +10,7 @@
 mod case;
 mod explanations;
 mod luau;
+mod project;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -148,10 +149,24 @@ fn cases() {
             report.push_str(&format!("\n{}: {failure}\n", case.name()));
         }
     }
+    let projects = project::discover(&root)
+        .unwrap_or_else(|err| panic!("cannot read projects under {}: {err}", root.display()));
+    for case in &projects {
+        let outputs = project::run(case, &mut db, &decls, &|dir, name, text| {
+            snapshot(dir, name, &case.dir, text)
+        });
+        produced.extend(outputs.codes);
+        if !outputs.failures.is_empty() {
+            failed_cases += 1;
+        }
+        for failure in outputs.failures {
+            report.push_str(&format!("\n{}: {failure}\n", case.name()));
+        }
+    }
     assert!(
         failed_cases == 0,
         "{failed_cases} of {} cases failed:\n{report}",
-        cases.len()
+        cases.len() + projects.len()
     );
 
     // Every registered code is produced by some case (DESIGN.md §13.5).
@@ -197,20 +212,25 @@ fn check_case(case: &Case, outputs: &Outputs) -> Vec<String> {
 }
 
 fn assert_snapshot(case: &Case, kind: &str, text: &str) -> Result<(), String> {
-    let snapshot_dir = tests_dir()
-        .join("snapshots")
-        .join(case.rel_path.parent().unwrap_or(Path::new("")));
+    let dir = case.rel_path.parent().unwrap_or(Path::new(""));
     let name = format!("{}.{kind}", case.stem());
+    snapshot(dir, &name, &case.path, text)
+        .map_err(|_| format!("`{kind}` snapshot does not match; run `cargo insta review`"))
+}
+
+/// Compares `text` with the snapshot `name` under `tests/snapshots/<dir>`.
+fn snapshot(dir: &Path, name: &str, input: &Path, text: &str) -> Result<(), String> {
+    let snapshot_dir = tests_dir().join("snapshots").join(dir);
     let mut settings = insta::Settings::clone_current();
     settings.set_snapshot_path(snapshot_dir);
     settings.set_prepend_module_to_snapshot(false);
-    settings.set_input_file(&case.path);
+    settings.set_input_file(input);
     // insta reports a mismatch by panicking. Catching it lets the other cases run, which is
     // what `insta::glob!` does too.
     panic::catch_unwind(AssertUnwindSafe(|| {
-        settings.bind(|| insta::assert_snapshot!(name.as_str(), text));
+        settings.bind(|| insta::assert_snapshot!(name, text));
     }))
-    .map_err(|_| format!("`{kind}` snapshot does not match; run `cargo insta review`"))
+    .map_err(|_| format!("`{name}` snapshot does not match; run `cargo insta review`"))
 }
 
 fn check_luau(case: &Case, code: &str) -> Vec<String> {

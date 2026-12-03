@@ -325,7 +325,7 @@ print(#high)
 | Int literal | `42`, `1_000`, `0xFF`, `0b1010` (Q35) |
 | Number literal | `1.5`, `1e3`, `1E+3`, `2.5e-3`. `.5` is **not** allowed (write `0.5`). (Q35) |
 | String | `"text"`, escapes `\n \t \\ \" \$ \u{1F600}`, interpolation `"hp: ${self.hp}"` and `"hi $name"` (Q34). No line breaks (Q33). |
-| Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator` |
+| Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator import` |
 | Reserved (future) | `scope spawn select defer atomic actor parallel synchronize on unsafe trait enum data type match async` |
 | Punctuation | `{ } ( ) [ ] < > , ; : :: . ?. ?: ? -> => .. ..= @ ! = == != < <= > >= + - * / % += -= *= /= %= && \|\| \|` |
 
@@ -352,10 +352,12 @@ tracks brace depth.
 
 ```ebnf
 (* ---------- files ---------- *)
-ModuleFile   = { Item } ;                              (* foo.mc         -> ModuleScript *)
-ScriptFile   = { Item | Stmt } ;                       (* foo.server.mc  -> Script; foo.client.mc -> LocalScript *)
-DeclFile     = { ExternItem } ;                        (* *.d.mc: prelude + generated engine bindings *)
+ModuleFile   = { Import | Item } ;                     (* foo.mc         -> ModuleScript *)
+ScriptFile   = { Import | Item | Stmt } ;              (* foo.server.mc  -> Script; foo.client.mc -> LocalScript *)
+DeclFile     = { FileAttr } { Import | ExternItem } ;  (* *.d.mc: the built-in ones, and user ones for hand-written Luau *)
+FileAttr     = "@" "require" "(" String ")" ;          (* user declaration files only, §3.13 *)
 
+Import       = "import" Ident { "." Ident } [ "." "{" Ident { "," Ident } [ "," ] "}" ] ";" ;   (* §3.13 *)
 Item         = [ "pub" ] ( FnDecl | ClassDecl | InterfaceDecl ) | ImplBlock ;
 
 (* ---------- functions ---------- *)
@@ -689,11 +691,10 @@ The **class declaration** holds state and construction. Methods live only in **i
   ancestor. A `Boss : Slime : Enemy` that overrides `describe` writes `impl Enemy for Boss`, and
   overriding an interface method implemented higher up is `impl Damageable for Boss`. So a block's
   header always names the contract the method belongs to.
-* **Placement.**
-  * In v1, impl blocks must be in the same file as the class they implement. Several inherent
-    blocks per class are allowed.
-  * Once imports exist, an impl block must sit in the class's file or the interface's file (Rust's
-    orphan rule), and each `(interface, class)` pair may have only one impl.
+* **Placement (Q75).** An impl block sits in the class's file or, for `impl I for C`, in the
+  interface's file (Rust's orphan rule, E0228). Each `(interface, class)` pair has one impl, and
+  several inherent blocks per class are allowed. A class may extend an `open` or `abstract` class
+  from another file and implement an interface from another file (§3.13).
 * **No `override` keyword.** The block header carries that information.
 * **Method calls.** `x.m(a)` calls a method. `super.m(a)` calls the nearest ancestor's
   implementation of `m` statically. It's allowed wherever `self` is (methods with a `self`
@@ -778,7 +779,7 @@ allocation (§4.6).
 * **One name per item (Q43).** Every top-level item in a file needs its own name, whatever its kind:
   `class Point` and `fn Point` can't coexist, because a class name is also used as a value
   (`Point(1, 2)`, `Point.origin()`). The type/value split only matters for engine names such as
-  `Players`.
+  `Players`. Imported names (§3.13) share this namespace.
 * **Class graph checks.** The resolver reports inheritance cycles, subclassing a final class, a
   sealed subclass in another file, a duplicate impl, and an `impl B for C` where `B` isn't an
   ancestor of `C`.
@@ -1023,14 +1024,14 @@ end
   * Server files can't use `@context(client)` members, and client files can't use
     `@context(server)` members.
   * Shared files may use only untagged members.
-  * Once imports exist, client code can't import server modules (and vice versa), and shared modules
-    can import only shared modules.
+  * Client files can't import server modules (and vice versa), and shared modules can import only
+    shared modules (E0227, §3.13).
 * **Context-dependent types.** `Players.LocalPlayer` is a non-null `Player` in client files and a
   compile error elsewhere. Today it's a `Player?` that's silently nil on the server.
 * **Typed remotes build on this.** A remote declared once produces its server half in a server
   context and its client half in a client context.
-* **v1 scope.** File contexts and member checks are enforced in v1 (M8). Import rules come with
-  imports.
+* **Scope.** File contexts and member checks are enforced since v1 (M8), and the import rules
+  since M10.
 
 ### 3.11 Yield points: `await` and `yields` (v1; decided in Q18)
 
@@ -1094,6 +1095,83 @@ end
   `Signal<InputObject, Bool>`. A pack can only be spread with `..T`: as the last parameter of a
   function type, `fn(..T)`, or as a function's result, `-> ..T`, which is `Unit` for no types,
   the type itself for one, and an error at the call (E0326) for several. Misuse is E0223.
+
+### 3.13 Modules and imports (M10)
+
+```rust
+// src/shared/dice.mc
+pub class Dice(let mut seed: Int);
+
+impl Dice {
+    pub fn roll(self, sides: Int) -> Int {
+        self.seed = (self.seed * 1103515245 + 12345) % 2147483648;
+        self.seed % sides + 1
+    }
+}
+
+// src/server/tower.server.mc
+import shared.dice.Dice;
+
+let dice = Dice(42);
+print(dice.roll(6));
+```
+
+* **Module paths.** Every module file under the source directory has a path: its directories and
+  its name without `.mc` (or `.d.mc`), joined with `.`. `src/shared/dice.mc` is `shared.dice`.
+  `init.mc` stands for its directory, as Rojo makes `init.luau` the folder's ModuleScript:
+  `src/shared/init.mc` is `shared`. Scripts have no path and can't be imported, and neither can a
+  file or directory whose name isn't an identifier.
+* **Import forms (Q72).** An import names one item, several items of one module, or a module:
+
+  ```rust
+  import shared.dice.Dice;           // `Dice`
+  import shared.dice.{Dice, roll};   // `Dice` and `roll`
+  import shared.dice;                // `dice`, used like a namespace: `dice.roll(6)`, `dice.Dice`
+  ```
+
+  `import a.b;` imports the module `a.b` when there is one, and otherwise the item `b` of the
+  module `a`. An unknown module or item is E0224. Imports may sit anywhere among a file's
+  top-level items, and are visible in the whole file.
+* **Names.** An imported name joins the file's one item namespace (Q43): clashing with an item or
+  another import is E0203. Like an item, it can't take a prelude name (E0204) and may shadow an
+  engine name. An import is private to its file; re-exporting (`pub import`) isn't supported.
+* **Cycles.** Imports between modules can't form a cycle (E0226), because Luau's `require` fails on
+  one at run time. Items inside one file still refer to each other in any order.
+* **Contexts (§3.10).** A client file can't import a server module or the other way round, and a
+  shared module imports only shared modules (E0227).
+* **Visibility (Q11).** Only `pub` items can be imported, and only `pub` fields, methods and
+  associated functions can be used from another file (E0225). A method in `impl I for C` or
+  `impl B for C` is as visible as the method it implements (Q55), and an interface's methods are
+  as visible as the interface.
+* **Private types in public signatures (Q73).** A `pub` item may mention only `pub` types (E0229):
+  in a pub function's parameters and result, a pub class's constructor parameters, pub fields and
+  pub methods and associated functions, and a pub interface's methods. A pub class's superclass,
+  a pub interface's superinterfaces and the subclasses of a pub sealed class (its cases) must be
+  pub too. Every class that reaches another file can then be named there, in mooncake and in the
+  Luau output.
+* **Inheritance across files (Q74).** A class may extend an `open` or `abstract` class from
+  another file and implement an interface from another file. Impl blocks follow the orphan rule
+  (§3.5). A sealed class keeps its cases in its own file.
+* **User declaration files (Q76).** A `.d.mc` file under the source directory describes Luau
+  written by hand or installed as a package. It's a module (`import shared.util.lerp;`) whose
+  declarations are all public, and it adds no global names: `@global` stays with the built-in
+  declaration files. It describes one of:
+  * the `.luau` file beside it with the same name (`util.d.mc` and `util.luau`), which the build
+    copies to the output directory;
+  * a module at a fixed place in the game, given by a `@require` attribute at the top of the
+    file, as for a Wally package:
+
+    ```rust
+    @require("ReplicatedStorage.Packages.Promise")
+
+    extern class Promise<T> {
+        fn andThen<U>(callback: fn(T) -> U) -> Promise<U>;
+    }
+    ```
+
+  A declaration file with neither is E0230. The Luau module returns a table holding the declared
+  functions, `let`s, namespaces and class tables, and exports a type for each declared class
+  (`export type Promise<T> = …`); constructors are called as `Promise.new(…)`.
 
 ---
 
@@ -1544,8 +1622,54 @@ User classes can't extend engine classes in v1. §10 has the plan for that.
   `foo.server.luau`).
 * **Module files** contain only declarations (Q6). They end with `return { … }` listing the `pub`
   items. `pub` classes and interfaces are `export type`; private ones are plain `type`.
-* **Imports between mooncake files are out of v1 scope.** `DefId`s carry a `FileId` so imports can
-  be added later.
+* **Requires (Q77).** A file requires each module it uses once, at the top, into a local named
+  after the module: `local dice = require(…)`, renamed (`dice_`) when the file uses the name for
+  something else. An imported item the file uses as a value becomes a local
+  (`local Dice = dice.Dice`); types are written through the module (`dice.Dice`). A module the
+  file only reaches through another module's API, such as a superclass two files away whose
+  methods a subclass copies, is required the same way.
+* **Where modules are (Q77).** A require names the module's instance, so the compiler needs to
+  know where each output file ends up in the game. It reads Rojo's `default.project.json` next to
+  `mooncake.toml`: every `$path` under the output directory places that directory or file at its
+  point in the tree, `foo.luau` and `foo.server.luau` become instances named `foo`, and
+  `init.luau` becomes its folder. Without a project file, the layout of `rojo init` is assumed:
+  `out/server` is `ServerScriptService.Server`, `out/client` is
+  `StarterPlayer.StarterPlayerScripts.Client` and `out/shared` is `ReplicatedStorage.Shared`.
+  Importing a module the layout doesn't place is E0231.
+
+  Within one `$path`, a require walks from `script`; across two, it starts at the service, which
+  is fetched at the top of the file like any other service (§4.8). A user declaration file with
+  `@require` names its module's place directly.
+
+  ```lua
+  -- out/shared/rng.luau, next to out/shared/dice.luau
+  local dice = require(script.Parent.dice)
+
+  -- out/server/tower.server.luau
+  local ReplicatedStorage = game:GetService("ReplicatedStorage")
+  local dice = require(ReplicatedStorage.Shared.dice)
+  local Dice = dice.Dice
+  ```
+
+* **Subclasses in other files (Q74).** `C.new` inlines the field initializers of every class in
+  its chain, which can't work for a superclass in another file: its initializers may call that
+  file's private functions. So a pub open or abstract class also gets `C.__fields(fields, args…)`,
+  the field phase of its chain (§3.5): it writes the chain's fields into `fields` and, when the
+  chain has `init` blocks, returns a function that runs them. A subclass in another file builds
+  itself on that, keeping the order of two-phase construction: the subclass's superclass
+  arguments first, then the superclass's arguments and fields, then the subclass's own fields,
+  then every `init` block, base first.
+
+  ```lua
+  function Boss.new(rage: number): Boss
+  	local fields: any = {}
+  	local init = Enemy.__fields(fields, 500)
+  	fields.rage = rage
+  	local self = (setmetatable(fields, Boss) :: any) :: Boss
+  	init(self)
+  	return self
+  end
+  ```
 
 ### 4.10 Source maps
 
@@ -1726,7 +1850,7 @@ mooncake/
 │   ├── mooncake_syntax/       # lexer, lossless CST (rowan) + typed AST layer, parser + recovery, tree dump (Q22)
 │   ├── mooncake_sema/         # resolve/, hir, ty (TyCtx), builtin, check/{body,call,control,flow,nullable,classes,members}
 │   ├── mooncake_luau/         # lower/ (HIR → Luau AST: exprs, classes, objects, …), ast, print, source_map, names
-│   ├── mooncake_driver/       # pipeline (analyze, compile), manifest, build; later bindings loading
+│   ├── mooncake_driver/       # pipeline (analyze, compile), manifest, project layout, build
 │   ├── mooncake_cli/          # `mooncake build|check|explain` (bin: mooncake)
 │   └── mooncake_lsp/          # language server (bin: mooncake-lsp): world, index, features, server; editors (generated files)
 ├── editors/neovim/            # Neovim plugin: ftdetect, ftplugin, lsp config, generated syntax/mooncake.vim
@@ -1780,7 +1904,8 @@ shared = ["src/shared"]
 ```
 
 The CLI finds the manifest by walking up from the current directory. Without one, it uses the
-defaults.
+defaults. Rojo's `default.project.json`, when it sits next to the manifest, says where the output
+files end up in the game, which requires need (§4.9).
 
 ---
 
@@ -1807,6 +1932,11 @@ defaults.
 * **Runtime tests.** Each `// expect-output: <text>` line is one line of expected stdout, in order.
   The harness runs a pure-language case's output with `luau` and compares stdout exactly. This covers
   construction order, dispatch and `when`.
+* **Project cases.** A directory under `tests/cases` holding a `mooncake.toml` is one case: a
+  project whose files import each other (§3.13). It gets a `diagnostics` snapshot and a `luau`
+  snapshot per file. The output is checked with luau-lsp under both solvers through a sourcemap
+  built from the project's layout, and when its scripts have `// expect-output:` lines, they run
+  in path order with a small stand-in for `game`, `script` and `require`.
 * **Unit tests** cover lexer edge cases, exhaustiveness and LUB.
 
 ---
@@ -1833,7 +1963,7 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 | # | Milestone |
 |---|---|
 | M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings (done) |
-| M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules |
+| M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules (done) |
 | M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) |
 | M12 | Default and named arguments (Q25) |
 | M13+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics |
@@ -1850,7 +1980,7 @@ These are designed around but not built:
 
 * user generics;
 * lambdas and function types, and therefore events (Q7), which M9 added;
-* imports between `.mc` files;
+* imports between `.mc` files, which M10 added;
 * nested classes;
 * interface default methods and fields;
 * `enum class`, data classes, `as?`;
@@ -2110,6 +2240,12 @@ let path = await pool.solve(req);
 | Q69 | Kotlin's rule for smart casts and lambdas: a `let mut` local a lambda assigns is never narrowed, and inside a lambda, facts about the enclosing body's `let mut` locals don't hold (§3.4) |
 | Q70 | `task.spawn` and `task.defer` aren't bound: `spawn` and `defer` stay reserved for structured concurrency (§5, §11) |
 | Q71 | Smaller M9 defaults, each relaxable later: collection methods take functions that don't yield; a result is never dropped (`fn() -> Int` isn't a `fn()`); a procedure lambda may end in a value, which is discarded; `return` returns from the lambda; declaration files may declare type packs `<..T>`; callback properties stay skipped; `Wait` on an event with several values is E0326 (§3.12, §5) |
+| Q72 | Kotlin-style `import a.b.C;`, `import a.b.{C, d};` and `import a.b;` with paths from the source directory; imports are private to their file, can't form cycles, and clash like items (§3.13) |
+| Q73 | Rust's rule for private types: a `pub` item's signature names only `pub` types, and a pub class's superclass and a pub sealed class's cases are pub (§3.13) |
+| Q74 | Classes may extend open classes from other files; the base's module provides `C.__fields` for the field phase (§3.13, §4.9) |
+| Q75 | An impl block sits in its class's file or its interface's file (orphan rule) (§3.5) |
+| Q76 | A user `.d.mc` file is a module describing the `.luau` beside it, or the module named by its `@require`; it adds no globals (§3.13) |
+| Q77 | Requires use instance paths from Rojo's `default.project.json` (or `rojo init`'s layout): relative to `script` within one `$path`, from the service across them (§4.9) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open
@@ -2155,6 +2291,11 @@ source that defines them, with a test that fails when a generated file is stale.
     with its latest analysis. `SourceDb::set_text` replaces a document's text, and
     `SourceDb::offset` converts LSP positions (UTF-16 columns) back to byte offsets. Every query
     works in byte offsets; only `server.rs` sees LSP types.
+  * A document under a project's source directory is analyzed with the project's other source
+    files, read from disk until they're opened, so its imports resolve (§3.13). One analysis
+    serves every open document of the project; a change to any of them reanalyzes them all, and
+    closing one returns it to its text on disk. Go to definition reaches project files that
+    aren't open. References stay within one document.
   * The server applies changes as they arrive but analyzes only when the message queue is empty or
     a request needs the result, so a burst of typing costs one analysis.
   * The index (`index.rs`) lists every name in the file and what it refers to: a definition or a

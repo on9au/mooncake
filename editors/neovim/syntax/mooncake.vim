@@ -6,7 +6,7 @@ if exists('b:current_syntax')
   finish
 endif
 
-syn keyword mooncakeKeyword fn let class interface impl init constructor operator namespace
+syn keyword mooncakeKeyword fn let class interface impl init constructor operator import namespace
 syn keyword mooncakeModifier mut pub open abstract sealed final extern static
 syn keyword mooncakeConditional if else when is specialize
 syn keyword mooncakeRepeat while for in

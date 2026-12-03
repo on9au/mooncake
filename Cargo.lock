@@ -447,6 +447,7 @@ dependencies = [
  "mooncake_span",
  "mooncake_syntax",
  "serde",
+ "serde_json",
  "thiserror",
  "toml",
 ]
@@ -515,6 +516,7 @@ dependencies = [
  "mooncake_sema",
  "mooncake_span",
  "mooncake_syntax",
+ "serde_json",
 ]
 
 [[package]]

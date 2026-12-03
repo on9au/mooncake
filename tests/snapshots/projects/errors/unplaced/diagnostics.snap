@@ -1,0 +1,14 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/unplaced
+---
+error[E0231]: `lib.helpers` has no place in the game, so it can't be required
+   ╭─[ projects/errors/unplaced/src/shared/user.mc:1:8 ]
+   │
+ 1 │ import lib.helpers.help;
+   │        ─────┬─────  
+   │             ╰─────── imported here
+   │ 
+   │ Help: map its output directory in `default.project.json`, or move it under a mapped directory such as `src/shared`
+───╯

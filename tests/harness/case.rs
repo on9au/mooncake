@@ -94,7 +94,10 @@ fn collect_mc_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
-            collect_mc_files(&path, out)?;
+            // A project is one case of its own (`project.rs`).
+            if !path.join(mooncake_driver::MANIFEST_NAME).is_file() {
+                collect_mc_files(&path, out)?;
+            }
         } else if path.extension().is_some_and(|ext| ext == "mc") {
             out.push(path);
         }
@@ -105,7 +108,7 @@ fn collect_mc_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 /// Joins the case's `// expect-output:` lines, each one line of expected stdout.
 ///
 /// One space after the colon is dropped, so `// expect-output: hi` expects `hi\n`.
-fn expected_output(source: &str) -> Option<String> {
+pub(crate) fn expected_output(source: &str) -> Option<String> {
     let lines: Vec<&str> = source
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix(EXPECT_OUTPUT))

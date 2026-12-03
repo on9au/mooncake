@@ -44,6 +44,9 @@ impl FileLowerer<'_> {
 
     /// An engine definition's Luau path, such as `Enum.Material.Neon` or `CFrame.lookAt`.
     pub(super) fn engine_path(&self, def: DefId) -> Expr {
+        if let Some(path) = self.foreign(def, false) {
+            return Expr::name(path);
+        }
         let path = self.hir.path(def);
         let mut segments = path.split('.');
         let first = segments.next().unwrap_or_default();

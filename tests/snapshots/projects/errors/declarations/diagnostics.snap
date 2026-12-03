@@ -1,0 +1,32 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/declarations
+---
+error[E0233]: `@global` is only for the built-in declaration files
+   ╭─[ projects/errors/declarations/src/shared/bad.d.mc:4:26 ]
+   │
+ 4 │ @global extern namespace Everywhere {
+   │                          ─────┬────  
+   │                               ╰────── this file is a module
+   │ 
+   │ Help: import the namespace where it's used instead
+───╯
+error[E0233]: `@require` belongs at the top of the file
+   ╭─[ projects/errors/declarations/src/shared/bad.d.mc:8:1 ]
+   │
+ 8 │ @require("ReplicatedStorage.Other")
+   │ ─────────────────┬─────────────────  
+   │                  ╰─────────────────── it names the whole file's module
+   │ 
+   │ Help: move it above the first declaration
+───╯
+error[E0230]: `projects/errors/declarations/src/shared/nothing.d.mc` describes no Luau module
+   ╭─[ projects/errors/declarations/src/shared/nothing.d.mc:1:1 ]
+   │
+ 1 │ // No `nothing.luau` beside it, and no `@require`.
+   │ │ 
+   │ ╰─ there's no `projects/errors/declarations/src/shared/nothing.luau` beside it
+   │ 
+   │ Help: add the Luau file, or name the module's place in the game at the top: `@require("ReplicatedStorage.Packages.Name")`
+───╯

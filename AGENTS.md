@@ -7,15 +7,15 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 - The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided, and later
   decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads, then
-  M9's Q66 to Q71). One post-v1 question is open (O1, `?.` versus Result `?`), to settle before
+  M9's Q66 to Q71 and M10's Q72 to Q77). One post-v1 question is open (O1, `?.` versus Result `?`), to settle before
   M11.
 - M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
   line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
   and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution
   and type checking with smart casts, classes and sealed classes in `mooncake_sema`, code
-  generation in `mooncake_luau`, and the engine bindings. M9 (lambdas, function types, events) is
-  done too. The other post-v1 milestones (M10 onwards, DESIGN.md §8) are each to be re-planned
-  with the user before they start.
+  generation in `mooncake_luau`, and the engine bindings. M9 (lambdas, function types, events) and
+  M10 (imports, user declaration files) are done too. The other post-v1 milestones (M11 onwards,
+  DESIGN.md §8) are each to be re-planned with the user before they start.
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -105,12 +105,30 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   without a `return` (`inline_callback`). Events are `Signal<…>` properties: `bindings.rs` reads
   their types from the definitions, and `libraries.d.mc` declares `Signal` and `Connection` with
   `@luau_name`.
+- **Modules and imports (M10).** A project is resolved and checked as one `Hir`:
+  `mooncake_sema::resolve` takes a `SourceInput` per file (its module path, context, place in the
+  game and, for a declaration file, whether its `.luau` is beside it), and the driver's
+  `analyze_project` and `lower` work on the whole project (`ProjectFile`; `build` and the server
+  use them). `resolve/modules.rs` registers modules, binds imports into the file's item scope
+  (`FileHir::imports`), reports E0224 to E0227 and E0231, and makes a `Namespace` definition with
+  `module: Some(file)` for `import a.b;`. A user declaration file is collected as a module
+  (`Resolver::decl_module`), not into the globals. `resolve/visibility.rs` checks private types in
+  pub signatures (E0229); `resolve/classes.rs` the orphan rule (E0228) and sealed cases in other
+  files (E0232); the checker private members (`check_member_visibility`, E0225). The driver's
+  `layout.rs` reads Rojo's `default.project.json` (or assumes `rojo init`'s layout) into
+  `Location`s, and `project.rs` maps source paths to module paths and outputs. In lowering,
+  `lower/modules.rs` names other files' definitions (`value_ref`, `type_ref`, `foreign`) and writes
+  the requires; `lower/classes.rs` writes `C.__fields` for pub open and abstract classes, which a
+  subclass in another file builds on (`construction`).
 - **Tooling (DESIGN.md §13).** T1 (error-code registry, `mooncake explain`) is done. So are the
   language server (T2 and T6, `crates/mooncake_lsp`), the Neovim plugin (`editors/neovim`) and
   the flake's packages, apps, checks and overlay (T4). The VS Code extension, the tree-sitter
   grammar and `mooncake doc` aren't scheduled, so ask before starting one.
 - **The language server.** `World` (`world.rs`) holds the declaration files, resolved once, and each
-  open document's latest analysis (`compile_in`, so unsupported features are reported too).
+  open document's latest analysis (lowering included, so unsupported features are reported too).
+  A document under a project's source directory is analyzed with the project's other files, read
+  from disk until opened (`open_path`), and one analysis serves the project's open documents
+  (`affected`).
   Queries take and return byte offsets and spans; only `server.rs` converts to LSP positions
   (`SourceDb::line_col` and `offset`, UTF-16 columns). `index.rs` lists every name in the file
   and its `Target` (a `DefId` or a body's local); member names come from the checker's
@@ -122,7 +140,9 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   `ast`, and cases under `tests/cases/resolve/` snapshot `hir`; each stops at its phase. All other
   cases compile through every phase and snapshot `luau`; they must compile unless they're in an
   `errors/` directory, where they must produce an error. Every case also gets a `diagnostics`
-  snapshot.
+  snapshot. A directory holding a `mooncake.toml` is one project case (`tests/harness/project.rs`):
+  a `diagnostics` snapshot, a `luau` snapshot per file, luau-lsp checks through a generated
+  sourcemap, and a run of its scripts' `// expect-output:` lines.
 
 ## How to work
 
@@ -207,7 +227,8 @@ luau-lsp analyze --platform=roblox --definitions=@roblox="$MOONCAKE_ROBLOX_DEFS"
   one printed before a failure is the culprit.
 - **Explanation examples.** `tests/harness/explanations.rs` compiles every `mooncake` block in
   `codes/*.md` and checks the codes it claims (DESIGN.md §13.5). It also fails if a registered code
-  isn't produced by any case.
+  isn't produced by any case. A block tagged `project` is split into files by `// file: <path>`
+  lines (paths from the project root; a `mooncake.toml` section is the manifest).
 - **Language server tests.** `crates/mooncake_lsp/src/tests.rs` runs each feature on a small
   document, with `$0` marking the cursor, against inline insta snapshots;
   `crates/mooncake_lsp/tests/protocol.rs` drives the server over an in-memory connection. To try
@@ -280,6 +301,12 @@ These are tested facts; don't re-derive them.
   Roblox definitions, both accept `sig:Connect(f)`, `sig:Once(f)`, `sig:Wait()`,
   `RBXScriptSignal<A, B>` annotations, `conn.Connected`, `conn:Disconnect()`, `task.delay(n, f)`
   and `RunService:BindToRenderStep(name, priority, f)`.
+- **Modules (M10)** pass luau-lsp with a Rojo sourcemap (`--sourcemap=`) under both solvers:
+  `require(script.Parent.dice)`, `require(game:GetService("ReplicatedStorage").Shared.dice)`
+  through a service local, types written through the module (`dice.Dice`, also inside an
+  intersection), and `C.__fields(fields: any, …): (any) -> ()` filling a `local fields: any = {}`
+  that `(setmetatable(fields, C) :: any) :: C` then attaches. Without the sourcemap, luau-lsp
+  can't resolve instance requires.
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

@@ -1,0 +1,42 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/imports.mc
+---
+error[E0101]: expected a module path, found `;`
+   ╭─[ parser/errors/imports.mc:2:7 ]
+   │
+ 2 │ import;
+   │       │ 
+   │       ╰─ expected a module path here
+───╯
+error[E0101]: expected `;` after the import, found `fn`
+   ╭─[ parser/errors/imports.mc:3:19 ]
+   │
+ 3 │ import shared.dice
+   │                   │ 
+   │                   ╰─ expected `;` after the import here
+───╯
+error[E0101]: expected the name of an item, found `3`
+   ╭─[ parser/errors/imports.mc:5:21 ]
+   │
+ 5 │ import shared.{Dice, 3, roll};
+   │                     │ 
+   │                     ╰─ expected the name of an item here
+───╯
+error[E0102]: unclosed `{`
+   ╭─[ parser/errors/imports.mc:6:20 ]
+   │
+ 6 │ import shared.dice.{Dice;
+   │                    ┬    │ 
+   │                    ╰────── this `{` is never closed
+   │                         │ 
+   │                         ╰─ expected `}` here
+───╯
+error[E0111]: `pub` isn't allowed on an import; imports are private to their file
+   ╭─[ parser/errors/imports.mc:7:1 ]
+   │
+ 7 │ pub import shared.dice.Dice;
+   │ ─┬─  
+   │  ╰─── remove this modifier
+───╯

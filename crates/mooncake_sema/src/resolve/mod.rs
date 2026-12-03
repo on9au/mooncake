@@ -11,7 +11,9 @@
 mod body;
 mod classes;
 mod collect;
+mod modules;
 mod signatures;
+mod visibility;
 
 use mooncake_span::{Diagnostic, FileId, SourceDb, Span};
 use mooncake_syntax::ast::{self, AstNode};
@@ -20,10 +22,11 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::check::Context;
 use crate::codes::{
     DECL_ONLY_TYPE, INVALID_TYPE_PACK, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE,
 };
-use crate::hir::{BodyId, DefId, DefKind, FileRole, Hir, LangItems, LocalId, TypeRef};
+use crate::hir::{BodyId, DefId, DefKind, FileRole, Hir, LangItems, LocalId, Location, TypeRef};
 
 /// The resolved program and every problem found while resolving it.
 #[derive(Debug)]
@@ -46,14 +49,46 @@ pub struct ResolvedDeclarations {
     diagnostics: Vec<Diagnostic>,
 }
 
+/// A file to resolve, with what the project knows about it (§3.13, §4.9).
+#[derive(Debug, Clone)]
+pub struct SourceInput {
+    /// The parsed file.
+    pub parse: Parse,
+    /// The path other files import it by: its directories under the source directory and its
+    /// name, such as `["shared", "dice"]`. Scripts have one too, for messages, though they can't
+    /// be imported. `None` for a file outside a project.
+    pub module: Option<Vec<String>>,
+    /// The context `mooncake.toml` maps a module to (§3.10). Scripts take theirs from their name,
+    /// and an unmapped module is shared.
+    pub context: Option<Context>,
+    /// Where the file's Luau ends up in the game, if the project places it.
+    pub location: Option<Location>,
+    /// For a user declaration file: whether a `.luau` file with its name sits beside it.
+    pub luau_beside: bool,
+}
+
+impl SourceInput {
+    /// A file outside any project: it can't import or be imported.
+    pub fn new(parse: Parse) -> Self {
+        Self {
+            parse,
+            module: None,
+            context: None,
+            location: None,
+            luau_beside: false,
+        }
+    }
+}
+
 /// Resolves declaration files (`.d.mc`), whose names every source file sees.
 ///
 /// # Panics
 ///
 /// Panics if a parse came from a different database.
 pub fn resolve_declarations(db: &SourceDb, parses: &[Parse]) -> ResolvedDeclarations {
+    let inputs: Vec<SourceInput> = parses.iter().cloned().map(SourceInput::new).collect();
     let mut resolver = Resolver::new(db, ResolvedDeclarations::default());
-    resolver.run(parses);
+    resolver.run(&inputs);
     resolver.hir.freeze();
     ResolvedDeclarations {
         hir: resolver.hir,
@@ -64,18 +99,21 @@ pub fn resolve_declarations(db: &SourceDb, parses: &[Parse]) -> ResolvedDeclarat
     }
 }
 
-/// Resolves every name in `parses`, with `declarations` in scope.
+/// Resolves every name in `inputs`, with `declarations` in scope.
 ///
-/// Declaration files declare names that every file sees, and `parses` may include more of them.
-/// Each `.mc` file sees those and its own items; files don't see each other's items, because
-/// imports don't exist yet.
+/// Declaration files without a module path declare names that every file sees. Every other file
+/// sees those, its own items and what it imports (§3.13).
 ///
 /// # Panics
 ///
 /// Panics if a parse came from a different database than `declarations`.
-pub fn resolve(db: &SourceDb, declarations: &ResolvedDeclarations, parses: &[Parse]) -> Resolved {
+pub fn resolve(
+    db: &SourceDb,
+    declarations: &ResolvedDeclarations,
+    inputs: &[SourceInput],
+) -> Resolved {
     let mut resolver = Resolver::new(db, declarations.clone());
-    resolver.run(parses);
+    resolver.run(inputs);
     let mut diagnostics = resolver.diagnostics;
     diagnostics.sort_by_key(|d| (d.span().file(), d.span().start(), d.span().end()));
     Resolved {
@@ -164,7 +202,27 @@ struct Resolver<'db> {
     script_lets: FxHashMap<FileId, FxHashSet<String>>,
     /// The constant top-level `let`s of each script that its items can read (Q63).
     script_consts: FxHashMap<FileId, FxHashMap<String, (BodyId, LocalId)>>,
+    /// What the project knows about each file being resolved.
+    inputs: FxHashMap<FileId, FileInput>,
+    /// The importable files by module path: modules and user declaration files.
+    modules: FxHashMap<Vec<String>, FileId>,
+    /// The namespace definition standing for each module that some file imports whole.
+    module_defs: FxHashMap<FileId, DefId>,
+    /// The names of each file's imports that failed, whose uses aren't reported again.
+    failed_imports: FxHashMap<FileId, FxHashSet<String>>,
+    /// While a user declaration file is collected: the file, whose top-level declarations go into
+    /// its item scope instead of the global one.
+    decl_module: Option<FileId>,
     pending: Vec<Pending>,
+}
+
+/// What the project knows about one file being resolved.
+#[derive(Debug, Clone)]
+struct FileInput {
+    module: Option<Vec<String>>,
+    context: Context,
+    location: Option<Location>,
+    luau_beside: bool,
 }
 
 impl<'db> Resolver<'db> {
@@ -180,6 +238,11 @@ impl<'db> Resolver<'db> {
             file_items: FxHashMap::default(),
             script_lets: FxHashMap::default(),
             script_consts: FxHashMap::default(),
+            inputs: FxHashMap::default(),
+            modules: FxHashMap::default(),
+            module_defs: FxHashMap::default(),
+            failed_imports: FxHashMap::default(),
+            decl_module: None,
             pending: Vec::new(),
         }
     }
@@ -187,19 +250,39 @@ impl<'db> Resolver<'db> {
     /// Resolves `parses` on top of what is already resolved. Declaration files are collected
     /// first, so every file sees their names regardless of order. Names already declared can't
     /// see the new ones, so the passes only revisit what `parses` adds.
-    fn run(&mut self, parses: &[Parse]) {
+    fn run(&mut self, inputs: &[SourceInput]) {
         let first_new = self.hir.defs().count();
-        let files: Vec<(FileId, FileRole, ast::SourceFile)> = parses
-            .iter()
-            .filter_map(|parse| {
-                let role = FileRole::from_file_name(self.db.name(parse.file()));
-                ast::SourceFile::cast(parse.syntax()).map(|root| (parse.file(), role, root))
-            })
-            .collect();
+        let mut files: Vec<(FileId, FileRole, ast::SourceFile)> = Vec::new();
+        for input in inputs {
+            let file = input.parse.file();
+            let role = FileRole::from_file_name(self.db.name(file));
+            let context = match role {
+                FileRole::ServerScript => Context::Server,
+                FileRole::ClientScript => Context::Client,
+                FileRole::Module | FileRole::Declaration => {
+                    input.context.unwrap_or(Context::Shared)
+                }
+            };
+            self.inputs.insert(
+                file,
+                FileInput {
+                    module: input.module.clone(),
+                    context,
+                    location: input.location.clone(),
+                    luau_beside: input.luau_beside,
+                },
+            );
+            if let Some(root) = ast::SourceFile::cast(input.parse.syntax()) {
+                files.push((file, role, root));
+            }
+        }
 
         for (file, role, root) in &files {
             if *role == FileRole::Declaration {
+                let is_module = self.inputs[file].module.is_some();
+                self.decl_module = is_module.then_some(*file);
                 self.collect_declarations(*file, root);
+                self.decl_module = None;
             }
         }
         self.hir.lang = self.lang_items();
@@ -208,9 +291,11 @@ impl<'db> Resolver<'db> {
                 self.collect_source(*file, *role, root);
             }
         }
+        self.resolve_imports(&files);
         self.resolve_signatures();
         self.lower_bodies();
         self.check_classes(first_new);
+        self.check_exports(first_new);
     }
 }
 
@@ -407,7 +492,10 @@ impl Resolver<'_> {
                 .and_then(|members| members.types.get(segment.text()))
                 .copied();
             match member {
-                Some(member) => def = member,
+                Some(member) => {
+                    self.check_private(member, span, file);
+                    def = member;
+                }
                 None => {
                     let owner = self.hir.path(def);
                     let kind = self.hir.def(def).kind.describe();
@@ -485,6 +573,14 @@ impl Resolver<'_> {
                         return Some(def);
                     }
                 }
+                // A user declaration file's own declarations and imports (§3.13).
+                if let Some(&def) = self
+                    .file_items
+                    .get(&span.file())
+                    .and_then(|items| items.get(name))
+                {
+                    return Some(def);
+                }
             }
         }
         if let Some(&def) = self.globals.types.get(name) {
@@ -496,6 +592,9 @@ impl Resolver<'_> {
         }
         if let Some(def) = self.global_member(name, false) {
             return Some(def);
+        }
+        if self.failed_import(span.file(), name) {
+            return None;
         }
         self.error(
             Diagnostic::error(UNKNOWN_TYPE, span, format!("cannot find type `{name}`"))

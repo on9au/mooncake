@@ -3,7 +3,9 @@
 //! A fenced block tagged `mooncake` is compiled. `error(E0006)` or `warning(W0101)` in its info
 //! string lists the codes it must produce, exactly; a block without them must produce no
 //! diagnostics at all. Blocks compile as scripts with the prelude in scope; `decl` makes one a
-//! declaration file and `module` a module file.
+//! declaration file and `module` a module file. `project` compiles a project: `// file: <path>`
+//! lines split the block into files, paths relative to the project root, and a `mooncake.toml`
+//! section is its manifest.
 
 use std::collections::BTreeSet;
 
@@ -57,6 +59,7 @@ enum FileKind {
     Script,
     Module,
     Declaration,
+    Project,
 }
 
 #[derive(Debug, Default)]
@@ -94,6 +97,8 @@ fn tags(info: &str) -> Result<Option<Tags>, String> {
             tags.kind = FileKind::Declaration;
         } else if part == "module" {
             tags.kind = FileKind::Module;
+        } else if part == "project" {
+            tags.kind = FileKind::Project;
         } else if let Some(list) = part
             .strip_prefix("error(")
             .or_else(|| part.strip_prefix("warning("))
@@ -119,6 +124,7 @@ fn produced_codes(
         FileKind::Script => "example.server.mc",
         FileKind::Module => "example.mc",
         FileKind::Declaration => "example.d.mc",
+        FileKind::Project => return project_codes(code, db, decls),
     };
     let file = db.add(name, code).unwrap_or_else(|err| panic!("{err}"));
     mooncake_driver::analyze(db, decls, file)
@@ -185,4 +191,46 @@ fn tags_parse_lists_and_flags() {
     );
     assert!(tags("text").unwrap().is_none());
     assert!(tags("mooncake,bogus").is_err());
+}
+
+/// Compiles a `project` example and returns the codes it produced.
+fn project_codes(
+    code: &str,
+    db: &mut SourceDb,
+    decls: &mooncake_driver::Declarations,
+) -> BTreeSet<String> {
+    let mut sections: Vec<(String, String)> = Vec::new();
+    for line in code.lines() {
+        if let Some(path) = line.strip_prefix("// file: ") {
+            sections.push((path.trim().to_owned(), String::new()));
+        } else if let Some((_, text)) = sections.last_mut() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    let mut project = mooncake_driver::Project {
+        root: std::path::PathBuf::new(),
+        manifest: mooncake_driver::Manifest::default(),
+        manifest_path: None,
+    };
+    if let Some((_, text)) = sections.iter().find(|(path, _)| path == "mooncake.toml") {
+        project.manifest = mooncake_driver::Manifest::parse(text)
+            .unwrap_or_else(|err| panic!("invalid manifest in an example: {err}"));
+    }
+    let layout = mooncake_driver::Layout::rojo_init(&project.manifest.build.out);
+    let files: Vec<mooncake_driver::ProjectFile> = sections
+        .iter()
+        .filter(|(path, _)| path.ends_with(".mc"))
+        .map(|(path, text)| {
+            let file = db
+                .add(format!("example/{path}"), text.as_str())
+                .unwrap_or_else(|err| panic!("{err}"));
+            project.project_file(&layout, file, std::path::Path::new(path))
+        })
+        .collect();
+    mooncake_driver::analyze_project(db, decls, &files)
+        .diagnostics
+        .iter()
+        .map(|d| d.code().as_str().to_owned())
+        .collect()
 }

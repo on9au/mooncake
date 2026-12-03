@@ -27,8 +27,6 @@ use lsp_types::{
     SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, TextDocumentIdentifier,
     TextDocumentPositionParams, TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
-use mooncake_driver::{Context, Project};
-use mooncake_sema::hir::FileRole;
 use mooncake_span::{FileId, LineCol, Severity, SourceDb, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
@@ -178,7 +176,7 @@ impl Server<'_> {
                     params.content_changes.into_iter().last(),
                 ) && self.world.set_text(file, change.text).is_ok()
                 {
-                    self.dirty.insert(file);
+                    self.dirty.extend(self.world.affected(file));
                 }
             }
             DidCloseTextDocument::METHOD => {
@@ -189,7 +187,9 @@ impl Server<'_> {
                 };
                 let uri = params.text_document.uri;
                 if let Some(&file) = self.files.get(&uri) {
+                    let affected = self.world.affected(file);
                     self.world.close(file);
+                    self.dirty.extend(affected);
                     self.dirty.remove(&file);
                     self.publish(uri, Vec::new())?;
                 }
@@ -207,34 +207,27 @@ impl Server<'_> {
         {
             return;
         }
-        let (name, context) = match &path {
-            Some(path) => name_and_context(path),
-            None => (
-                uri.path_segments()
+        let opened = match &path {
+            Some(path) => self.world.open_path(path, text),
+            None => {
+                let name = uri
+                    .path_segments()
                     .and_then(|mut segments| segments.next_back())
                     .unwrap_or("untitled.mc")
-                    .to_owned(),
-                None,
-            ),
-        };
-        let file = match self.files.get(&uri) {
-            Some(&file) => {
-                if self.world.set_text(file, text).is_err() {
-                    return;
-                }
-                self.world.set_context(file, context);
-                file
-            }
-            None => {
-                let Ok(file) = self.world.open(&name, text, context) else {
-                    return;
-                };
-                self.files.insert(uri.clone(), file);
-                self.uris.insert(file, uri);
-                file
+                    .to_owned();
+                self.world.open(&name, text, None)
             }
         };
-        self.dirty.insert(file);
+        let Ok(file) = opened else {
+            return;
+        };
+        if let Some(old) = self.files.insert(uri.clone(), file)
+            && old != file
+        {
+            self.uris.remove(&old);
+        }
+        self.uris.insert(file, uri);
+        self.dirty.extend(self.world.affected(file));
     }
 
     /// Analyzes changed documents and publishes their diagnostics.
@@ -518,6 +511,9 @@ impl Server<'_> {
     fn location(&mut self, span: Span) -> Option<Location> {
         let uri = match self.uris.get(&span.file()) {
             Some(uri) => uri.clone(),
+            None if let Some(path) = self.world.path(span.file()) => {
+                Url::from_file_path(path).ok()?
+            }
             None if self.world.is_declaration(span.file()) => {
                 let dir = self.declaration_dir()?;
                 let path = dir.join(self.world.db().name(span.file()));
@@ -578,20 +574,6 @@ fn write_into(world: &World, dir: &Path) -> std::io::Result<()> {
 
 /// A document's name in the compiler, relative to its project, and the context
 /// `mooncake.toml` maps it to.
-fn name_and_context(path: &Path) -> (String, Option<Context>) {
-    let project = path.parent().and_then(|dir| Project::discover(dir).ok());
-    let rel = project
-        .as_ref()
-        .and_then(|project| path.strip_prefix(&project.root).ok())
-        .unwrap_or(path);
-    let name = rel.to_string_lossy().replace('\\', "/");
-    let context = match FileRole::from_file_name(&name) {
-        FileRole::Module => project.and_then(|project| project.manifest.contexts.context_of(rel)),
-        _ => None,
-    };
-    (name, context)
-}
-
 fn parse<P: DeserializeOwned>(params: serde_json::Value) -> Option<P> {
     serde_json::from_value(params).ok()
 }

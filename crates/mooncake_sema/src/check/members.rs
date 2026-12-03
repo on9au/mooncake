@@ -8,10 +8,12 @@ use super::classes::Method;
 use super::{A, CallRes, Dispatch};
 use crate::codes::{
     ABSTRACT_INSTANTIATION, ABSTRACT_SUPER_CALL, INVALID_ASSIGNMENT, NO_SUCH_MEMBER, NOT_A_VALUE,
-    NOT_CALLABLE, WRONG_CALL_FORM,
+    NOT_CALLABLE, PRIVATE_ITEM, WRONG_CALL_FORM,
 };
 use crate::hierarchy::ClassRepr;
-use crate::hir::{ClassModifier, CtorBody, DefId, DefKind, ExprId, ExprKind, Origin, Res};
+use crate::hir::{
+    ClassModifier, CtorBody, DefId, DefKind, ExprId, ExprKind, Origin, Res, Visibility,
+};
 use crate::ty::{TyId, TyKind};
 
 /// A member access `base.name` or `base?.name`.
@@ -60,7 +62,54 @@ impl BodyChecker<'_, '_> {
             Member::Method(method) => method.imp.unwrap_or(method.intro),
         };
         self.types.member_refs.insert(name_span, def);
+        self.check_member_visibility(&member, name_span);
         Some(member)
+    }
+
+    /// Reports a private member of another file's class (E0225, §3.13). A method is as visible as
+    /// its introducing declaration, and an interface's methods as the interface (Q55).
+    fn check_member_visibility(&mut self, member: &Member, span: Span) {
+        let hir = self.cx.hir;
+        let declared = match member {
+            Member::Field(def) | Member::Assoc(def) => *def,
+            Member::Method(method) => match hir.def(method.introducer).kind {
+                DefKind::Interface(_) => method.introducer,
+                _ => method.intro,
+            },
+        };
+        let def = hir.def(declared);
+        let home = def.span.file();
+        if def.visibility != Visibility::Private || home == span.file() {
+            return;
+        }
+        let kind = match member {
+            Member::Field(_) => "field",
+            Member::Assoc(_) => "associated function",
+            Member::Method(_) => "method",
+        };
+        let name = match member {
+            Member::Field(d) | Member::Assoc(d) => hir.def(*d).name.clone(),
+            Member::Method(method) => hir.def(method.intro).name.clone(),
+        };
+        let module = hir
+            .files()
+            .iter()
+            .find(|f| f.file == home)
+            .and_then(|f| f.module.as_ref())
+            .map_or_else(
+                || "its file".to_owned(),
+                |path| format!("`{}`", path.join(".")),
+            );
+        self.error(
+            Diagnostic::error(
+                PRIVATE_ITEM,
+                span,
+                format!("the {kind} `{name}` is private to {module}"),
+            )
+            .with_label(span, "used from another file")
+            .with_label(def.span, "declared without `pub`")
+            .with_help("mark it `pub` to use it from other files"),
+        );
     }
 
     fn user_member(&mut self, owner: DefId, name: &str) -> Option<Member> {

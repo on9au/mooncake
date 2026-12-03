@@ -274,7 +274,10 @@ impl BodyLowerer<'_, '_> {
                     DefKind::Class(_) if self.file.is_service(*def) => self.file.service(*def),
                     DefKind::Fn(_) => self.fn_ref(*def),
                     DefKind::Global(_) => {
-                        let path = self.file.hir.path(*def);
+                        let path = self
+                            .file
+                            .foreign(*def, false)
+                            .unwrap_or_else(|| self.file.hir.path(*def));
                         let mut segments = path.split('.');
                         let first = segments.next().unwrap_or_default();
                         segments.fold(Expr::name(first), Expr::field)
@@ -567,11 +570,7 @@ impl BodyLowerer<'_, '_> {
                 Ok(Expr::call(new.with_span(self.span(callee)), args))
             }
             Some(CallRes::New(class)) => {
-                let class_name = self
-                    .file
-                    .names
-                    .luau(&self.file.hir.def(class).name)
-                    .to_owned();
+                let class_name = self.file.value_ref(class);
                 let args = self.lower_operands(args, out)?;
                 Ok(Expr::call(
                     Expr::field(Expr::name(class_name), "new").with_span(self.span(callee)),

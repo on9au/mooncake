@@ -120,10 +120,11 @@ impl World {
             return Vec::new();
         };
         let text = ctx.text();
+        let Some(parse) = ctx.parse_of(ctx.fa.file) else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
-        for token in ctx
-            .fa
-            .parse
+        for token in parse
             .syntax()
             .descendants_with_tokens()
             .filter_map(|el| el.into_token())

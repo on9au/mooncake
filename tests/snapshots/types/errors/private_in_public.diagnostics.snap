@@ -1,0 +1,66 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/types/errors/private_in_public.mc
+---
+error[E0229]: the pub function `leak` mentions the private class `Secret`
+   ╭─[ types/errors/private_in_public.mc:4:18 ]
+   │
+ 2 │ class Secret;
+   │       ───┬──  
+   │          ╰──── declared without `pub`
+   │ 
+ 4 │ pub fn leak() -> Secret {
+   │                  ───┬──  
+   │                     ╰──── private to this file
+   │ 
+   │ Help: other files couldn't name `Secret`; mark it `pub`, or make the item private
+───╯
+error[E0229]: the pub class `Shown` extends the private class `Hidden`
+    ╭─[ types/errors/private_in_public.mc:10:19 ]
+    │
+  8 │ open class Hidden;
+    │            ───┬──  
+    │               ╰──── declared without `pub`
+    │ 
+ 10 │ pub class Shown : Hidden();
+    │                   ───┬──  
+    │                      ╰──── private to this file
+    │ 
+    │ Help: other files couldn't name `Hidden`; mark it `pub`, or make the item private
+────╯
+error[E0229]: `Square` is a case of the pub sealed class `Shape`, so it must be pub too
+    ╭─[ types/errors/private_in_public.mc:14:7 ]
+    │
+ 14 │ class Square : Shape();
+    │       ───┬──  
+    │          ╰──── declared without `pub`
+    │ 
+    │ Help: other files match on `Shape`'s cases; mark `Square` `pub`
+────╯
+error[E0229]: the constructor of the pub class `Holder` mentions the private class `Secret`
+    ╭─[ types/errors/private_in_public.mc:16:33 ]
+    │
+  2 │ class Secret;
+    │       ───┬──  
+    │          ╰──── declared without `pub`
+    │ 
+ 16 │ pub class Holder(pub let inner: Secret);
+    │                                 ───┬──  
+    │                                    ╰──── private to this file
+    │ 
+    │ Help: other files couldn't name `Secret`; mark it `pub`, or make the item private
+────╯
+error[E0229]: the pub field `Holder.inner` mentions the private class `Secret`
+    ╭─[ types/errors/private_in_public.mc:16:33 ]
+    │
+  2 │ class Secret;
+    │       ───┬──  
+    │          ╰──── declared without `pub`
+    │ 
+ 16 │ pub class Holder(pub let inner: Secret);
+    │                                 ───┬──  
+    │                                    ╰──── private to this file
+    │ 
+    │ Help: other files couldn't name `Secret`; mark it `pub`, or make the item private
+────╯

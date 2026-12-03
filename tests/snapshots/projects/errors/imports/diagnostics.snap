@@ -1,0 +1,100 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/imports
+---
+error[E0224]: cannot find module `shared.missing`
+   ╭─[ projects/errors/imports/src/server/main.server.mc:2:8 ]
+   │
+ 2 │ import shared.missing;
+   │        ───────┬──────  
+   │               ╰──────── no module has this path
+   │ 
+   │ Help: a module's path is its file's path under the source directory, with `.` between the parts: `src/shared/dice.mc` is `shared.dice`
+───╯
+error[E0224]: module `shared.box` has no item `nothing`
+   ╭─[ projects/errors/imports/src/server/main.server.mc:3:19 ]
+   │
+ 3 │ import shared.box.nothing;
+   │                   ───┬───  
+   │                      ╰───── not found
+───╯
+error[E0225]: the function `hidden` is private to `shared.box`
+   ╭─[ projects/errors/imports/src/server/main.server.mc:4:19 ]
+   │
+ 4 │ import shared.box.hidden;
+   │                   ───┬──  
+   │                      ╰──── used from another file
+   │
+   ├─[ projects/errors/imports/src/shared/box.mc:3:4 ]
+   │
+ 3 │ fn hidden() {}
+   │    ───┬──  
+   │       ╰──── declared without `pub`
+   │ 
+   │ Help: mark it `pub` to use it from other files
+───╯
+error[E0203]: the name `shown` is defined more than once
+   ╭─[ projects/errors/imports/src/server/main.server.mc:6:19 ]
+   │
+ 5 │ import shared.box.{shown, Box};
+   │                    ──┬──  
+   │                      ╰──── first defined here
+ 6 │ import shared.box.shown;
+   │                   ──┬──  
+   │                     ╰──── defined again here
+───╯
+error[E0224]: cannot find module `server.main`
+   ╭─[ projects/errors/imports/src/server/main.server.mc:7:8 ]
+   │
+ 7 │ import server.main;
+   │        ─────┬─────  
+   │             ╰─────── no module has this path
+   │ 
+   │ Note: `projects/errors/imports/src/server/main.server.mc` is a script, and scripts can't be imported
+───╯
+error[E0225]: the field `secret` is private to `shared.box`
+    ╭─[ projects/errors/imports/src/server/main.server.mc:12:9 ]
+    │
+ 12 │ print(b.secret);
+    │         ───┬──  
+    │            ╰──── used from another file
+    │
+    ├─[ projects/errors/imports/src/shared/box.mc:5:19 ]
+    │
+  5 │ pub class Box(let secret: Int, pub let size: Int);
+    │                   ───┬──  
+    │                      ╰──── declared without `pub`
+    │ 
+    │ Help: mark it `pub` to use it from other files
+────╯
+error[E0225]: the method `peek` is private to `shared.box`
+    ╭─[ projects/errors/imports/src/server/main.server.mc:13:9 ]
+    │
+ 13 │ print(b.peek());
+    │         ──┬─  
+    │           ╰─── used from another file
+    │
+    ├─[ projects/errors/imports/src/shared/box.mc:8:8 ]
+    │
+  8 │     fn peek(self) -> Int {
+    │        ──┬─  
+    │          ╰─── declared without `pub`
+    │ 
+    │ Help: mark it `pub` to use it from other files
+────╯
+error[E0225]: the function `hidden` is private to `shared.box`
+    ╭─[ projects/errors/imports/src/server/main.server.mc:14:5 ]
+    │
+ 14 │ box.hidden();
+    │     ───┬──  
+    │        ╰──── used from another file
+    │
+    ├─[ projects/errors/imports/src/shared/box.mc:3:4 ]
+    │
+  3 │ fn hidden() {}
+    │    ───┬──  
+    │       ╰──── declared without `pub`
+    │ 
+    │ Help: mark it `pub` to use it from other files
+────╯

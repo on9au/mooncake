@@ -74,11 +74,7 @@ impl BodyLowerer<'_, '_> {
                         None,
                     )],
                 );
-                Expr::binary(
-                    cmp,
-                    metatable,
-                    Expr::name(self.file.names.luau(&hir.def(class).name)),
-                )
+                Expr::binary(cmp, metatable, Expr::name(self.file.value_ref(class)))
             }
         });
         // No class: the test never passes.

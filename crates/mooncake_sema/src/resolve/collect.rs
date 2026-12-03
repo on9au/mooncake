@@ -8,7 +8,9 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 
 use super::{FnContext, Pending, Resolver, Scope, name_of, node_span};
-use crate::codes::{DUPLICATE_DEFINITION, INVALID_TYPE_PACK, SHADOWS_BUILTIN, STATEMENT_IN_MODULE};
+use crate::codes::{
+    DUPLICATE_DEFINITION, INVALID_TYPE_PACK, MODULE_ATTRIBUTE, SHADOWS_BUILTIN, STATEMENT_IN_MODULE,
+};
 use crate::hir::{
     ClassDef, ClassModifier, ConstructorDef, Def, DefId, DefKind, FieldDef, FileHir, FileRole,
     FnDef, GlobalDef, ImplDef, InterfaceDef, MethodModifier, NamespaceDef, OperatorDef, Origin,
@@ -40,6 +42,9 @@ impl Resolver<'_> {
             items,
             script: None,
             script_consts: Vec::new(),
+            module: None,
+            location: None,
+            imports: Vec::new(),
         });
     }
 
@@ -125,6 +130,7 @@ impl Resolver<'_> {
                 ns.name(),
                 DefKind::Namespace(NamespaceDef {
                     members: Vec::new(),
+                    module: None,
                     attrs: Vec::new(),
                     global: false,
                 }),
@@ -270,6 +276,22 @@ impl Resolver<'_> {
         parent: Option<DefId>,
         namespaces: Namespaces,
     ) {
+        if parent.is_none()
+            && let Some(file) = self.decl_module
+        {
+            // A user declaration file is a module: its names are its items (§3.13). It may
+            // overload functions too (Q65).
+            if let Some(&previous) = self.file_items.get(&file).and_then(|items| items.get(name))
+                && let (DefKind::Fn(first), DefKind::Fn(form)) =
+                    (&self.hir.def(previous).kind, &self.hir.def(def).kind)
+                && first.is_static == form.is_static
+            {
+                self.hir.add_overload(previous, def);
+                return;
+            }
+            self.declare_item(file, def);
+            return;
+        }
         let scope = match parent {
             None => &mut self.globals,
             Some(parent) => Arc::make_mut(&mut self.namespaces)
@@ -306,19 +328,31 @@ impl Resolver<'_> {
 
     /// The namespace already declared as `name` in the scope `parent` declares into.
     fn namespace_named(&self, name: &str, parent: Option<DefId>) -> Option<DefId> {
-        let scope = match parent {
-            None => Some(&self.globals),
-            Some(parent) => self.namespaces.get(&parent),
-        }?;
-        scope
-            .types
-            .get(name)
+        let found = match (parent, self.decl_module) {
+            (None, Some(file)) => self.file_items.get(&file)?.get(name),
+            (None, None) => self.globals.types.get(name),
+            (Some(parent), _) => self.namespaces.get(&parent)?.types.get(name),
+        };
+        found
             .copied()
             .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Namespace(_)))
     }
 
     /// Makes a top-level namespace `@global`: its members are reachable without its name.
     fn mark_global(&mut self, namespace: DefId) {
+        if self.decl_module.is_some() {
+            let span = self.hir.def(namespace).span;
+            self.error(
+                Diagnostic::error(
+                    MODULE_ATTRIBUTE,
+                    span,
+                    "`@global` is only for the built-in declaration files",
+                )
+                .with_label(span, "this file is a module")
+                .with_help("import the namespace where it's used instead"),
+            );
+            return;
+        }
         if let DefKind::Namespace(ns) = &mut self.hir.def_mut(namespace).kind {
             ns.global = true;
         }
@@ -378,6 +412,9 @@ impl Resolver<'_> {
             items,
             script: None,
             script_consts: Vec::new(),
+            module: None,
+            location: None,
+            imports: Vec::new(),
         });
     }
 

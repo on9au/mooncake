@@ -38,7 +38,10 @@ impl World {
         let Some(ctx) = self.ctx(file) else {
             return Vec::new();
         };
-        symbols_in(&ctx.fa.parse.syntax(), file, None)
+        let Some(parse) = ctx.parse_of(file) else {
+            return Vec::new();
+        };
+        symbols_in(&parse.syntax(), file, None)
     }
 }
 

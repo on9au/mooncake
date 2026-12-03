@@ -165,7 +165,10 @@ impl BodyLowerer<'_, '_> {
             ExprKind::Path {
                 res: Res::Def(def), ..
             } if matches!(self.file.hir.def(*def).kind, DefKind::Global(_)) => {
-                let path = self.file.hir.path(*def);
+                let path = self
+                    .file
+                    .foreign(*def, false)
+                    .unwrap_or_else(|| self.file.hir.path(*def));
                 let mut segments = path.split('.');
                 let first = segments.next().unwrap_or_default();
                 segments.fold(Expr::name(first), Expr::field)

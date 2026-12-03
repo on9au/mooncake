@@ -1,0 +1,23 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/contexts
+---
+error[E0227]: a client file can't import the server module `server.secrets`
+   ╭─[ projects/errors/contexts/src/client/ui.client.mc:2:8 ]
+   │
+ 2 │ import server.secrets.token;
+   │        ───────┬──────  
+   │               ╰──────── `server.secrets` runs only on the server
+   │ 
+   │ Help: move what both sides need into a shared module, or the importer to the server
+───╯
+error[E0227]: a shared file can't import the server module `server.secrets`
+   ╭─[ projects/errors/contexts/src/shared/common.mc:2:8 ]
+   │
+ 2 │ import server.secrets;
+   │        ───────┬──────  
+   │               ╰──────── `server.secrets` runs only on the server
+   │ 
+   │ Help: a shared module runs on both sides, so it can import only shared modules
+───╯

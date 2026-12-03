@@ -84,6 +84,12 @@ nodes! {
     Path,
     /// `@name(args)`.
     Attr,
+    /// `@require("…")` at the top of a declaration file.
+    FileAttr,
+    /// `import a.b.C;`, `import a.b.{C, d};` or `import a.b;`.
+    Import,
+    /// `{C, d}` at the end of an import.
+    ImportList,
     /// `<T, U>` declaring type parameters.
     TypeParamList,
     /// One declared type parameter.
@@ -413,6 +419,16 @@ impl SourceFile {
     pub fn externs(&self) -> impl Iterator<Item = Extern> + use<> {
         children(&self.0)
     }
+
+    /// The imports, in source order.
+    pub fn imports(&self) -> impl Iterator<Item = Import> + use<> {
+        children(&self.0)
+    }
+
+    /// The attributes at the top of a declaration file, which apply to the whole file.
+    pub fn file_attrs(&self) -> impl Iterator<Item = Attr> + use<> {
+        children::<FileAttr>(&self.0).filter_map(|attr| child(&attr.0))
+    }
 }
 
 impl Name {
@@ -447,6 +463,25 @@ impl Path {
     /// The identifiers, in order.
     pub fn segments(&self) -> impl Iterator<Item = SyntaxToken> + use<> {
         tokens(&self.0).filter(|t| t.kind() == SyntaxKind::Ident)
+    }
+}
+
+impl Import {
+    /// The dotted path after `import`: a module, or a module and an item.
+    pub fn path(&self) -> Option<Path> {
+        child(&self.0)
+    }
+
+    /// The names in braces after the module, for `import a.b.{C, d};`.
+    pub fn list(&self) -> Option<ImportList> {
+        child(&self.0)
+    }
+}
+
+impl ImportList {
+    /// The imported names, in order.
+    pub fn names(&self) -> impl Iterator<Item = Name> + use<> {
+        children(&self.0)
     }
 }
 

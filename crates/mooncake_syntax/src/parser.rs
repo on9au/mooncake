@@ -415,6 +415,7 @@ pub(crate) const ITEM_KEYWORDS: &[SyntaxKind] = &[
     SyntaxKind::OpenKw,
     SyntaxKind::AbstractKw,
     SyntaxKind::ExternKw,
+    SyntaxKind::ImportKw,
 ];
 
 #[cfg(test)]

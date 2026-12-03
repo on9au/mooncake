@@ -1,0 +1,95 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/imports.mc
+---
+SourceFile@0..196
+  LineComment@0..58 "// Broken imports rec ..."
+  Whitespace@58..59 "\n"
+  Import@59..66
+    ImportKw@59..65 "import"
+    Path@65..65
+    Semi@65..66 ";"
+  Whitespace@66..67 "\n"
+  Import@67..85
+    ImportKw@67..73 "import"
+    Whitespace@73..74 " "
+    Path@74..85
+      Ident@74..80 "shared"
+      Dot@80..81 "."
+      Ident@81..85 "dice"
+  Whitespace@85..86 "\n"
+  FnDecl@86..97
+    FnKw@86..88 "fn"
+    Whitespace@88..89 " "
+    Name@89..92
+      Ident@89..92 "one"
+    ParamList@92..94
+      LParen@92..93 "("
+      RParen@93..94 ")"
+    Whitespace@94..95 " "
+    Block@95..97
+      LBrace@95..96 "{"
+      RBrace@96..97 "}"
+  Whitespace@97..98 "\n"
+  Import@98..128
+    ImportKw@98..104 "import"
+    Whitespace@104..105 " "
+    Path@105..111
+      Ident@105..111 "shared"
+    Dot@111..112 "."
+    ImportList@112..127
+      LBrace@112..113 "{"
+      Name@113..117
+        Ident@113..117 "Dice"
+      Comma@117..118 ","
+      Whitespace@118..119 " "
+      ErrorNode@119..120
+        Int@119..120 "3"
+      Comma@120..121 ","
+      Whitespace@121..122 " "
+      Name@122..126
+        Ident@122..126 "roll"
+      RBrace@126..127 "}"
+    Semi@127..128 ";"
+  Whitespace@128..129 "\n"
+  Import@129..154
+    ImportKw@129..135 "import"
+    Whitespace@135..136 " "
+    Path@136..147
+      Ident@136..142 "shared"
+      Dot@142..143 "."
+      Ident@143..147 "dice"
+    Dot@147..148 "."
+    ImportList@148..153
+      LBrace@148..149 "{"
+      Name@149..153
+        Ident@149..153 "Dice"
+    Semi@153..154 ";"
+  Whitespace@154..155 "\n"
+  Import@155..183
+    PubKw@155..158 "pub"
+    Whitespace@158..159 " "
+    ImportKw@159..165 "import"
+    Whitespace@165..166 " "
+    Path@166..182
+      Ident@166..172 "shared"
+      Dot@172..173 "."
+      Ident@173..177 "dice"
+      Dot@177..178 "."
+      Ident@178..182 "Dice"
+    Semi@182..183 ";"
+  Whitespace@183..184 "\n"
+  FnDecl@184..195
+    FnKw@184..186 "fn"
+    Whitespace@186..187 " "
+    Name@187..190
+      Ident@187..190 "two"
+    ParamList@190..192
+      LParen@190..191 "("
+      RParen@191..192 ")"
+    Whitespace@192..193 " "
+    Block@193..195
+      LBrace@193..194 "{"
+      RBrace@194..195 "}"
+  Whitespace@195..196 "\n"

@@ -22,7 +22,7 @@ pub(super) enum FnContext {
 }
 
 pub(super) fn at_item_start(p: &mut Parser<'_>) -> bool {
-    if p.at_any(&[FnKw, ClassKw, InterfaceKw, ImplKw]) {
+    if p.at_any(&[FnKw, ClassKw, InterfaceKw, ImplKw, ImportKw]) {
         return true;
     }
     // `fun name` gets a "did you mean `fn`" hint and is parsed as a function.
@@ -34,7 +34,7 @@ pub(super) fn at_item_start(p: &mut Parser<'_>) -> bool {
         while MODIFIERS.contains(&p.nth(n)) {
             n += 1;
         }
-        return matches!(p.nth(n), FnKw | ClassKw | InterfaceKw | ImplKw);
+        return matches!(p.nth(n), FnKw | ClassKw | InterfaceKw | ImplKw | ImportKw);
     }
     false
 }
@@ -86,12 +86,59 @@ pub(super) fn item(p: &mut Parser<'_>) {
     } else if p.at(ImplKw) {
         modifiers.reject_others(p, &[], "an impl block; mark its methods `pub` instead");
         impl_block(p, checkpoint);
+    } else if p.at(ImportKw) {
+        modifiers.reject_others(p, &[], "an import; imports are private to their file");
+        import(p, checkpoint);
     } else {
         p.start_at(checkpoint, ErrorNode);
         p.error_expected("an item after the modifiers");
         p.recover(&[]);
         p.finish();
     }
+}
+
+// ---- imports --------------------------------------------------------------------------------
+
+/// `import a.b.C;`, `import a.b.{C, d};` or `import a.b;` (§3.13), at `import`.
+pub(super) fn import(p: &mut Parser<'_>, checkpoint: rowan::Checkpoint) {
+    p.start_at(checkpoint, Import);
+    p.bump();
+    p.start(Path);
+    if p.at(Ident) {
+        p.bump();
+        while p.at(Dot) && p.nth_at(1, Ident) {
+            p.bump();
+            p.bump();
+        }
+    } else {
+        p.error_expected("a module path");
+    }
+    p.finish();
+    if p.at(Dot) && p.nth_at(1, LBrace) {
+        p.bump();
+        p.start(ImportList);
+        let open = p.current_span();
+        p.bump();
+        while !p.at_any(&[RBrace, Eof, Semi]) {
+            if p.at(Ident) {
+                name(p);
+            } else {
+                p.error_expected("the name of an item");
+                if !p.recover(&[Comma, RBrace]) && !p.at(Comma) {
+                    break;
+                }
+            }
+            if !p.eat(Comma) {
+                break;
+            }
+        }
+        p.expect_closing(RBrace, open);
+        p.finish();
+    }
+    if !p.eat(Semi) {
+        p.error_expected("`;` after the import");
+    }
+    p.finish();
 }
 
 // ---- functions ------------------------------------------------------------------------------

@@ -11,7 +11,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::Checker;
 use crate::codes::{
     ABSTRACT_METHOD, DUPLICATE_MEMBER, INHERITED_NAME, INTERFACE_MEMBERS, INVALID_METHOD_MODIFIER,
-    MISSING_IMPLEMENTATION, NOT_OVERRIDABLE, SIGNATURE_MISMATCH, VISIBILITY_ON_IMPLEMENTATION,
+    MISSING_IMPLEMENTATION, NOT_OVERRIDABLE, PRIVATE_ITEM, SIGNATURE_MISMATCH,
+    VISIBILITY_ON_IMPLEMENTATION,
 };
 use crate::hir::{ClassModifier, DefId, DefKind, FnDef, MethodModifier, Origin, Visibility};
 
@@ -505,6 +506,27 @@ impl Checker<'_> {
                 self.modifier_error(
                     method,
                     "overrides stay open unless they're `final`; they can't be `open` or `abstract`",
+                );
+            }
+            // A private method is private to its file, overrides included (§3.13).
+            let intro = self.hir.def(inherited.intro);
+            if intro.visibility == Visibility::Private
+                && intro.span.file() != span.file()
+                && !matches!(
+                    self.hir.def(inherited.introducer).kind,
+                    DefKind::Interface(_)
+                )
+            {
+                let intro_span = intro.span;
+                self.error(
+                    Diagnostic::error(
+                        PRIVATE_ITEM,
+                        span,
+                        format!("the method `{contract_name}.{name}` is private to its file"),
+                    )
+                    .with_label(span, "overridden from another file")
+                    .with_label(intro_span, "declared without `pub`")
+                    .with_help("mark it `pub` to override it from other files"),
                 );
             }
             self.check_signature(method, inherited.intro);

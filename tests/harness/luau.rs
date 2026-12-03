@@ -74,6 +74,34 @@ pub(crate) fn analyze_engine(file: &Path, solver: Solver) -> Outcome {
     )
 }
 
+/// Type-checks one file of a project with `luau-lsp analyze`, which resolves its requires through
+/// the Rojo-style `sourcemap`.
+pub(crate) fn analyze_project(file: &Path, sourcemap: &Path, solver: Solver) -> Outcome {
+    let Some(defs) = env::var_os(ROBLOX_DEFS_VAR) else {
+        skip_notice(&format!("${ROBLOX_DEFS_VAR} is not set"));
+        return Outcome::Skipped;
+    };
+    let mut definitions = OsString::from("--definitions=@roblox=");
+    definitions.push(defs);
+    let mut sourcemap_arg = OsString::from("--sourcemap=");
+    sourcemap_arg.push(sourcemap);
+    let solver = match solver {
+        Solver::New => "--flag:LuauSolverV2=true",
+        Solver::Old => "--flag:LuauSolverV2=false",
+    };
+    exec(
+        "luau-lsp",
+        [
+            OsString::from("analyze"),
+            "--platform=roblox".into(),
+            definitions,
+            sourcemap_arg,
+            solver.into(),
+            file.into(),
+        ],
+    )
+}
+
 /// Runs plain Luau with `luau`.
 pub(crate) fn run(file: &Path) -> Outcome {
     exec("luau", [file])

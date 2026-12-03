@@ -20,4 +20,4 @@ pub use check::{
 pub use codes::CODES;
 pub use dump::dump_file;
 pub use hir::Hir;
-pub use resolve::{Resolved, ResolvedDeclarations, resolve, resolve_declarations};
+pub use resolve::{Resolved, ResolvedDeclarations, SourceInput, resolve, resolve_declarations};

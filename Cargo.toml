@@ -55,6 +55,7 @@ mooncake_driver.workspace = true
 mooncake_sema.workspace = true
 mooncake_span.workspace = true
 mooncake_syntax.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

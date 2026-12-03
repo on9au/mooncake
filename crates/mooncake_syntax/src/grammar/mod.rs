@@ -16,6 +16,9 @@ use crate::tree::FileKind;
 
 pub(crate) fn source_file(p: &mut Parser<'_>, kind: FileKind) {
     p.start_root(SourceFile);
+    if kind == FileKind::Declaration {
+        file_attrs(p);
+    }
     while !p.at(Eof) {
         match kind {
             FileKind::Source => top_level(p),
@@ -63,38 +66,53 @@ fn top_level(p: &mut Parser<'_>) {
     }
 }
 
+/// The `@require("…")` attributes at the top of a declaration file, which apply to the file
+/// (§3.13). An attribute with another name starts the first declaration instead.
+fn file_attrs(p: &mut Parser<'_>) {
+    while p.at(At) && p.nth_at(1, Ident) && p.nth_text(1) == "require" {
+        p.start(FileAttr);
+        attr(p);
+        p.finish();
+    }
+}
+
 /// `{ @name(args) }`, the attributes in front of a declaration.
 pub(super) fn attrs(p: &mut Parser<'_>) {
     while p.at(At) {
-        p.start(Attr);
+        attr(p);
+    }
+}
+
+/// One `@name(args)`, at `@`.
+fn attr(p: &mut Parser<'_>) {
+    p.start(Attr);
+    p.bump();
+    // Keywords are fine as attribute names: `@yields`.
+    let kind = p.current();
+    if kind == Ident || kind.is_keyword() {
         p.bump();
-        // Keywords are fine as attribute names: `@yields`.
-        let kind = p.current();
-        if kind == Ident || kind.is_keyword() {
-            p.bump();
-        } else {
-            p.error_expected("an attribute name");
-        }
-        if p.at(LParen) {
-            p.start(AttrArgList);
-            let open = p.current_span();
-            p.bump();
-            while !p.at_any(&[RParen, Eof, Semi, LBrace, RBrace]) {
-                if p.at(Ident) {
-                    types::path(p);
-                } else if !exprs::literal(p) {
-                    p.error_expected("an attribute argument");
-                    p.recover(&[Comma, RParen]);
-                }
-                if !p.eat(Comma) {
-                    break;
-                }
+    } else {
+        p.error_expected("an attribute name");
+    }
+    if p.at(LParen) {
+        p.start(AttrArgList);
+        let open = p.current_span();
+        p.bump();
+        while !p.at_any(&[RParen, Eof, Semi, LBrace, RBrace]) {
+            if p.at(Ident) {
+                types::path(p);
+            } else if !exprs::literal(p) {
+                p.error_expected("an attribute argument");
+                p.recover(&[Comma, RParen]);
             }
-            p.expect_closing(RParen, open);
-            p.finish();
+            if !p.eat(Comma) {
+                break;
+            }
         }
+        p.expect_closing(RParen, open);
         p.finish();
     }
+    p.finish();
 }
 
 /// The declared name in a declaration.

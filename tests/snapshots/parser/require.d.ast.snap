@@ -1,0 +1,109 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/require.d.mc
+---
+SourceFile@0..277
+  LineComment@0..92 "// A user declaration ..."
+  Whitespace@92..93 "\n"
+  FileAttr@93..139
+    Attr@93..139
+      At@93..94 "@"
+      Ident@94..101 "require"
+      AttrArgList@101..139
+        LParen@101..102 "("
+        StringLit@102..138
+          StrStart@102..103 "\""
+          StrText@103..137 "ReplicatedStorage.Pac ..."
+          StrEnd@137..138 "\""
+        RParen@138..139 ")"
+  Whitespace@139..141 "\n\n"
+  Import@141..166
+    ImportKw@141..147 "import"
+    Whitespace@147..148 " "
+    Path@148..165
+      Ident@148..154 "shared"
+      Dot@154..155 "."
+      Ident@155..159 "util"
+      Dot@159..160 "."
+      Ident@160..165 "Thing"
+    Semi@165..166 ";"
+  Whitespace@166..168 "\n\n"
+  ExternClass@168..276
+    Attr@168..193
+      At@168..169 "@"
+      Ident@169..178 "luau_name"
+      AttrArgList@178..193
+        LParen@178..179 "("
+        StringLit@179..192
+          StrStart@179..180 "\""
+          StrText@180..191 "PromiseLike"
+          StrEnd@191..192 "\""
+        RParen@192..193 ")"
+    Whitespace@193..194 "\n"
+    ExternKw@194..200 "extern"
+    Whitespace@200..201 " "
+    ClassKw@201..206 "class"
+    Whitespace@206..207 " "
+    Name@207..214
+      Ident@207..214 "Promise"
+    TypeParamList@214..217
+      Lt@214..215 "<"
+      TypeParam@215..216
+        Name@215..216
+          Ident@215..216 "T"
+      Gt@216..217 ">"
+    Whitespace@217..218 " "
+    LBrace@218..219 "{"
+    Whitespace@219..224 "\n    "
+    ExternFn@224..274
+      FnKw@224..226 "fn"
+      Whitespace@226..227 " "
+      Name@227..234
+        Ident@227..234 "andThen"
+      TypeParamList@234..237
+        Lt@234..235 "<"
+        TypeParam@235..236
+          Name@235..236
+            Ident@235..236 "U"
+        Gt@236..237 ">"
+      ParamList@237..259
+        LParen@237..238 "("
+        Param@238..258
+          Name@238..246
+            Ident@238..246 "callback"
+          Colon@246..247 ":"
+          Whitespace@247..248 " "
+          FnType@248..258
+            FnKw@248..250 "fn"
+            FnTypeParamList@250..253
+              LParen@250..251 "("
+              PathType@251..252
+                Path@251..252
+                  Ident@251..252 "T"
+              RParen@252..253 ")"
+            Whitespace@253..254 " "
+            RetType@254..258
+              Arrow@254..256 "->"
+              Whitespace@256..257 " "
+              PathType@257..258
+                Path@257..258
+                  Ident@257..258 "U"
+        RParen@258..259 ")"
+      Whitespace@259..260 " "
+      RetType@260..273
+        Arrow@260..262 "->"
+        Whitespace@262..263 " "
+        PathType@263..273
+          Path@263..270
+            Ident@263..270 "Promise"
+          GenericArgList@270..273
+            Lt@270..271 "<"
+            PathType@271..272
+              Path@271..272
+                Ident@271..272 "U"
+            Gt@272..273 ">"
+      Semi@273..274 ";"
+    Whitespace@274..275 "\n"
+    RBrace@275..276 "}"
+  Whitespace@276..277 "\n"

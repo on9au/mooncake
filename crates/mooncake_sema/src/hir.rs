@@ -262,6 +262,36 @@ pub struct FileHir {
     /// The script's top-level `let`s that its items can read (Q63): immutable, bound once and
     /// set to a constant. Codegen defines them above the items.
     pub script_consts: Vec<StmtId>,
+    /// The path other files import it by (§3.13), for every file under the source directory;
+    /// only modules and user declaration files can be imported.
+    pub module: Option<Vec<String>>,
+    /// Where its Luau sits in the game, if the project places it (§4.9).
+    pub location: Option<Location>,
+    /// Its imports, in source order.
+    pub imports: Vec<Import>,
+}
+
+/// Where a file's Luau sits in the game (§4.9).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Location {
+    /// The instance names from the `DataModel` down: `["ReplicatedStorage", "Shared", "dice"]`.
+    pub path: Vec<String>,
+    /// The tree of the Rojo project that placed it, numbered in the project's order: requires
+    /// within one tree are relative. `None` for a module named by `@require`.
+    pub tree: Option<usize>,
+}
+
+/// One name an import brings into a file (§3.13).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import {
+    /// The name in the importing file.
+    pub name: String,
+    /// The span of that name in the import.
+    pub span: Span,
+    /// The module it comes from.
+    pub module: FileId,
+    /// What it names: an item of the module, or the module itself (a namespace definition).
+    pub def: DefId,
 }
 
 /// An item or member.
@@ -328,6 +358,7 @@ impl DefKind {
             Self::Impl(_) => "impl block",
             Self::Field(_) => "field",
             Self::Global(_) => "value",
+            Self::Namespace(ns) if ns.module.is_some() => "module",
             Self::Namespace(_) => "namespace",
             Self::TypeParam { .. } => "type parameter",
             Self::Constructor(_) => "constructor",
@@ -522,6 +553,8 @@ pub struct GlobalDef {
 pub struct NamespaceDef {
     /// The members, in source order.
     pub members: Vec<DefId>,
+    /// For the namespace standing for a module in `import a.b;`, the module.
+    pub module: Option<FileId>,
     /// Whether it's `@global`: its members are also reachable without the namespace's name, and
     /// a file's own items may shadow them. Paths leave it out.
     pub global: bool,

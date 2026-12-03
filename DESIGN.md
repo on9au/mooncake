@@ -897,6 +897,7 @@ There are two kinds of failure, and the language keeps them apart:
   * Helpers: `r.ok() -> T?`, `r.unwrapOr(x)`, and `r.expect("msg")`, which panics explicitly with
     a message.
 * **Must use.** Discarding a `Result` is a compile error. `let _ = f();` discards on purpose.
+  M12's rule that every resource has an owner (§3.14) uses the same check.
 * **`?` conversion.** Suppose the callee returns `E1` and the current function returns `E2`:
   * If `E1 <: E2` (same sealed hierarchy), `?` passes the error through.
   * Otherwise, if `E2` has exactly one variant with a single `@from` constructor parameter of type
@@ -1174,6 +1175,187 @@ print(dice.roll(6));
   A declaration file with neither is E0230. The Luau module returns a table holding the declared
   functions, `let`s, namespaces and class tables, and exports a type for each declared class
   (`export type Promise<T> = …`); constructors are called as `Promise.new(…)`.
+
+### 3.14 Lifetimes: `Destroyable`, scopes and scoped classes (M12; decided in Q78 to Q83)
+
+Most leaks in Roblox games are connections and objects that outlive what they serve: a
+`Heartbeat` listener still running after its turret is gone, or a `CharacterAdded` connection per
+player that nothing disconnects. Luau leaves cleanup to convention (Maid, Trove, Janitor).
+mooncake makes ownership part of the language: every resource has an owner, and a resource without
+one is a compile error.
+
+`own` and `scoped` become keywords in M12, and `scope`, `on` and `defer` stop being only reserved
+(§1). The thread half of §11 (`spawn`, cancellation, `select`) builds on these scopes later.
+
+**`Destroyable` (Q79).** The prelude declares:
+
+```rust
+pub interface Destroyable {
+    fn destroy(self);
+}
+```
+
+* Anything that holds resources implements it: every scoped class (generated, below), the built-in
+  `Scope`, and classes that implement it by hand, such as one wrapping a Luau library object.
+* `destroy` must be safe to call twice. The generated ones are.
+* In Luau the method is named `Destroy`, like `Instance:Destroy()`, so Maid, Trove and Janitor
+  accept mooncake objects.
+* `Connection` and `Instance` aren't `Destroyable`, since engine classes can't implement interfaces
+  before §10. Every place that takes something to clean up accepts them too: a `Connection` is
+  cleaned up with `Disconnect`, an `Instance` with `Destroy`.
+
+Below, a **resource** is a `Connection` or a `Destroyable`.
+
+**Every resource has an owner (Q80).** In the body of a function, method or lambda:
+
+* An expression statement whose value is a resource is an error, for example
+  `part.Touched.Connect(f);` or `Turret(part);`.
+* So is a `let` local holding a resource that's never read.
+* A resource gets an owner by being `own`ed (below), stored in a field or collection, passed as an
+  argument or returned. A value produced by `own` is already owned. `let _ = e;` drops a resource
+  on purpose, for one meant to live as long as the game.
+* A script's top-level statements are exempt: what they create lives as long as the script.
+* Instances aren't resources for this rule. An instance parented into the game is owned by the
+  tree, as in plain Roblox; `own` is how code says it goes when its owner goes.
+* It's the check behind `Result`'s must-use (§3.9), and like it, it only catches a dropped value. A
+  resource stored in a field that nothing destroys still leaks; scoped classes give such fields an
+  owner.
+
+**Scopes (Q81).** A scope owns resources and cleans them all up when it ends, in reverse order of
+registration. Three forms register on the current scope:
+
+* `on signal |params| { … }` connects the listener and owns the connection. It's
+  `own signal.Connect(|params| { … });` without the handle, and the listener may wait.
+* `own e` is a prefix expression, like `await`. It owns `e`, which is a `Connection`, an `Instance`
+  or a `Destroyable`, and evaluates to `e` with its type: `let beam = own Beam();`.
+* `defer { … }` runs the block when the scope ends.
+
+The current scope is the innermost of:
+
+* **`scope { … }`**, a block statement. Its scope ends when the block is left, by finishing or by
+  `return`, `break` or `continue`. What a panic leaving the block does is O3.
+* **`scope(until: e) { … }`**, where `e` is an `Instance`, evaluated once. The scope outlives the
+  block: it ends when `e` is destroyed or, if `e` is statically a `Player`, also when that player
+  leaves, since a leaving player's `Player` isn't reliably destroyed. The block doesn't wait.
+* **a scoped class's own scope**, in its field initializers, `init` blocks and methods, and in
+  lambdas inside them.
+
+Rules:
+
+* `on`, `own` and `defer` without a current scope are errors, except `on` at a script's top level,
+  which connects for the script's lifetime.
+* A lambda can't register on a `scope { … }` block's scope, since it may run after the block has
+  ended. An `until` scope or an object's scope is fine.
+
+```rust
+on Players.PlayerAdded |player| {                      // a script's top level: lives with the script
+    scope(until: player) {
+        on player.CharacterAdded |character| { equipLoadout(character); }
+        on RunService.Heartbeat |dt| { tickBuffs(player, dt); }
+        defer { print("${player.Name} cleaned up"); }
+    }
+}
+```
+
+**Scoped classes (Q82).** `scoped` or `scoped(until: e)` written directly before `class` gives
+each object its own scope:
+
+```rust
+pub scoped(until: part) class Turret(part: Part) {   // `until` may use ctor params only
+    let beam: Beam = own Beam();                       // destroyed with the turret
+    let mut target: Enemy? = nil;
+    init {
+        self.beam.Parent = part;
+        own Tracker(part);                             // a scoped object the turret owns
+        let aim = own RunService.Heartbeat.Connect(|dt| self.aim(dt));   // kept to cut early
+        on part.Touched |hit| { … }
+        defer { print("turret gone"); }
+    }
+}
+```
+
+* **It implements `Destroyable`.** Being scoped is what makes `C <: Destroyable`: the one case
+  where the class header, not an impl block, makes a class implement an interface, because a
+  scope changes construction. `destroy` is generated and final, and ends the object's scope.
+  Writing `impl Destroyable for C` for a scoped class is an error; cleanup code goes in `defer`.
+* **Construction.** The scope exists before the field phase (§3.5) and is bound to `until` first,
+  so field initializers may use `own`. `until`'s expression follows the field-initializer rule:
+  constructor parameters only.
+* **After `destroy`**, registering on the object's scope panics. Use after destroy isn't checked
+  statically.
+* **Inheritance.** A subclass of a scoped class is written `scoped` too, and shares its base's
+  scope (one scope per object). It may add its own `until`; the scope ends at whichever comes
+  first. A scoped class can't extend a class that implements `Destroyable` by hand, and a class
+  that isn't scoped can't extend a scoped one.
+* **Owning one.** A scoped object is a resource, so constructing one follows Q80: inside a scope,
+  `own Turret(part)`.
+
+**The `Scope` class.** A scope as a value, for lifetimes that no block or class fits, such as a
+round kept in a field. `Scope()` makes one that ends when destroyed, and `Scope.until(e)` one that
+also ends when `e` is destroyed. `s.own(x)` takes a `Connection`, `Instance`, `Destroyable` or
+`fn()` (run at cleanup) and returns it. `Scope` is `Destroyable`.
+
+**Lowering (Q83).** Scopes are objects from a small runtime module, the first runtime code mooncake
+emits. It's emitted only when a project uses scopes and is required like a shared module; where it
+goes in the game follows Q77's layout rules and is settled when M12 is planned.
+
+* `Scope.new()` makes a scope: a list of items and a `destroyed` flag.
+* `Scope.own(scope, value)` appends `value` and returns it, typed `<T>(self: Scope, value: T) -> T`,
+  so `own` keeps its operand's type in the output. It errors on a destroyed scope.
+* `Scope.bindTo(scope, inst)` owns an `inst.Destroying` connection that destroys the scope
+  (`until` is a Luau keyword).
+* `Scope.destroy(scope)` returns at once if the scope is destroyed, and otherwise walks the items
+  in reverse: it calls a function, disconnects a connection and calls `:Destroy()` on anything
+  else.
+* `on s |x| { … }` is `Scope.own(scope, s:Connect(function(x: T) … end))`, and `defer { … }` is
+  `Scope.own(scope, function() … end)`. One list, sorted out by `typeof` at destroy time, costs no
+  closure per item.
+* `scope { … }` is `local scope = Scope.new()` with `Scope.destroy(scope)` before every exit.
+  `scope(until: e)` binds `e` and destroys nothing at the block's end.
+* A scoped class gets an `__scope` field and a generated `Destroy`:
+
+```lua
+type Turret = Destroyable & {
+	__scope: Scope,
+	beam: Beam,
+	target: Enemy?,
+	aim: (self: Turret, dt: number) -> (),
+}
+
+function Turret.new(part: Part): Turret
+	local scope = Scope.new()
+	Scope.bindTo(scope, part)
+	local self = (setmetatable({
+		__scope = scope,
+		beam = Scope.own(scope, Instance.new("Beam")),
+		target = nil,
+	}, Turret) :: any) :: Turret
+	Turret.__init(self, part)
+	return self
+end
+
+function Turret.__init(self: Turret, part: Part)
+	local scope = self.__scope
+	self.beam.Parent = part
+	Scope.own(scope, Tracker.new(part))
+	local aim = Scope.own(scope, RunService.Heartbeat:Connect(function(dt: number)
+		Turret.aim(self, dt)
+	end))
+	Scope.own(scope, part.Touched:Connect(function(hit: BasePart)
+		…
+	end))
+	Scope.own(scope, function()
+		print("turret gone")
+	end)
+end
+
+function Turret.Destroy(self: Turret)
+	Scope.destroy(self.__scope)
+end
+```
+
+This shape, with the runtime module in the same file, was checked by hand: it passes luau-lsp with
+the Roblox definitions under both solvers. None of §3.14 is implemented yet.
 
 ---
 
@@ -1967,8 +2149,9 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 | M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings (done) |
 | M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules (done) |
 | M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) |
-| M12 | Default and named arguments (Q25) |
-| M13+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics, package-level and module-level visibility (O2) |
+| M12 | Lifetimes: `Destroyable`, the must-own rule, `scope` blocks, `on`/`own`/`defer`, scoped classes, the `Scope` class and the runtime module (§3.14, Q78) |
+| M13 | Default and named arguments (Q25) |
+| M14+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics, package-level and module-level visibility (O2) |
 
 **Tooling** (language server, editor support, flake packages, generated docs and the error-code
 index) is a separate track, planned in §13. Its tasks T1–T6 slot between milestones as §13.6
@@ -1988,6 +2171,7 @@ These are designed around but not built:
 * `enum class`, data classes, `as?`;
 * `Result` and `?` (§3.9). v1 has `panic` only, and leaves out the engine members that can throw;
 * extending engine types (§10);
+* scopes and owned lifetimes (§3.14);
 * concurrency and parallelism (§11);
 * typed remotes, the Rojo instance tree, typed attributes and tags;
 * visibility levels between file-private and `pub`: package-level and module-level (O2).
@@ -2053,7 +2237,7 @@ How the design does that:
   into the output, nothing can cancel them as a group, and nothing ties their lifetime to the
   player, round or instance they serve.
 * **Manual cleanup.** Every `:Connect` returns a connection someone must remember to `Disconnect`.
-  Maid, Trove and Janitor exist only to compensate.
+  Maid, Trove and Janitor exist only to compensate. M12 addresses this ahead of the rest (§3.14).
 * **Invisible yields.** Every yielding call (`WaitForChild`, `GetAsync`, `:Wait()`, `task.wait`) is
   a point where other code can run. Check-then-act across a yield is the most common Roblox race,
   and nothing in the source marks it.
@@ -2082,7 +2266,8 @@ pub fn loadProfile(player: Player) yields -> Profile {
 * `atomic { … }` rejects any `await` inside it, so a check-then-act sequence is provably
   uninterrupted.
 
-**2. Structured concurrency with scopes.**
+**2. Structured concurrency with scopes.** Scopes, `on`, `own` and `defer` come first, in M12
+(§3.14). What concurrency adds is threads owned by a scope:
 
 ```rust
 fn onJoin(player: Player) yields {
@@ -2095,13 +2280,15 @@ fn onJoin(player: Player) yields {
 }
 ```
 
-* **Lifetimes.** Child threads can't outlive their scope, and the scope waits for its children.
+* **Lifetimes.** Child threads can't outlive their scope: ending it cancels them. Whether a
+  `scope { … }` block also waits for its children, as in Trio, is decided with this milestone;
+  `scope(until: …)` doesn't wait (§3.14).
 * **Errors.** An error in one child cancels its siblings and is re-raised from the scope (as in
   Kotlin and Trio).
 * **Cancellation.** It's cooperative: the compiler inserts a check after every `await`, unwinding
-  runs `defer` blocks, and every `on` connection is disconnected. This replaces Maid and Trove.
-* **Lowering.** A small runtime module provides the scope objects (child thread list and cleanup
-  stack), using `task.spawn` and `task.cancel`. The cancellation sentinel is caught at the scope
+  runs `defer` blocks, and every `on` connection is disconnected, as when any scope ends (§3.14).
+* **Lowering.** M12's runtime module (§3.14) gains a child thread list, using `task.spawn` and
+  `task.cancel`. The cancellation sentinel is caught at the scope
   boundary with `pcall`; Luau can yield through `pcall`.
 
 **3. `select` and timeouts.**
@@ -2161,8 +2348,8 @@ let path = await pool.solve(req);
 * `await` and the `yields` effect are already in v1 (§3.11), so adding concurrency later isn't a
   breaking change.
 * Function types (post-v1) carry the `yields` and phase effects from day one.
-* "No runtime library" stays true for v1. Concurrency will add an optional runtime module that's
-  only emitted when used.
+* "No runtime library" stays true for v1. M12's lifetimes add a runtime module that's only emitted
+  when used (§3.14), and concurrency extends it.
 
 ---
 
@@ -2196,7 +2383,7 @@ let path = await pool.solve(req);
 | Q22 | Lossless CST (rowan) + typed AST layer |
 | Q23 | User `.d.mc` declarations for Luau/Wally interop, right after v1, together with imports (M10) |
 | Q24 | `interface` |
-| Q25 | Default and named arguments, post-v1 (M12) |
+| Q25 | Default and named arguments, post-v1 (M13, moved from M12 by Q78) |
 | Q26 | `a.div(b)` |
 | Q27 | Moot: with one fixed base, an index means the same thing in every package |
 | Q28 | `specialize` for type-specialized fast paths: mandatory generic `else`, concrete targets only, compiler-enforced `// FAST PATH:` comment. `unsafe { }` + `// SAFETY:` is reserved for genuinely unchecked operations later. (§3.8.1) |
@@ -2249,6 +2436,12 @@ let path = await pool.solve(req);
 | Q75 | An impl block sits in its class's file or its interface's file (orphan rule) (§3.5) |
 | Q76 | A user `.d.mc` file is a module describing the `.luau` beside it, or the module named by its `@require`; it adds no globals (§3.13) |
 | Q77 | Requires use instance paths from Rojo's `default.project.json` (or `rojo init`'s layout): relative to `script` within one `$path`, from the service across them (§4.9) |
+| Q78 | Lifetimes are pulled ahead of the rest of §11 as M12, after `Result` (M11) and before default arguments (now M13) (§3.14, §8) |
+| Q79 | The prelude's `Destroyable` interface with `fn destroy(self)`, emitted as `Destroy` in Luau so Maid, Trove and Janitor accept mooncake objects; `Connection` and `Instance` aren't `Destroyable` but are accepted wherever cleanup is (§3.14) |
+| Q80 | Every resource (`Connection` or `Destroyable`) has an owner: dropping one, or never reading a local that holds one, in a function, method or lambda is an error; `own`, storing, passing and returning own it, `let _ =` drops it on purpose, a script's top level is exempt, and instances aren't resources (§3.14) |
+| Q81 | Scopes: `scope { … }` ends when the block is left; `scope(until: e) { … }` outlives the block and ends when `e` is destroyed (or a `Player` leaves); `on`, `own` (a prefix expression returning its operand) and `defer` register on the innermost scope and clean up in reverse order; a lambda can't register on a `scope { … }` block; `on` alone may be used at a script's top level (§3.14) |
+| Q82 | `scoped class` and `scoped(until: e) class` give each object a scope created before the field phase; scoped classes implement `Destroyable` through the header, with a generated final `destroy`; subclasses are written `scoped` and share the scope (§3.14) |
+| Q83 | A runtime module (`Scope`), emitted only when used and required like a shared module, implements scopes; scoped classes hold it in `__scope` (§3.14) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open
@@ -2259,6 +2452,7 @@ These don't block v1, but each must be decided before the milestone named.
 |---|---|---|
 | O1 | `r?.m()` on a `Result`: is it a safe call (`?.`), or `?` propagation followed by `.m()`? The lexer currently always produces the safe-call token `?.`, and a `Result` may be a method receiver (Q29). Options: give `?` propagation priority when the receiver is a `Result` (needs types, so the parser can't do it alone), require `(r?).m()`, or spell one of them differently. | M11 |
 | O2 | Visibility between file-private and `pub`. Today a helper that two files of one feature share must be `pub`, which shows it to the whole project, and to every other package once mooncake packages can depend on each other. Two levels to add: **package-level**, visible anywhere in the package (the files of one `mooncake.toml`) but not to packages that depend on it, like Kotlin's `internal` or Rust's `pub(crate)`; and **module-level**, visible within a directory of modules, like Rust's `pub(super)` and `pub(in path)` or Java's package-private. To decide: the spelling (`pub(package)` and `pub(module)`, or a keyword such as `internal`); which directory module-level means (the file's own, or a named ancestor); and how Q73 generalizes, presumably to "an item's signature names only types at least as visible as the item". Luau can't enforce any of it: every level is still exported in the module's returned table, and only the compiler checks it. | Packages depending on each other |
+| O3 | Does a panic that leaves a `scope { … }` block run its cleanup (§3.14)? Running it means wrapping the block in `pcall` (Luau can yield through it), rethrowing after cleanup, and carrying `return`, `break` and `continue` out of the protected function; not running it leaks the block's resources whenever a bug panics. `until` scopes and scoped objects aren't affected: they end later, not when a block is left. §11's cancellation will need the same `pcall` machinery. | M12 |
 
 ---
 
@@ -2333,7 +2527,7 @@ source that defines them, with a test that fails when a generated file is stale.
     configuration (comments, brackets, auto-closing) and a client that starts `mooncake-lsp`.
   * **tree-sitter (later):** a grammar in `editors/tree-sitter-mooncake/` with highlight, fold and
     indent queries, for Neovim, GitHub and other editors.
-  * The VS Code extension and the tree-sitter grammar wait until M10 to M12 have settled the
+  * The VS Code extension and the tree-sitter grammar wait until M10 to M13 have settled the
     syntax, because both copy the grammar and would have to follow every change.
 * **No hand-kept keyword lists.** `cargo xtask gen-editors` writes the keyword lists from
   `SyntaxKind::KEYWORDS` (into `editors/neovim/syntax/mooncake.vim` now, the TextMate grammar and
@@ -2411,13 +2605,13 @@ them. This part is implemented (T1); the index page and the editor links come la
 
 After M9 the order changed: the user works in Neovim, so the server came with a Neovim plugin
 instead of the VS Code extension, and the static grammars that copy the syntax wait until M10 to
-M12 have settled it.
+M13 have settled it.
 
 | # | Task | Status |
 |---|---|---|
 | T1 | Error code registry, explanations for the existing codes, `mooncake explain` (§13.5) | **Done** |
 | T2 | Language server with diagnostics and semantic tokens (§13.1); the Neovim plugin with its generated syntax file (§13.2) | **Done**; the VS Code extension and its TextMate grammar wait |
-| T3 | tree-sitter grammar (§13.2) | After M10 to M12 |
+| T3 | tree-sitter grammar (§13.2) | After M10 to M13 |
 | T4 | Flake `packages`, `apps`, `checks` and overlay (§13.3) | **Done** for the compiler, the server and the Neovim plugin; the VS Code package waits for the extension |
 | T5 | `mooncake doc` and the error index page (§13.4, §13.5) | Not scheduled |
 | T6 | Definition, references, hover and completion in the server (§13.1) | **Done**; code actions and formatting are next |

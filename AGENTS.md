@@ -7,8 +7,8 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 - The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided, and later
   decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads, then
-  M9's Q66 to Q71 and M10's Q72 to Q77). One post-v1 question is open (O1, `?.` versus Result `?`), to settle before
-  M11.
+  M9's Q66 to Q71 and M10's Q72 to Q77). Two post-v1 questions are open: O1 (`?.` versus
+  Result `?`), to settle before M11, and O2 (package-level and module-level visibility).
 - M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
   line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
   and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution

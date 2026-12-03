@@ -1,7 +1,7 @@
 # mooncake — Design (v1)
 
 Status: **design complete, approved for implementation.** Every v1 question (Q1–Q61) is decided;
-later decisions continue from Q62, and one post-v1 question is open (O1). See [§12](#12-decisions).
+later decisions continue from Q62, and two post-v1 questions are open (O1, O2). See [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
 compiles to idiomatic Luau that passes `--!strict`. The compiler is written in Rust.
@@ -1143,6 +1143,8 @@ print(dice.roll(6));
   associated functions can be used from another file (E0225). A method in `impl I for C` or
   `impl B for C` is as visible as the method it implements (Q55), and an interface's methods are
   as visible as the interface.
+  Levels between file-private and `pub`, for a package or a directory of modules, are planned
+  (O2).
 * **Private types in public signatures (Q73).** A `pub` item may mention only `pub` types (E0229):
   in a pub function's parameters and result, a pub class's constructor parameters, pub fields and
   pub methods and associated functions, and a pub interface's methods. A pub class's superclass,
@@ -1966,7 +1968,7 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 | M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules (done) |
 | M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) |
 | M12 | Default and named arguments (Q25) |
-| M13+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics |
+| M13+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics, package-level and module-level visibility (O2) |
 
 **Tooling** (language server, editor support, flake packages, generated docs and the error-code
 index) is a separate track, planned in §13. Its tasks T1–T6 slot between milestones as §13.6
@@ -1987,7 +1989,8 @@ These are designed around but not built:
 * `Result` and `?` (§3.9). v1 has `panic` only, and leaves out the engine members that can throw;
 * extending engine types (§10);
 * concurrency and parallelism (§11);
-* typed remotes, the Rojo instance tree, typed attributes and tags.
+* typed remotes, the Rojo instance tree, typed attributes and tags;
+* visibility levels between file-private and `pub`: package-level and module-level (O2).
 
 ---
 
@@ -2255,6 +2258,7 @@ These don't block v1, but each must be decided before the milestone named.
 | # | Question | Decide before |
 |---|---|---|
 | O1 | `r?.m()` on a `Result`: is it a safe call (`?.`), or `?` propagation followed by `.m()`? The lexer currently always produces the safe-call token `?.`, and a `Result` may be a method receiver (Q29). Options: give `?` propagation priority when the receiver is a `Result` (needs types, so the parser can't do it alone), require `(r?).m()`, or spell one of them differently. | M11 |
+| O2 | Visibility between file-private and `pub`. Today a helper that two files of one feature share must be `pub`, which shows it to the whole project, and to every other package once mooncake packages can depend on each other. Two levels to add: **package-level**, visible anywhere in the package (the files of one `mooncake.toml`) but not to packages that depend on it, like Kotlin's `internal` or Rust's `pub(crate)`; and **module-level**, visible within a directory of modules, like Rust's `pub(super)` and `pub(in path)` or Java's package-private. To decide: the spelling (`pub(package)` and `pub(module)`, or a keyword such as `internal`); which directory module-level means (the file's own, or a named ancestor); and how Q73 generalizes, presumably to "an item's signature names only types at least as visible as the item". Luau can't enforce any of it: every level is still exported in the module's returned table, and only the compiler checks it. | Packages depending on each other |
 
 ---
 

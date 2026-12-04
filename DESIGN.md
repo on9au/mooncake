@@ -1210,7 +1210,9 @@ Below, a **resource** is a `Connection` or a `Destroyable`.
 
 * An expression statement whose value is a resource is an error, for example
   `part.Touched.Connect(f);` or `Turret(part);`.
-* So is a `let` local holding a resource that's never read.
+* So is a `let` local holding a resource that's never read, unless `own` initialized it: the scope
+  already owns that resource, and the local is there to cut it early, like `aim` in the example
+  below.
 * A resource gets an owner by being `own`ed (below), stored in a field or collection, passed as an
   argument or returned. A value produced by `own` is already owned. `let _ = e;` drops a resource
   on purpose, for one meant to live as long as the game.
@@ -1235,8 +1237,14 @@ The current scope is the innermost of:
 * **`scope { … }`**, a block statement. Its scope ends when the block is left, by finishing or by
   `return`, `break` or `continue`. What a panic leaving the block does is O3.
 * **`scope(until: e) { … }`**, where `e` is an `Instance`, evaluated once. The scope outlives the
-  block: it ends when `e` is destroyed or, if `e` is statically a `Player`, also when that player
-  leaves, since a leaving player's `Player` isn't reliably destroyed. The block doesn't wait.
+  block: it ends when `e` is destroyed or, if `e` is a `Player` (checked at run time), also when
+  that player leaves, since a leaving player's `Player` isn't reliably destroyed. The block doesn't
+  wait.
+  * Only `Destroy` fires `Destroying`. An `e` that's already destroyed when the scope is bound never
+    ends it, and neither does an instance that's only removed from the game.
+  * Whether a character is destroyed on respawn depends on
+    `Workspace.PlayerCharacterDestroyBehavior`. Whether `until` treats a character the way it
+    treats a `Player` is settled when M12 is planned.
 * **a scoped class's own scope**, in its field initializers, `init` blocks and methods, and in
   lambdas inside them.
 
@@ -1292,8 +1300,9 @@ pub scoped(until: part) class Turret(part: Part) {   // `until` may use ctor par
 
 **The `Scope` class.** A scope as a value, for lifetimes that no block or class fits, such as a
 round kept in a field. `Scope()` makes one that ends when destroyed, and `Scope.until(e)` one that
-also ends when `e` is destroyed. `s.own(x)` takes a `Connection`, `Instance`, `Destroyable` or
-`fn()` (run at cleanup) and returns it. `Scope` is `Destroyable`.
+also ends when `e` is destroyed. `s.add(x)` takes a `Connection`, `Instance`, `Destroyable` or
+`fn()` (run at cleanup) and returns it; it isn't called `own` because `own` is a keyword, which
+can't be a method name. `Scope` is `Destroyable`.
 
 **Lowering (Q83).** Scopes are objects from a small runtime module, the first runtime code mooncake
 emits. It's emitted only when a project uses scopes and is required like a shared module; where it
@@ -1302,8 +1311,9 @@ goes in the game follows Q77's layout rules and is settled when M12 is planned.
 * `Scope.new()` makes a scope: a list of items and a `destroyed` flag.
 * `Scope.own(scope, value)` appends `value` and returns it, typed `<T>(self: Scope, value: T) -> T`,
   so `own` keeps its operand's type in the output. It errors on a destroyed scope.
-* `Scope.bindTo(scope, inst)` owns an `inst.Destroying` connection that destroys the scope
-  (`until` is a Luau keyword).
+* `Scope.bindTo(scope, inst)` implements `until` (a Luau keyword). It owns an `inst.Destroying`
+  connection that destroys the scope and, when `inst:IsA("Player")`, a `Players.PlayerRemoving`
+  connection that destroys it when that player leaves.
 * `Scope.destroy(scope)` returns at once if the scope is destroyed, and otherwise walks the items
   in reverse: it calls a function, disconnects a connection and calls `:Destroy()` on anything
   else.
@@ -1312,6 +1322,10 @@ goes in the game follows Q77's layout rules and is settled when M12 is planned.
   closure per item.
 * `scope { … }` is `local scope = Scope.new()` with `Scope.destroy(scope)` before every exit.
   `scope(until: e)` binds `e` and destroys nothing at the block's end.
+* A subclass's `new` makes the one scope and stores it in `__scope` before any field initializer
+  runs. A base in another file is built through its `__fields` helper (§4.9), which takes the
+  scope from `fields.__scope` and binds the base's `until` there, since only the helper sees the
+  base's constructor arguments.
 * A scoped class gets an `__scope` field and a generated `Destroy`:
 
 ```lua
@@ -1355,7 +1369,10 @@ end
 ```
 
 This shape, with the runtime module in the same file, was checked by hand: it passes luau-lsp with
-the Roblox definitions under both solvers. None of §3.14 is implemented yet.
+the Roblox definitions under both solvers. So does `bindTo` with its `PlayerRemoving` check. In
+`Scope.destroy`, each item must be cast where it's called (`(item :: any)()`): the new solver
+can't call an `any` local after `type()` or `typeof()` has refined it. None of §3.14 is
+implemented yet.
 
 ---
 
@@ -2438,7 +2455,7 @@ let path = await pool.solve(req);
 | Q77 | Requires use instance paths from Rojo's `default.project.json` (or `rojo init`'s layout): relative to `script` within one `$path`, from the service across them (§4.9) |
 | Q78 | Lifetimes are pulled ahead of the rest of §11 as M12, after `Result` (M11) and before default arguments (now M13) (§3.14, §8) |
 | Q79 | The prelude's `Destroyable` interface with `fn destroy(self)`, emitted as `Destroy` in Luau so Maid, Trove and Janitor accept mooncake objects; `Connection` and `Instance` aren't `Destroyable` but are accepted wherever cleanup is (§3.14) |
-| Q80 | Every resource (`Connection` or `Destroyable`) has an owner: dropping one, or never reading a local that holds one, in a function, method or lambda is an error; `own`, storing, passing and returning own it, `let _ =` drops it on purpose, a script's top level is exempt, and instances aren't resources (§3.14) |
+| Q80 | Every resource (`Connection` or `Destroyable`) has an owner: dropping one, or never reading a local that holds one (unless `own` initialized it), in a function, method or lambda is an error; `own`, storing, passing and returning own it, `let _ =` drops it on purpose, a script's top level is exempt, and instances aren't resources (§3.14) |
 | Q81 | Scopes: `scope { … }` ends when the block is left; `scope(until: e) { … }` outlives the block and ends when `e` is destroyed (or a `Player` leaves); `on`, `own` (a prefix expression returning its operand) and `defer` register on the innermost scope and clean up in reverse order; a lambda can't register on a `scope { … }` block; `on` alone may be used at a script's top level (§3.14) |
 | Q82 | `scoped class` and `scoped(until: e) class` give each object a scope created before the field phase; scoped classes implement `Destroyable` through the header, with a generated final `destroy`; subclasses are written `scoped` and share the scope (§3.14) |
 | Q83 | A runtime module (`Scope`), emitted only when used and required like a shared module, implements scopes; scoped classes hold it in `__scope` (§3.14) |

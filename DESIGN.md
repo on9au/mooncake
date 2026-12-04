@@ -1,7 +1,7 @@
 # mooncake — Design (v1)
 
 Status: **design complete, approved for implementation.** Every v1 question (Q1–Q61) is decided;
-later decisions continue from Q62, and two post-v1 questions are open (O2, O3). See
+later decisions continue from Q62, and one post-v1 question is open (O2). See
 [§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
@@ -1252,7 +1252,7 @@ print(dice.roll(6));
   functions, `let`s, namespaces and class tables, and exports a type for each declared class
   (`export type Promise<T> = …`); constructors are called as `Promise.new(…)`.
 
-### 3.14 Lifetimes: `Destroyable`, scopes and scoped classes (M12; decided in Q78 to Q83)
+### 3.14 Lifetimes: `Destroyable`, scopes and scoped classes (M12; decided in Q78 to Q83 and Q92)
 
 Most leaks in Roblox games are connections and objects that outlive what they serve: a
 `Heartbeat` listener still running after its turret is gone, or a `CharacterAdded` connection per
@@ -1311,7 +1311,8 @@ registration. Three forms register on the current scope:
 The current scope is the innermost of:
 
 * **`scope { … }`**, a block statement. Its scope ends when the block is left, by finishing or by
-  `return`, `break` or `continue`. What a panic leaving the block does is O3.
+  `return`, `break`, `continue` or `?`. A panic leaving the block ends it too: the cleanup runs,
+  then the panic continues with its message unchanged (Q92).
 * **`scope(until: e) { … }`**, where `e` is an `Instance`, evaluated once. The scope outlives the
   block: it ends when `e` is destroyed or, if `e` is a `Player` (checked at run time), also when
   that player leaves, since a leaving player's `Player` isn't reliably destroyed. The block doesn't
@@ -1397,7 +1398,11 @@ goes in the game follows Q77's layout rules and is settled when M12 is planned.
   `Scope.own(scope, function() … end)`. One list, sorted out by `typeof` at destroy time, costs no
   closure per item.
 * `scope { … }` is `local scope = Scope.new()` with `Scope.destroy(scope)` before every exit.
-  `scope(until: e)` binds `e` and destroys nothing at the block's end.
+  The block runs in a function under `pcall` (Luau can yield through it), so a panic still reaches
+  `Scope.destroy` and is then raised again with `error(message, 0)`, which keeps the message as
+  it was. The function reports how the block was left, so a `return` (with its values), `break` or
+  `continue` inside it is carried out after the cleanup. The exact shape is settled when M12 is
+  planned. `scope(until: e)` binds `e` and destroys nothing at the block's end.
 * A subclass's `new` makes the one scope and stores it in `__scope` before any field initializer
   runs. A base in another file is built through its `__fields` helper (§4.9), which takes the
   scope from `fields.__scope` and binds the base's `until` there, since only the helper sees the
@@ -2548,6 +2553,7 @@ let path = await pool.solve(req);
 | Q89 | The engine error classes live in modules built into the compiler (`mooncake.datastore`, `mooncake.http`, `mooncake.service`), analyzed with every project, imported like any module and written only when required (§3.9) |
 | Q90 | Those modules go in a `mooncake` folder of the output tree under `ReplicatedStorage`, or `[build] support`; source files can't take that folder or the `mooncake` module path (E0234) (§3.9, §6.3) |
 | Q91 | DataStore errors are `Invalid`, `Throttled`, `Unavailable` and `Other` by code range; HTTP errors `Status`, `Disabled` and `Other`; web service errors `Status` and `Other`; `String` gains `toInt()` and `toNumber()` (§3.9) |
+| Q92 | Closes O3: a panic leaving a `scope { … }` block runs the block's cleanup, then continues with its message unchanged; the block runs under `pcall`, carrying `return`, `break` and `continue` out after the cleanup. `until` scopes and scoped objects end later, so they aren't affected (§3.14) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open
@@ -2557,7 +2563,6 @@ These don't block v1, but each must be decided before the milestone named.
 | # | Question | Decide before |
 |---|---|---|
 | O2 | Visibility between file-private and `pub`. Today a helper that two files of one feature share must be `pub`, which shows it to the whole project, and to every other package once mooncake packages can depend on each other. Two levels to add: **package-level**, visible anywhere in the package (the files of one `mooncake.toml`) but not to packages that depend on it, like Kotlin's `internal` or Rust's `pub(crate)`; and **module-level**, visible within a directory of modules, like Rust's `pub(super)` and `pub(in path)` or Java's package-private. To decide: the spelling (`pub(package)` and `pub(module)`, or a keyword such as `internal`); which directory module-level means (the file's own, or a named ancestor); and how Q73 generalizes, presumably to "an item's signature names only types at least as visible as the item". Luau can't enforce any of it: every level is still exported in the module's returned table, and only the compiler checks it. | Packages depending on each other |
-| O3 | Does a panic that leaves a `scope { … }` block run its cleanup (§3.14)? Running it means wrapping the block in `pcall` (Luau can yield through it), rethrowing after cleanup, and carrying `return`, `break` and `continue` out of the protected function; not running it leaks the block's resources whenever a bug panics. `until` scopes and scoped objects aren't affected: they end later, not when a block is left. §11's cancellation will need the same `pcall` machinery. | M12 |
 
 ---
 

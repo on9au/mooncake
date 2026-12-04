@@ -130,12 +130,17 @@ impl FileLowerer<'_> {
 
     /// The Luau name of a user class or interface as a type.
     pub(crate) fn type_ref(&self, def: DefId) -> String {
+        // The prelude's `Destroyable` is a type alias each file using it declares (§3.14).
+        if self.hir.lang.destroyable == Some(def) {
+            self.uses_destroyable.set(true);
+            return "Destroyable".to_owned();
+        }
         self.foreign(def, true)
             .unwrap_or_else(|| self.names.luau(&self.hir.def(def).name).to_owned())
     }
 
     /// The local `module` is required into, recording that the output needs it.
-    fn module_ref(&self, module: FileId) -> String {
+    pub(super) fn module_ref(&self, module: FileId) -> String {
         self.required.borrow_mut().insert(module);
         self.module_local(module)
     }

@@ -62,6 +62,9 @@ pub enum Builtin {
     ResultOk,
     UnwrapOr,
     Expect,
+    // Scope
+    ScopeAdd,
+    ScopeDestroy,
 }
 
 impl Builtin {
@@ -141,6 +144,12 @@ impl Builtin {
                 "ok" => Self::ResultOk,
                 "unwrapOr" => Self::UnwrapOr,
                 "expect" => Self::Expect,
+                _ => return None,
+            }
+        } else if is(lang.scope) {
+            match name {
+                "add" => Self::ScopeAdd,
+                "destroy" => Self::ScopeDestroy,
                 _ => return None,
             }
         } else {

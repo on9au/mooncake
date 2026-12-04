@@ -155,6 +155,14 @@ nodes! {
     TuplePat,
     /// An expression followed by `;`, or a block-like expression on its own.
     ExprStmt,
+    /// `scope [(until: e)] { … }`.
+    ScopeStmt,
+    /// `(until: e)` after `scope` or `scoped`.
+    UntilClause,
+    /// `on signal |params| { … }`.
+    OnStmt,
+    /// `defer { … }`.
+    DeferStmt,
 
     /// A number, `true`, `false` or `nil`.
     Literal,
@@ -210,6 +218,8 @@ nodes! {
     PrefixExpr,
     /// `await call`.
     AwaitExpr,
+    /// `own e`.
+    OwnExpr,
     /// `a op b`.
     BinExpr,
     /// `a..b` or `a..=b`.
@@ -269,6 +279,9 @@ node_enum! {
         WhileStmt,
         ForStmt,
         ExprStmt,
+        ScopeStmt,
+        OnStmt,
+        DeferStmt,
     }
 }
 
@@ -297,6 +310,7 @@ node_enum! {
         NonNullExpr,
         PrefixExpr,
         AwaitExpr,
+        OwnExpr,
         BinExpr,
         RangeExpr,
         IsExpr,
@@ -632,6 +646,11 @@ impl ClassDecl {
         child::<CtorParamList>(&self.0)
             .into_iter()
             .flat_map(|list| children(&list.0))
+    }
+
+    /// `(until: e)` after `scoped`.
+    pub fn until(&self) -> Option<UntilClause> {
+        child(&self.0)
     }
 
     /// `: Base(args)`.
@@ -1032,6 +1051,46 @@ impl ExprStmt {
     }
 }
 
+impl ScopeStmt {
+    /// `(until: e)`, for a scope that outlives the block.
+    pub fn until(&self) -> Option<UntilClause> {
+        child(&self.0)
+    }
+
+    /// The block.
+    pub fn body(&self) -> Option<Block> {
+        child(&self.0)
+    }
+}
+
+impl UntilClause {
+    /// The instance whose destruction ends the scope.
+    pub fn expr(&self) -> Option<Expr> {
+        child(&self.0)
+    }
+}
+
+impl OnStmt {
+    /// The event.
+    pub fn signal(&self) -> Option<Expr> {
+        let listener = self.listener();
+        children::<Expr>(&self.0)
+            .find(|e| listener.as_ref().is_none_or(|l| e.syntax() != l.syntax()))
+    }
+
+    /// The listener, a lambda whose body is a block.
+    pub fn listener(&self) -> Option<LambdaExpr> {
+        children(&self.0).last()
+    }
+}
+
+impl DeferStmt {
+    /// The block run when the scope ends.
+    pub fn body(&self) -> Option<Block> {
+        child(&self.0)
+    }
+}
+
 // ---- expressions ----------------------------------------------------------------------------
 
 impl Literal {
@@ -1302,6 +1361,13 @@ impl PrefixExpr {
 
 impl AwaitExpr {
     /// The awaited call.
+    pub fn expr(&self) -> Option<Expr> {
+        child(&self.0)
+    }
+}
+
+impl OwnExpr {
+    /// The owned value.
     pub fn expr(&self) -> Option<Expr> {
         child(&self.0)
     }

@@ -15,6 +15,7 @@ mod effects;
 mod engine;
 mod flow;
 mod lambda;
+mod lifetimes;
 mod members;
 mod nullable;
 mod result;
@@ -131,6 +132,8 @@ pub struct BodyTypes {
     tries: FxHashMap<ExprId, Try>,
     result_maps: FxHashMap<ExprId, ResultMap>,
     throws: FxHashMap<ExprId, DefId>,
+    owns: FxHashMap<ExprId, ScopeRef>,
+    stmt_scopes: FxHashMap<StmtId, ScopeRef>,
 }
 
 impl BodyTypes {
@@ -222,6 +225,27 @@ impl BodyTypes {
     pub fn result_map(&self, expr: ExprId) -> Option<ResultMap> {
         self.result_maps.get(&expr).copied()
     }
+
+    /// The scope an `own` expression registers on, when it has one (§3.14).
+    pub fn own_scope(&self, expr: ExprId) -> Option<ScopeRef> {
+        self.owns.get(&expr).copied()
+    }
+
+    /// The scope an `on` or `defer` statement registers on, when it has one.
+    pub fn stmt_scope(&self, stmt: StmtId) -> Option<ScopeRef> {
+        self.stmt_scopes.get(&stmt).copied()
+    }
+}
+
+/// The scope an `own`, `on` or `defer` registers on (§3.14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScopeRef {
+    /// The scope of this `scope { … }` or `scope(until: e) { … }` statement.
+    Block(StmtId),
+    /// The object's scope, in a method or the constructor of a scoped class.
+    Object,
+    /// No scope: an `on` in a script's top-level code, connected for the script's lifetime.
+    Script,
 }
 
 /// What `x?` propagates (§3.9).
@@ -331,6 +355,10 @@ pub enum CallRes {
     Ok,
     /// `Err(error)`.
     Err,
+    /// `Scope()`, a scope that ends when it's destroyed (§3.14).
+    NewScope,
+    /// `Scope.until(instance)`, a scope that also ends when the instance is destroyed.
+    ScopeUntil,
 }
 
 /// The typed lookups on engine instances (§4.8).
@@ -936,8 +964,31 @@ impl Checker<'_> {
                 args: Vec::new(),
             })
         });
+        // A scoped class's methods and constructor register on the object's scope, and a
+        // script's top level may connect with `on` for the script's lifetime (§3.14).
+        let object_scope = self_class
+            .is_some_and(|class| matches!(&hir.def(class).kind, DefKind::Class(c) if c.scoped))
+            && match body.owner {
+                BodyOwner::Fn(def) => matches!(&hir.def(def).kind, DefKind::Fn(f) if f.is_method()),
+                BodyOwner::Ctor(_) => true,
+                BodyOwner::Script(_) => false,
+            };
         let mut cx = body::BodyChecker::new(self, body);
         cx.self_ty = self_ty;
+        let base_scope = if object_scope {
+            Some(ScopeRef::Object)
+        } else if matches!(body.owner, BodyOwner::Script(_)) {
+            Some(ScopeRef::Script)
+        } else {
+            None
+        };
+        if let Some(scope) = base_scope {
+            cx.scopes.push(lifetimes::ScopeFrame {
+                scope,
+                ends_with_block: false,
+                lambdas: 0,
+            });
+        }
         let file = match body.owner {
             BodyOwner::Fn(def) | BodyOwner::Ctor(def) => hir.def(def).span.file(),
             BodyOwner::Script(file) => file,
@@ -978,7 +1029,9 @@ impl Checker<'_> {
                 }
             }
         }
-        cx.check_result_uses();
+        let uses = cx.value_uses();
+        cx.check_result_uses(&uses);
+        cx.check_resource_uses(&uses);
         let types = cx.finish();
         self.bodies.insert(id, types);
     }

@@ -69,6 +69,9 @@ impl BodyChecker<'_, '_> {
                     DefKind::Class(_) if Some(def) == self.cx.hir.lang.mut_map => {
                         self.new_map(id, args, expect, span)
                     }
+                    DefKind::Class(_) if Some(def) == self.cx.hir.lang.scope => {
+                        self.new_scope(id, args, span)
+                    }
                     DefKind::Class(_)
                         if [self.cx.hir.lang.ok, self.cx.hir.lang.err].contains(&Some(def)) =>
                     {
@@ -403,6 +406,9 @@ impl BodyChecker<'_, '_> {
             {
                 return self.assoc_call(class, access, args);
             }
+            if Some(class) == self.cx.hir.lang.scope {
+                return self.scope_static_call(access, args);
+            }
             if self.is_lang_class(class) {
                 self.infer_args(args);
                 return error;
@@ -490,6 +496,9 @@ impl BodyChecker<'_, '_> {
             .collect();
         if !safe {
             let ret = self.builtin_args(&method, &sig, &params, args, span);
+            if method.builtin == Builtin::ScopeAdd {
+                self.check_scope_add(args);
+            }
             self.types
                 .calls
                 .insert(id, CallRes::Builtin(method.builtin));
@@ -716,6 +725,7 @@ impl BodyChecker<'_, '_> {
                 (lang.map, vec![key, value]),
             ],
             TyKind::Result { ok, err } => vec![(lang.result, vec![ok, err])],
+            TyKind::Adt { def, .. } if Some(def) == lang.scope => vec![(lang.scope, vec![])],
             _ => return None,
         };
         Some(
@@ -810,6 +820,7 @@ impl BodyChecker<'_, '_> {
             lang.result,
             lang.ok,
             lang.err,
+            lang.scope,
         ]
         .contains(&Some(class))
     }

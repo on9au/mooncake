@@ -36,6 +36,16 @@ impl Resolver<'_> {
                 items.push(def);
             }
         }
+        // `extern interface`, such as the prelude's `Destroyable` (§3.14).
+        for item in root.items() {
+            if let ast::Item::InterfaceDecl(node) = item
+                && let Some(def) = self.collect_interface(file, &node, Visibility::Public)
+            {
+                let (name, span) = (self.hir.def(def).name.clone(), self.hir.def(def).span);
+                self.declare_extern(def, &name, span, None, Namespaces::Types);
+                items.push(def);
+            }
+        }
         self.hir.add_file(FileHir {
             file,
             role: FileRole::Declaration,
@@ -81,6 +91,7 @@ impl Resolver<'_> {
                 DefKind::Class(ClassDef {
                     origin: Origin::Extern,
                     modifier: ClassModifier::Open,
+                    scoped: false,
                     type_params: Vec::new(),
                     superclass: None,
                     base: None,
@@ -420,6 +431,48 @@ impl Resolver<'_> {
         });
     }
 
+    /// An interface, in a `.mc` file or a declaration file, with its method signatures.
+    fn collect_interface(
+        &mut self,
+        file: FileId,
+        node: &ast::InterfaceDecl,
+        visibility: Visibility,
+    ) -> Option<DefId> {
+        let (name, span) = name_of(node.name(), file)?;
+        self.check_reserved(&name, span);
+        let def = self.hir.add_def(Def {
+            name,
+            span,
+            parent: None,
+            visibility,
+            kind: DefKind::Interface(InterfaceDef {
+                supers: Vec::new(),
+                methods: Vec::new(),
+            }),
+        });
+        let mut methods = Vec::new();
+        for method in node.methods() {
+            if let Some(m) = self.user_fn(file, &method, Some(def)) {
+                methods.push(m);
+                self.pending.push(Pending::Fn {
+                    def: m,
+                    node: method,
+                    file,
+                    context: FnContext::Interface,
+                });
+            }
+        }
+        if let DefKind::Interface(interface) = &mut self.hir.def_mut(def).kind {
+            interface.methods = methods;
+        }
+        self.pending.push(Pending::Interface {
+            def,
+            node: node.clone(),
+            file,
+        });
+        Some(def)
+    }
+
     fn collect_item(&mut self, file: FileId, item: ast::Item) -> Option<DefId> {
         let def = match &item {
             ast::Item::FnDecl(node) => {
@@ -434,39 +487,7 @@ impl Resolver<'_> {
             }
             ast::Item::ClassDecl(node) => self.collect_class(file, node)?,
             ast::Item::InterfaceDecl(node) => {
-                let (name, span) = name_of(node.name(), file)?;
-                self.check_reserved(&name, span);
-                let def = self.hir.add_def(Def {
-                    name,
-                    span,
-                    parent: None,
-                    visibility: visibility(node.has(SyntaxKind::PubKw)),
-                    kind: DefKind::Interface(InterfaceDef {
-                        supers: Vec::new(),
-                        methods: Vec::new(),
-                    }),
-                });
-                let mut methods = Vec::new();
-                for method in node.methods() {
-                    if let Some(m) = self.user_fn(file, &method, Some(def)) {
-                        methods.push(m);
-                        self.pending.push(Pending::Fn {
-                            def: m,
-                            node: method,
-                            file,
-                            context: FnContext::Interface,
-                        });
-                    }
-                }
-                if let DefKind::Interface(interface) = &mut self.hir.def_mut(def).kind {
-                    interface.methods = methods;
-                }
-                self.pending.push(Pending::Interface {
-                    def,
-                    node: node.clone(),
-                    file,
-                });
-                def
+                self.collect_interface(file, node, visibility(node.has(SyntaxKind::PubKw)))?
             }
             ast::Item::ImplBlock(node) => {
                 let target_span = node.target().map_or_else(
@@ -483,6 +504,7 @@ impl Resolver<'_> {
                         target: None,
                         target_span,
                         methods: Vec::new(),
+                        generated: false,
                     }),
                 });
                 // The header goes first: the methods' signatures need its target.
@@ -578,6 +600,7 @@ impl Resolver<'_> {
             kind: DefKind::Class(ClassDef {
                 origin: Origin::User,
                 modifier,
+                scoped: node.has(SyntaxKind::ScopedKw),
                 type_params: Vec::new(),
                 superclass: None,
                 base: None,

@@ -316,6 +316,13 @@ impl Resolver<'_> {
                 .copied()
                 .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Class(_)))
         };
+        // An engine class, declared in a `@global` namespace such as `Roblox`.
+        let engine = |name: &str| {
+            self.global_namespaces
+                .iter()
+                .find_map(|ns| self.namespaces.get(ns)?.types.get(name).copied())
+                .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Class(_)))
+        };
         LangItems {
             int: ty("Int"),
             number: ty("Number"),
@@ -337,6 +344,16 @@ impl Resolver<'_> {
                 .get("panic")
                 .copied()
                 .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Fn(_))),
+            destroyable: self
+                .globals
+                .types
+                .get("Destroyable")
+                .copied()
+                .filter(|&def| matches!(self.hir.def(def).kind, DefKind::Interface(_))),
+            scope: ty("Scope"),
+            connection: engine("Connection"),
+            signal: engine("Signal"),
+            instance: engine("Instance"),
         }
     }
 

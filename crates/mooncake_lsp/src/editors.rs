@@ -14,12 +14,13 @@ fn vim_group(keyword: &str) -> &'static str {
     match keyword {
         "if" | "else" | "when" | "is" | "specialize" => "mooncakeConditional",
         "while" | "for" | "in" => "mooncakeRepeat",
-        "return" | "break" | "continue" | "await" | "yields" => "mooncakeStatement",
+        "return" | "break" | "continue" | "await" | "yields" | "own" | "on" | "defer" => {
+            "mooncakeStatement"
+        }
         "nil" | "true" | "false" => "mooncakeConstant",
         "self" | "super" => "mooncakeSelf",
-        "pub" | "mut" | "open" | "abstract" | "sealed" | "final" | "static" | "extern" => {
-            "mooncakeModifier"
-        }
+        "pub" | "mut" | "open" | "abstract" | "sealed" | "final" | "static" | "extern"
+        | "scoped" => "mooncakeModifier",
         _ => "mooncakeKeyword",
     }
 }

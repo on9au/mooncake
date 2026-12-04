@@ -1,2 +1,2 @@
-scope spawn select defer atomic actor parallel synchronize
-on unsafe trait enum data type match async
+spawn select atomic actor parallel synchronize
+unsafe trait enum data type match async

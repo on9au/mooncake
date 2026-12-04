@@ -14,7 +14,7 @@ fn statements(xs: MutArray<Int>, counts: MutMap<String, Int>) {
     if x == 1 { print("one"); }
     if x == 1 { print("one"); } else if x == 2 { print("two"); } else { print("many"); }
     when x { 1 => print("one"), else => {} }
-    { let scoped = 1; }
+    { let inner = 1; }
     return;
 }
 

@@ -326,8 +326,8 @@ print(#high)
 | Int literal | `42`, `1_000`, `0xFF`, `0b1010` (Q35) |
 | Number literal | `1.5`, `1e3`, `1E+3`, `2.5e-3`. `.5` is **not** allowed (write `0.5`). (Q35) |
 | String | `"text"`, escapes `\n \t \\ \" \$ \u{1F600}`, interpolation `"hp: ${self.hp}"` and `"hi $name"` (Q34). No line breaks (Q33). |
-| Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator import` |
-| Reserved (future) | `scope spawn select defer atomic actor parallel synchronize on unsafe trait enum data type match async` |
+| Keywords | `fn let mut pub class interface impl open abstract sealed final init self super if else when is specialize await yields while for in return break continue nil true false extern static constructor operator import scope scoped on own defer` |
+| Reserved (future) | `spawn select atomic actor parallel synchronize unsafe trait enum data type match async` |
 | Punctuation | `{ } ( ) [ ] < > , ; : :: . ?. ?: ? -> => .. ..= @ ! = == != < <= > >= + - * / % += -= *= /= %= && \|\| \|` |
 
 Statements end with `;`. A block's value is its final expression, written without a `;` (Q1).
@@ -367,8 +367,10 @@ Params       = Param { "," Param } [ "," ] ;
 Param        = Ident ":" Type ;
 
 (* ---------- classes: state + construction ---------- *)
-ClassDecl    = [ ClassMod ] "class" Ident [ CtorParams ] [ ":" SuperCall ] ( ClassBody | ";" ) ;
+ClassDecl    = [ ClassMod ] [ Scoped ] "class" Ident [ CtorParams ] [ ":" SuperCall ] ( ClassBody | ";" ) ;
 ClassMod     = "open" | "abstract" | "sealed" ;
+Scoped       = "scoped" [ Until ] ;                              (* §3.14 *)
+Until        = "(" "until" ":" Expr ")" ;                      (* `until` is contextual *)
 CtorParams   = "(" [ CtorParam { "," CtorParam } [ "," ] ] ")" ;
 CtorParam    = { Attr } [ [ "pub" ] "let" [ "mut" ] ] Ident ":" Type ;   (* with `let`: also declares a field; Attr: @from *)
 SuperCall    = Path "(" [ Args ] ")" ;
@@ -387,7 +389,7 @@ MethodMod    = "open" | "abstract" | "final" ;
 
 (* ---------- statements ---------- *)
 Block        = "{" { Stmt } [ Expr ] "}" ;
-Stmt         = LetStmt | AssignStmt | WhileStmt | ForStmt | ExprStmt | ";" ;
+Stmt         = LetStmt | AssignStmt | WhileStmt | ForStmt | ExprStmt | ScopeStmt | OnStmt | DeferStmt | ";" ;
 LetStmt      = "let" [ "mut" ] Ident [ ":" Type ] "=" Expr ";" ;
 AssignStmt   = Place AssignOp Expr ";" ;
 AssignOp     = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
@@ -396,6 +398,9 @@ WhileStmt    = "while" Expr Block ;
 ForStmt      = "for" ForPat "in" Expr Block ;
 ForPat       = Ident | "(" Ident "," Ident ")" ;                  (* (k, v) for Map, (i, x) for xs.enumerate() *)
 ExprStmt     = BlockLike [ ";" ] | Expr ";" ;                     (* if/when/block need no ';' *)
+ScopeStmt    = "scope" [ Until ] Block [ ";" ] ;               (* §3.14 *)
+OnStmt       = "on" Postfix [ "||" | "|" [ LambdaParam { "," LambdaParam } ] "|" ] Block [ ";" ] ;
+DeferStmt    = "defer" Block [ ";" ] ;
 
 (* ---------- expressions (Pratt; see precedence table) ---------- *)
 Expr         = Prefix { InfixOp Expr } ;
@@ -410,7 +415,7 @@ LambdaParam  = Ident [ ":" Type ] ;
 Postfix      = Primary { "." Ident [ TypeArgs ] | "?." Ident [ TypeArgs ] | "(" [ Args ] ")" | "[" Expr "]"
                        | "?" | "!!" } ;                           (* `?`: Result propagation, post-v1; `!!`: Q62 *)
 TypeArgs     = "::" "<" Type { "," Type } ">" ;                   (* turbofish (Q20); v1: built-in intrinsics only *)
-Prefix       = { "-" | "!" | "await" } Postfix ;                 (* `await` must prefix a call; postfix `?` binds tighter *)
+Prefix       = { "-" | "!" | "await" | "own" } Postfix ;         (* `await` must prefix a call; postfix `?` binds tighter *)
 Args         = Expr { "," Expr } [ "," ] ;
 ArrayLit     = "[" [ Expr { "," Expr } [ "," ] ] "]" ;
 IfExpr       = "if" Expr Block [ "else" ( IfExpr | Block ) ] ;
@@ -428,7 +433,7 @@ FnParamType  = Type | ".." Path ;                                 (* `..T`: a sp
 Path         = Ident { "." Ident } ;                              (* Enum.Material *)
 
 (* ---------- declaration files only (Q36-Q38, Q40) ---------- *)
-ExternItem   = { Attr } "extern" ( ExternClass | ExternFn | ExternLet | ExternNs ) ;
+ExternItem   = { Attr } "extern" ( ExternClass | ExternFn | ExternLet | ExternNs | InterfaceDecl ) ;
 Attr         = "@" ( Ident | Keyword ) [ "(" AttrArg { "," AttrArg } ")" ] ;   (* @yields *)
 AttrArg      = Path | Literal ;
 TypeParams   = "<" TypeParam { "," TypeParam } [ "," ] ">" ;
@@ -1087,7 +1092,7 @@ local saved = value :: any
   `ReplicatedStorage` (`out/shared/mooncake/datastore.luau` with `rojo init`'s layout, required as
   `ReplicatedStorage.Shared.mooncake.datastore`), or in `[build] support` (§6.3). A source file
   whose output would land in that folder, or whose module path starts with `mooncake`, is an error
-  (E0234). M12's runtime module goes there too.
+  (E0234). So does the runtime of scopes, `Scope.luau` (§3.14).
 * **Parsing messages (Q91).** The prelude's `String` gains `toInt() -> Int?` and
   `toNumber() -> Number?` (`tonumber`), which the mappers use and user code may too.
 
@@ -1252,7 +1257,7 @@ print(dice.roll(6));
   functions, `let`s, namespaces and class tables, and exports a type for each declared class
   (`export type Promise<T> = …`); constructors are called as `Promise.new(…)`.
 
-### 3.14 Lifetimes: `Destroyable`, scopes and scoped classes (M12; decided in Q78 to Q83 and Q92)
+### 3.14 Lifetimes: `Destroyable`, scopes and scoped classes (M12; decided in Q78 to Q83 and Q92 to Q95)
 
 Most leaks in Roblox games are connections and objects that outlive what they serve: a
 `Heartbeat` listener still running after its turret is gone, or a `CharacterAdded` connection per
@@ -1260,8 +1265,8 @@ player that nothing disconnects. Luau leaves cleanup to convention (Maid, Trove,
 mooncake makes ownership part of the language: every resource has an owner, and a resource without
 one is a compile error.
 
-`own` and `scoped` become keywords in M12, and `scope`, `on` and `defer` stop being only reserved
-(§1). The thread half of §11 (`spawn`, cancellation, `select`) builds on these scopes later.
+`scope`, `scoped`, `on`, `own` and `defer` are keywords (§1). The thread half of §11 (`spawn`,
+cancellation, `select`) builds on these scopes later.
 
 **`Destroyable` (Q79).** The prelude declares:
 
@@ -1275,7 +1280,8 @@ pub interface Destroyable {
   `Scope`, and classes that implement it by hand, such as one wrapping a Luau library object.
 * `destroy` must be safe to call twice. The generated ones are.
 * In Luau the method is named `Destroy`, like `Instance:Destroy()`, so Maid, Trove and Janitor
-  accept mooncake objects.
+  accept mooncake objects. Codegen writes every member named `destroy` as `Destroy`.
+* It's an `extern interface` in the prelude: declaration files may declare interfaces (§5).
 * `Connection` and `Instance` aren't `Destroyable`, since engine classes can't implement interfaces
   before §10. Every place that takes something to clean up accepts them too: a `Connection` is
   cleaned up with `Disconnect`, an `Instance` with `Destroy`.
@@ -1284,14 +1290,15 @@ Below, a **resource** is a `Connection` or a `Destroyable`.
 
 **Every resource has an owner (Q80).** In the body of a function, method or lambda:
 
-* An expression statement whose value is a resource is an error, for example
-  `part.Touched.Connect(f);` or `Turret(part);`.
+* An expression statement whose value is a resource is an error (E0336), for example
+  `part.Touched.Connect(f);` or `Turret(part);`. So are the other places a value is thrown away:
+  a discarded arm, and the value a procedure lambda ends in.
 * So is a `let` local holding a resource that's never read, unless `own` initialized it: the scope
   already owns that resource, and the local is there to cut it early, like `aim` in the example
   below.
 * A resource gets an owner by being `own`ed (below), stored in a field or collection, passed as an
-  argument or returned. A value produced by `own` is already owned. `let _ = e;` drops a resource
-  on purpose, for one meant to live as long as the game.
+  argument or returned. A value produced by `own` or `s.add(…)` is already owned. `let _ = e;`
+  drops a resource on purpose, for one meant to live as long as the game.
 * A script's top-level statements are exempt: what they create lives as long as the script.
 * Instances aren't resources for this rule. An instance parented into the game is owned by the
   tree, as in plain Roblox; `own` is how code says it goes when its owner goes.
@@ -1303,10 +1310,13 @@ Below, a **resource** is a `Connection` or a `Destroyable`.
 registration. Three forms register on the current scope:
 
 * `on signal |params| { … }` connects the listener and owns the connection. It's
-  `own signal.Connect(|params| { … });` without the handle, and the listener may wait.
+  `own signal.Connect(|params| { … });` without the handle, and the listener may wait. The
+  parameters are the event's, and for an event that passes none they may be left out:
+  `on part.Destroying { … }`. The signal is a postfix expression (a path, field or call).
 * `own e` is a prefix expression, like `await`. It owns `e`, which is a `Connection`, an `Instance`
-  or a `Destroyable`, and evaluates to `e` with its type: `let beam = own Beam();`.
-* `defer { … }` runs the block when the scope ends.
+  or a `Destroyable`, not nil (E0333), and evaluates to `e` with its type: `let beam = own Beam();`.
+* `defer { … }` runs the block when the scope ends. The block can't wait, and like a lambda's,
+  `return`, `break` and `continue` in it can't leave it.
 
 The current scope is the innermost of:
 
@@ -1320,17 +1330,20 @@ The current scope is the innermost of:
   * Only `Destroy` fires `Destroying`. An `e` that's already destroyed when the scope is bound never
     ends it, and neither does an instance that's only removed from the game.
   * Whether a character is destroyed on respawn depends on
-    `Workspace.PlayerCharacterDestroyBehavior`. Whether `until` treats a character the way it
-    treats a `Player` is settled when M12 is planned.
+    `Workspace.PlayerCharacterDestroyBehavior`, so `until` treats a character the way it treats a
+    `Player` (Q94): the scope also ends when its player leaves or the character is replaced
+    (`CharacterRemoving`), however that property is set.
 * **a scoped class's own scope**, in its field initializers, `init` blocks and methods, and in
   lambdas inside them.
 
 Rules:
 
-* `on`, `own` and `defer` without a current scope are errors, except `on` at a script's top level,
-  which connects for the script's lifetime.
-* A lambda can't register on a `scope { … }` block's scope, since it may run after the block has
-  ended. An `until` scope or an object's scope is fine.
+* `on`, `own` and `defer` without a current scope are errors (E0334), except `on` in a script's
+  own top-level code, which connects for the script's lifetime. Inside a listener there, `on`
+  needs a scope like anywhere else.
+* A lambda can't register on a `scope { … }` block's scope (E0335), since it may run after the
+  block has ended. An `until` scope or an object's scope is fine.
+* `on` needs an event, a `Signal` (E0337), and `until` an `Instance`.
 
 ```rust
 on Players.PlayerAdded |player| {                      // a script's top level: lives with the script
@@ -1362,7 +1375,8 @@ pub scoped(until: part) class Turret(part: Part) {   // `until` may use ctor par
 * **It implements `Destroyable`.** Being scoped is what makes `C <: Destroyable`: the one case
   where the class header, not an impl block, makes a class implement an interface, because a
   scope changes construction. `destroy` is generated and final, and ends the object's scope.
-  Writing `impl Destroyable for C` for a scoped class is an error; cleanup code goes in `defer`.
+  Writing `impl Destroyable for C` for a scoped class is an error (E0514); cleanup code goes in
+  `defer`.
 * **Construction.** The scope exists before the field phase (§3.5) and is bound to `until` first,
   so field initializers may use `own`. `until`'s expression follows the field-initializer rule:
   constructor parameters only.
@@ -1371,7 +1385,7 @@ pub scoped(until: part) class Turret(part: Part) {   // `until` may use ctor par
 * **Inheritance.** A subclass of a scoped class is written `scoped` too, and shares its base's
   scope (one scope per object). It may add its own `until`; the scope ends at whichever comes
   first. A scoped class can't extend a class that implements `Destroyable` by hand, and a class
-  that isn't scoped can't extend a scoped one.
+  that isn't scoped can't extend a scoped one (E0515).
 * **Owning one.** A scoped object is a resource, so constructing one follows Q80: inside a scope,
   `own Turret(part)`.
 
@@ -1381,37 +1395,83 @@ also ends when `e` is destroyed. `s.add(x)` takes a `Connection`, `Instance`, `D
 `fn()` (run at cleanup) and returns it; it isn't called `own` because `own` is a keyword, which
 can't be a method name. `Scope` is `Destroyable`.
 
-**Lowering (Q83).** Scopes are objects from a small runtime module, the first runtime code mooncake
-emits. It's emitted only when a project uses scopes and is required like a shared module; where it
-goes in the game follows Q77's layout rules and is settled when M12 is planned.
+**Lowering (Q83, Q93, Q95).** Scopes are objects from a small runtime module, the first runtime
+code mooncake emits: `Scope.luau`, written by hand in Luau and kept among the compiler's own
+modules (§3.9, Q93). With `rojo init`'s layout it's at `ReplicatedStorage.Shared.mooncake.Scope`,
+and `[build] support` moves it with the others. A declaration file, `mooncake/Scope.d.mc`, stands
+for it in the project, so it's required like any module, and `build` writes it only when an output
+requires it. A file analyzed without a project, such as one open in an editor, assumes
+`rojo init`'s place for the compiler's modules.
 
-* `Scope.new()` makes a scope: a list of items and a `destroyed` flag.
+* `Scope.new()` makes a scope: a list of items and a `destroyed` flag, with a metatable whose
+  `Destroy`, `destroy` and `add` methods make a scope usable as a `Destroyable`.
 * `Scope.own(scope, value)` appends `value` and returns it, typed `<T>(self: Scope, value: T) -> T`,
   so `own` keeps its operand's type in the output. It errors on a destroyed scope.
 * `Scope.bindTo(scope, inst)` implements `until` (a Luau keyword). It owns an `inst.Destroying`
-  connection that destroys the scope and, when `inst:IsA("Player")`, a `Players.PlayerRemoving`
-  connection that destroys it when that player leaves.
+  connection that destroys the scope. When `inst` is a `Player`, or a character
+  (`Players:GetPlayerFromCharacter`), it also owns a `Players.PlayerRemoving` connection for that
+  player and, for a character, a `CharacterRemoving` one for that character (Q94).
 * `Scope.destroy(scope)` returns at once if the scope is destroyed, and otherwise walks the items
   in reverse: it calls a function, disconnects a connection and calls `:Destroy()` on anything
   else.
-* `on s |x| { … }` is `Scope.own(scope, s:Connect(function(x: T) … end))`, and `defer { … }` is
+* `own e` is `Scope.own(scope, e)`. `on s |x| { … }` is `Scope.own(scope, s:Connect(function(x: T)
+  … end))`, or a plain `s:Connect(…)` in a script's top-level code, and `defer { … }` is
   `Scope.own(scope, function() … end)`. One list, sorted out by `typeof` at destroy time, costs no
   closure per item.
-* `scope { … }` is `local scope = Scope.new()` with `Scope.destroy(scope)` before every exit.
-  The block runs in a function under `pcall` (Luau can yield through it), so a panic still reaches
-  `Scope.destroy` and is then raised again with `error(message, 0)`, which keeps the message as
-  it was. The function reports how the block was left, so a `return` (with its values), `break` or
-  `continue` inside it is carried out after the cleanup. The exact shape is settled when M12 is
-  planned. `scope(until: e)` binds `e` and destroys nothing at the block's end.
-* A subclass's `new` makes the one scope and stores it in `__scope` before any field initializer
-  runs. A base in another file is built through its `__fields` helper (§4.9), which takes the
-  scope from `fields.__scope` and binds the base's `until` there, since only the helper sees the
-  base's constructor arguments.
-* A scoped class gets an `__scope` field and a generated `Destroy`:
+* `Scope()` is `Scope.new()`, `Scope.until(e)` is `Scope.bound(e)`, `s.add(x)` is
+  `Scope.own(s, x)` and `s.destroy()` is `Scope.destroy(s)`. The type `Scope` is `Scope.Scope`,
+  which the module exports. `Destroyable` is a type alias each file that uses it declares:
+  `type Destroyable = { Destroy: (self: any) -> () }`.
+* `scope { … }` is `local scope = Scope.new()`, then the block in a function under `pcall` (Luau
+  can yield through it), then `Scope.destroy(scope)`. A panic still reaches `Scope.destroy` and is
+  then raised again with `error(message, 0)`, which keeps the message as it was (Q92). When the
+  block can be left early, the function returns how (Q95): `return 1, values…` for a `return`
+  (also one that `?` makes), `return 2` for a `break` and `return 3` for a `continue` that leave
+  the block. Loops inside the block keep their own `break` and `continue`, and lambdas their own
+  `return`. After the cleanup, the exit is carried out; when the block never finishes, its last
+  kind of exit is the `else`:
+
+  ```lua
+  local scope = Scope.new()
+  local ok: boolean, exit: any, value: any = pcall(function(): (number?, ...any)
+  	Scope.own(scope, Timer.new(`check {x}`))
+  	if x < 0 then
+  		return 2
+  	end
+  	return 1, x
+  end)
+  Scope.destroy(scope)
+  if not ok then
+  	error(exit, 0)
+  end
+  if exit == 1 then
+  	return value
+  else
+  	break
+  end
+  ```
+
+  A block that can't be left early is `local ok: boolean, message: any = pcall(function() … end)`.
+  Since the block is a function in Luau, Luau doesn't carry the refinements around it inside, nor
+  the ones inside it out: the checker treats them as facts Luau can't see, so reads get a cast.
+  `scope(until: e)` binds `e` and destroys nothing at the block's end, so its block runs as it is,
+  in a `do … end`.
+* A scoped class's `new` makes the one scope and keeps it in a local, binds each class's `until`,
+  and stores it in `__scope` as the object's first field. Field initializers own through the
+  local; `init` blocks and methods through `self.__scope`. A base in another file is built through
+  its `__fields` helper (§4.9): `new` stores the scope in `fields.__scope` first, and the helper
+  takes it from there and binds the base's `until`, since only the helper sees the base's
+  constructor arguments.
+* The scoped class whose base isn't scoped gets the `__scope` field and a generated `Destroy`;
+  subclasses inherit both:
 
 ```lua
+type Destroyable = {
+	Destroy: (self: any) -> (),
+}
+
 type Turret = Destroyable & {
-	__scope: Scope,
+	__scope: Scope.Scope,
 	beam: Beam,
 	target: Enemy?,
 	aim: (self: Turret, dt: number) -> (),
@@ -1420,26 +1480,21 @@ type Turret = Destroyable & {
 function Turret.new(part: Part): Turret
 	local scope = Scope.new()
 	Scope.bindTo(scope, part)
-	local self = (setmetatable({
-		__scope = scope,
-		beam = Scope.own(scope, Instance.new("Beam")),
-		target = nil,
-	}, Turret) :: any) :: Turret
+	local self = (setmetatable({ __scope = scope, beam = Scope.own(scope, Instance.new("Beam")), target = nil }, Turret) :: any) :: Turret
 	Turret.__init(self, part)
 	return self
 end
 
 function Turret.__init(self: Turret, part: Part)
-	local scope = self.__scope
 	self.beam.Parent = part
-	Scope.own(scope, Tracker.new(part))
-	local aim = Scope.own(scope, RunService.Heartbeat:Connect(function(dt: number)
+	Scope.own(self.__scope, Tracker.new(part))
+	local aim = Scope.own(self.__scope, RunService.Heartbeat:Connect(function(dt: number)
 		Turret.aim(self, dt)
 	end))
-	Scope.own(scope, part.Touched:Connect(function(hit: BasePart)
+	Scope.own(self.__scope, part.Touched:Connect(function(hit: BasePart)
 		…
 	end))
-	Scope.own(scope, function()
+	Scope.own(self.__scope, function()
 		print("turret gone")
 	end)
 end
@@ -1449,11 +1504,10 @@ function Turret.Destroy(self: Turret)
 end
 ```
 
-This shape, with the runtime module in the same file, was checked by hand: it passes luau-lsp with
-the Roblox definitions under both solvers. So does `bindTo` with its `PlayerRemoving` check. In
-`Scope.destroy`, each item must be cast where it's called (`(item :: any)()`): the new solver
-can't call an `any` local after `type()` or `typeof()` has refined it. None of §3.14 is
-implemented yet.
+The runtime and these shapes pass luau-lsp with the Roblox definitions under both solvers,
+`bindTo` and the `pcall`'d function typed `(): (number?, ...any)` included. In `Scope.destroy`,
+each item must be cast where it's called (`(item :: any)()`): the new solver can't call an `any`
+local after `type()` or `typeof()` has refined it. M12 implements all of §3.14.
 
 ---
 
@@ -2056,6 +2110,9 @@ bindings/libraries.d.mc  (hand-written: the `task` library)
   member of a union-typed parameter (`__mul(self, other: Vector3 | number)` becomes two
   operators). A call checks its arguments and picks the first form whose arity and parameter types
   accept them; when none does, it reports E0325 and lists the forms. User code can't overload.
+* **Interfaces (M12).** Declaration files may declare `extern interface I { fn m(self); }`, written
+  like a source interface. The prelude declares `Destroyable` this way (§3.14). In Luau an
+  interface is a type, so a user declaration file's Luau must export one by that name.
 * **Attributes kept on every member:** ThreadSafety, `@yields`, `@deprecated` and `@security(...)`.
   v1 only acts on `@deprecated`, as a warning. Members with non-`None` security are omitted.
 * **Nullability.** By default, every property and method return of a **Class** type is nullable.
@@ -2081,8 +2138,9 @@ bindings/libraries.d.mc  (hand-written: the `task` library)
   `...any`, tuples, several results, records, unions in results), when it needs a security level,
   when the dump tags it `NotScriptable`, or when its name is a mooncake keyword or reserved word.
   The dump's `Hidden` tag only hides a member from Studio's property window, so it's kept.
-* **`task`** binds `wait` and `delay(seconds, callback)`. `spawn` and `defer` are reserved words,
-  kept for structured concurrency (§11), so `task.spawn` and `task.defer` aren't bound (Q70).
+* **`task`** binds `wait` and `delay(seconds, callback)`. `spawn` is a reserved word, kept for
+  structured concurrency (§11), and `defer` a keyword (§3.14), so `task.spawn` and `task.defer`
+  aren't bound (Q70).
 * **Parameter defaults** that are literals of the parameter's type stay defaults (`= false`).
   Other defaults (enum items, `{}`, `0, 0, 0`) make the parameter nullable with `= nil`, so callers
   may still leave it out.
@@ -2099,9 +2157,9 @@ bindings/libraries.d.mc  (hand-written: the `task` library)
 * **Prelude.** `bindings/prelude.d.mc`, built into the compiler, declares the built-in types as extern
   classes that the compiler knows by name (`Int : Number`, `MutArray<T> : Array<T>`, `Unknown`, …),
   plus `print`, `warn`, `panic(msg: String) -> Never` (which lowers to Luau `error(msg)`), `math`,
-  and the built-in methods on `String`/`Array`/`Map`/`Int`/`Number` (§4.4, Q45). The compiler
-  knows each built-in method by its class and name, and a test checks that every method the
-  prelude declares has a lowering.
+  the built-in methods on `String`/`Array`/`Map`/`Int`/`Number` (§4.4, Q45), and since M12 the
+  `Destroyable` interface and the `Scope` class (§3.14). The compiler knows each built-in method
+  by its class and name, and a test checks that every method the prelude declares has a lowering.
 * **Namespaces aren't values.** `math` can only be used as `math.member`; namespace members resolve
   during name resolution, while member access on values waits for the checker.
 * **Throwing APIs (M11, §3.9).** `overrides.toml`'s `[throws]` table tags members whose failures
@@ -2222,7 +2280,8 @@ files end up in the game, which requires need (§4.9).
   snapshot per file. The output is checked with luau-lsp under both solvers through a sourcemap
   built from the project's layout, and when its scripts have `// expect-output:` lines, they run
   in path order with a small stand-in for `game`, `script` and `require`. The compiler's own
-  modules a project uses (§3.9) are placed, checked and run with it.
+  modules a project uses (§3.9) are placed, checked and run with it; the runtime of scopes, which
+  is hand-written Luau, isn't snapshotted.
 * **Unit tests** cover lexer edge cases, exhaustiveness and LUB.
 
 ---
@@ -2251,7 +2310,7 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 | M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings (done) |
 | M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules (done) |
 | M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) (done) |
-| M12 | Lifetimes: `Destroyable`, the must-own rule, `scope` blocks, `on`/`own`/`defer`, scoped classes, the `Scope` class and the runtime module (§3.14, Q78) |
+| M12 | Lifetimes: `Destroyable`, the must-own rule, `scope` blocks, `on`/`own`/`defer`, scoped classes, the `Scope` class and the runtime module (§3.14, Q78) (done) |
 | M13 | Default and named arguments (Q25) |
 | M14+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics, package-level and module-level visibility (O2) |
 
@@ -2274,7 +2333,7 @@ These are designed around but not built:
 * `Result` and `?` (§3.9), which M11 added; user types implementing the failure operators wait
   for traits;
 * extending engine types (§10);
-* scopes and owned lifetimes (§3.14);
+* scopes and owned lifetimes (§3.14), which M12 added;
 * concurrency and parallelism (§11);
 * typed remotes, the Rojo instance tree, typed attributes and tags;
 * visibility levels between file-private and `pub`: package-level and module-level (O2).
@@ -2554,6 +2613,9 @@ let path = await pool.solve(req);
 | Q90 | Those modules go in a `mooncake` folder of the output tree under `ReplicatedStorage`, or `[build] support`; source files can't take that folder or the `mooncake` module path (E0234) (§3.9, §6.3) |
 | Q91 | DataStore errors are `Invalid`, `Throttled`, `Unavailable` and `Other` by code range; HTTP errors `Status`, `Disabled` and `Other`; web service errors `Status` and `Other`; `String` gains `toInt()` and `toNumber()` (§3.9) |
 | Q92 | Closes O3: a panic leaving a `scope { … }` block runs the block's cleanup, then continues with its message unchanged; the block runs under `pcall`, carrying `return`, `break` and `continue` out after the cleanup. `until` scopes and scoped objects end later, so they aren't affected (§3.14) |
+| Q93 | The runtime of scopes is `Scope.luau`, hand-written Luau among the compiler's own modules (the `mooncake` folder of Q90, or `[build] support`), written only when required; a file analyzed without a project assumes `rojo init`'s place for those modules (§3.14) |
+| Q94 | `until` treats a character like a `Player`: its scope also ends when the player leaves or the character is replaced (`CharacterRemoving`), whatever `PlayerCharacterDestroyBehavior` is (§3.14) |
+| Q95 | A `scope { … }` block that can be left early runs in a function typed `(): (number?, ...any)` that returns an exit code (`1` return, with its values; `2` break; `3` continue), dispatched after the cleanup, the last kind as the `else` when the block never finishes (§3.14) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open

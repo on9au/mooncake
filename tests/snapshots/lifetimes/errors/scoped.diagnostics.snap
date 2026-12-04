@@ -1,0 +1,47 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lifetimes/errors/scoped.mc
+---
+error[E0514]: `Turret` is scoped, so its `destroy` is generated
+   ╭─[ lifetimes/errors/scoped.mc:5:6 ]
+   │
+ 3 │ pub scoped class Turret;
+   │                  ───┬──  
+   │                     ╰──── `Turret` is declared `scoped`
+   │ 
+ 5 │ impl Destroyable for Turret {
+   │      ─────┬─────  
+   │           ╰─────── `Destroyable` is implemented by hand here
+   │ 
+   │ Help: remove this impl block, and put cleanup code in `defer { … }`
+───╯
+error[E0515]: `Practice` extends the scoped class `Round`, so it must be scoped too
+    ╭─[ lifetimes/errors/scoped.mc:12:11 ]
+    │
+ 12 │ pub class Practice : Round();
+    │           ────┬───  
+    │               ╰───── declared without `scoped`
+    │ 
+    │ Help: write `scoped class Practice`; it shares `Round`'s scope
+────╯
+error[E0515]: `Wrapped` can't be scoped, because `Handle` implements `Destroyable` by hand
+    ╭─[ lifetimes/errors/scoped.mc:20:18 ]
+    │
+ 16 │ impl Destroyable for Handle {
+    │      ─────┬─────  
+    │           ╰─────── `Handle`'s own `destroy`
+    │ 
+ 20 │ pub scoped class Wrapped : Handle();
+    │                  ───┬───  
+    │                     ╰───── declared `scoped`
+    │ 
+    │ Help: make `Handle` scoped instead, or clean up through its `destroy`
+────╯
+error[E0302]: mismatched types: expected `Instance`, found `Int`
+    ╭─[ lifetimes/errors/scoped.mc:22:19 ]
+    │
+ 22 │ pub scoped(until: 5) class Bad;
+    │                   ┬  
+    │                   ╰── expected `Instance`, found `Int`
+────╯

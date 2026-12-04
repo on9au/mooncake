@@ -98,6 +98,9 @@ impl Dumper<'_> {
                     ClassModifier::Abstract => Some("abstract"),
                     ClassModifier::Sealed => Some("sealed"),
                 });
+                if class.scoped {
+                    flags.push("scoped");
+                }
                 let keyword = if self.is_user_file() {
                     "class"
                 } else {
@@ -345,6 +348,10 @@ impl Dumper<'_> {
         match &body.root {
             BodyRoot::Block(root) => self.expr(body, *root, depth),
             BodyRoot::Ctor(ctor) => {
+                if let Some(until) = ctor.until {
+                    self.line(depth, "until");
+                    self.expr(body, until, depth + 1);
+                }
                 if let Some(call) = ctor.super_call {
                     self.line(depth, "super call");
                     self.expr(body, call, depth + 1);
@@ -432,6 +439,23 @@ impl Dumper<'_> {
                 self.line(depth, "expr");
                 self.expr(body, *expr, depth + 1);
             }
+            StmtKind::Scope { until, body: block } => {
+                self.line(depth, "scope");
+                if let Some(until) = until {
+                    self.line(depth + 1, "until");
+                    self.expr(body, *until, depth + 2);
+                }
+                self.expr(body, *block, depth + 1);
+            }
+            StmtKind::On { signal, listener } => {
+                self.line(depth, "on");
+                self.expr(body, *signal, depth + 1);
+                self.expr(body, *listener, depth + 1);
+            }
+            StmtKind::Defer(lambda) => {
+                self.line(depth, "defer");
+                self.expr(body, *lambda, depth + 1);
+            }
         }
     }
 
@@ -516,6 +540,10 @@ impl Dumper<'_> {
             }
             ExprKind::Await(expr) => {
                 self.line(depth, "await");
+                self.expr(body, *expr, depth + 1);
+            }
+            ExprKind::Own(expr) => {
+                self.line(depth, "own");
                 self.expr(body, *expr, depth + 1);
             }
             ExprKind::Binary { op, lhs, rhs } => {
@@ -664,7 +692,10 @@ fn source_literal(value: &Literal) -> String {
 fn is_empty_ctor(body: &Body) -> bool {
     match &body.root {
         BodyRoot::Ctor(ctor) => {
-            ctor.super_call.is_none() && ctor.field_inits.is_empty() && ctor.inits.is_empty()
+            ctor.until.is_none()
+                && ctor.super_call.is_none()
+                && ctor.field_inits.is_empty()
+                && ctor.inits.is_empty()
         }
         _ => false,
     }

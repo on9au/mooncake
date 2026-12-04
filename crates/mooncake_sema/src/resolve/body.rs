@@ -107,6 +107,12 @@ impl Resolver<'_> {
             lowerer.body.params.push(local);
         }
 
+        // `scoped(until: e)`: bound before anything else runs, so it sees only the parameters.
+        let until = node.until().map(|clause| {
+            let at = node_span(file, clause.syntax());
+            lowerer.expr_or_missing(clause.expr(), at)
+        });
+
         let super_call = node.super_call().map(|call| {
             let span = node_span(file, call.syntax());
             let (res, callee_span) = match &superclass {
@@ -157,6 +163,7 @@ impl Resolver<'_> {
         }
 
         lowerer.body.root = BodyRoot::Ctor(CtorBody {
+            until,
             super_call,
             field_inits,
             inits,
@@ -483,6 +490,31 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 }
             }
             ast::Stmt::ExprStmt(e) => StmtKind::Expr(self.expr_or_missing(e.expr(), span)),
+            ast::Stmt::ScopeStmt(s) => {
+                let until = s.until().map(|clause| {
+                    let at = self.span(&clause);
+                    self.expr_or_missing(clause.expr(), at)
+                });
+                let body = self.block_or_missing(s.body(), span);
+                StmtKind::Scope { until, body }
+            }
+            ast::Stmt::OnStmt(on) => {
+                let signal = self.expr_or_missing(on.signal(), span);
+                let listener = match on.listener() {
+                    Some(listener) => {
+                        let at = self.span(&listener);
+                        let kind = self.lambda(&listener, at);
+                        self.add_expr(kind, at)
+                    }
+                    None => self.add_expr(ExprKind::Missing, span),
+                };
+                StmtKind::On { signal, listener }
+            }
+            ast::Stmt::DeferStmt(d) => {
+                let body = d.body().map(ast::Expr::Block);
+                let kind = self.lambda_parts(Vec::new(), None, body, span);
+                StmtKind::Defer(self.add_expr(kind, span))
+            }
         };
         self.add_stmt(kind, span)
     }
@@ -624,6 +656,7 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 ExprKind::Unary { op, expr }
             }
             ast::Expr::AwaitExpr(a) => ExprKind::Await(self.expr_or_missing(a.expr(), span)),
+            ast::Expr::OwnExpr(o) => ExprKind::Own(self.expr_or_missing(o.expr(), span)),
             ast::Expr::BinExpr(bin) => {
                 let lhs = self.expr_or_missing(bin.lhs(), span);
                 let rhs = self.expr_or_missing(bin.rhs(), span);
@@ -658,12 +691,24 @@ impl<'r, 'db> Lowerer<'r, 'db> {
     /// `|params| body`. Its parameters are locals of this body, and `break` and `continue` can't
     /// leave it.
     fn lambda(&mut self, lambda: &ast::LambdaExpr, span: Span) -> ExprKind {
+        let params = lambda.params().collect();
+        self.lambda_parts(params, lambda.ret_type(), lambda.body(), span)
+    }
+
+    /// A lambda from its parts: a written one, an `on` listener, or the block of a `defer`.
+    fn lambda_parts(
+        &mut self,
+        written: Vec<ast::LambdaParam>,
+        ret: Option<ast::Type>,
+        body: Option<ast::Expr>,
+        span: Span,
+    ) -> ExprKind {
         let outer_loops = std::mem::take(&mut self.loops);
         self.hidden_loops += outer_loops;
         self.lambdas.push(self.body.local_count());
         self.scopes.push(Vec::new());
         let mut params: Vec<LambdaParam> = Vec::new();
-        for param in lambda.params() {
+        for param in written {
             let ty = param.ty().map(|ty| self.ty(Some(ty), span));
             if let Some((text, name_span)) = name_of(param.name(), self.file)
                 && let Some(first) = params
@@ -679,8 +724,8 @@ impl<'r, 'db> Lowerer<'r, 'db> {
                 params.push(LambdaParam { local, ty });
             }
         }
-        let ret = lambda.ret_type().map(|ty| self.ty(Some(ty), span));
-        let body = self.expr_or_missing(lambda.body(), span);
+        let ret = ret.map(|ty| self.ty(Some(ty), span));
+        let body = self.expr_or_missing(body, span);
         self.scopes.pop();
         self.lambdas.pop();
         self.hidden_loops -= outer_loops;

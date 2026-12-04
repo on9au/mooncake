@@ -1,5 +1,5 @@
-//! Declaration files (`.d.mc`): `extern` classes, functions, lets and namespaces (DESIGN.md §5,
-//! Q36–Q38, Q40).
+//! Declaration files (`.d.mc`): `extern` classes, interfaces, functions, lets and namespaces
+//! (DESIGN.md §5, Q36–Q38, Q40).
 
 use mooncake_span::Diagnostic;
 
@@ -55,7 +55,7 @@ fn member(p: &mut Parser<'_>, scope: Scope) {
                 Diagnostic::error(WRONG_FILE_KIND, span, format!("{message}, found {found}"))
                     .with_label(span, "add `extern`, or move code into a `.mc` file"),
             );
-            if !p.at_any(&[ClassKw, FnKw, LetKw]) && !p.at_contextual("namespace") {
+            if !p.at_any(&[ClassKw, InterfaceKw, FnKw, LetKw]) && !p.at_contextual("namespace") {
                 p.start_at(checkpoint, ErrorNode);
                 p.recover(&[ExternKw, At]);
                 if !p.at(ExternKw) && !p.at(At) && !p.at(Eof) && !p.at(RBrace) {
@@ -96,6 +96,7 @@ fn member(p: &mut Parser<'_>, scope: Scope) {
 
     match p.current() {
         ClassKw if scope != Scope::Class => extern_class(p, checkpoint),
+        InterfaceKw if scope == Scope::File => items::interface_decl(p, checkpoint),
         FnKw => extern_fn(p, checkpoint),
         LetKw => extern_let(p, checkpoint),
         Ident if p.at_contextual("namespace") && scope != Scope::Class => {

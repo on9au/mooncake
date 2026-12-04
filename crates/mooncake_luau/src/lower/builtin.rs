@@ -248,6 +248,11 @@ impl BodyLowerer<'_, '_> {
             Builtin::ResultOk | Builtin::UnwrapOr | Builtin::Expect => {
                 return Err(crate::Unsupported::new(span, "this method"));
             }
+            Builtin::ScopeAdd => Expr::call(self.file.runtime_fn("own", span)?, vec![recv, arg()]),
+            Builtin::ScopeDestroy => {
+                let destroy = Expr::call(self.file.runtime_fn("destroy", span)?, vec![recv]);
+                self.statement(destroy, span, out)
+            }
         };
         Ok(lowered.with_span(span))
     }

@@ -1,0 +1,155 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/lifetimes/errors/owners.server.mc
+---
+error[E0336]: this `Timer` is dropped without an owner
+    ╭─[ lifetimes/errors/owners.server.mc:16:5 ]
+    │
+ 16 │     Timer();
+    │     ───┬───  
+    │        ╰───── nothing can clean it up after this
+    │ 
+    │ Help: `own` it in a scope, store it, or return it; to keep it for the whole game, write `let _ = …;`
+────╯
+error[E0336]: this `Timer` is dropped without an owner
+    ╭─[ lifetimes/errors/owners.server.mc:17:5 ]
+    │
+ 17 │     make();
+    │     ───┬──  
+    │        ╰──── nothing can clean it up after this
+    │ 
+    │ Help: `own` it in a scope, store it, or return it; to keep it for the whole game, write `let _ = …;`
+────╯
+error[E0336]: this `Connection` is dropped without an owner
+    ╭─[ lifetimes/errors/owners.server.mc:18:5 ]
+    │
+ 18 │     part.Touched.Connect(|hit| print(hit.Name));
+    │     ─────────────────────┬─────────────────────  
+    │                          ╰─────────────────────── nothing can clean it up after this
+    │ 
+    │ Help: `own` it in a scope, store it, or return it; to keep it for the whole game, write `let _ = …;`
+────╯
+error[E0336]: `unread` holds a resource but is never read
+    ╭─[ lifetimes/errors/owners.server.mc:19:9 ]
+    │
+ 19 │     let unread = Timer();
+    │         ───┬──  
+    │            ╰──── nothing cleans up what it holds
+    │ 
+    │ Help: `own` its value (`let unread = own …;`), or write `let _ = …;` to keep it for the whole game
+────╯
+error[E0334]: `own` needs a scope to register on
+    ╭─[ lifetimes/errors/owners.server.mc:29:5 ]
+    │
+ 29 │     own Timer();
+    │     ─────┬─────  
+    │          ╰─────── no enclosing scope
+    │ 
+    │ Help: put it in a `scope { … }` block, or in a method of a scoped class
+────╯
+error[E0334]: `defer` needs a scope to register on
+    ╭─[ lifetimes/errors/owners.server.mc:30:5 ]
+    │
+ 30 │ ╭─▶     defer {
+    ┆ ┆   
+ 32 │ ├─▶     }
+    │ │           
+    │ ╰─────────── no enclosing scope
+    │     
+    │     Help: put it in a `scope { … }` block, or in a method of a scoped class
+────╯
+error[E0333]: an `Int` can't be owned by a scope
+    ╭─[ lifetimes/errors/owners.server.mc:37:13 ]
+    │
+ 37 │         own 5;
+    │             ┬  
+    │             ╰── nothing to clean up
+    │ 
+    │ Help: a scope owns a `Connection`, an `Instance` or a `Destroyable`
+────╯
+error[E0333]: a `Timer?` can't be owned by a scope
+    ╭─[ lifetimes/errors/owners.server.mc:38:13 ]
+    │
+ 38 │         own maybe;
+    │             ──┬──  
+    │               ╰──── this may be nil
+    │ 
+    │ Help: check for nil first, and own the value inside the check
+────╯
+error[E0335]: `own` in a lambda can't register on a `scope` block
+    ╭─[ lifetimes/errors/owners.server.mc:46:13 ]
+    │
+ 46 │             own Timer();
+    │             ─────┬─────  
+    │                  ╰─────── the lambda may run after the block has ended
+    │ 
+    │ Help: give the lambda a `scope { … }` of its own, or use a scope that outlives the block: `scope(until: …)`, a scoped class or a `Scope`
+────╯
+error[E0337]: `on` needs an event, but this is a `String`
+    ╭─[ lifetimes/errors/owners.server.mc:53:12 ]
+    │
+ 53 │         on part.Name {
+    │            ────┬────  
+    │                ╰────── not a `Signal`
+    │ 
+    │ Help: connect to an engine event such as `part.Touched`
+────╯
+error[E0302]: expected `fn(BasePart) yields`, which takes 1 parameter, but this lambda takes 2
+    ╭─[ lifetimes/errors/owners.server.mc:56:25 ]
+    │
+ 56 │ ╭─▶         on part.Touched |a, b| {
+    ┆ ┆   
+ 58 │ ├─▶         }
+    │ │               
+    │ ╰─────────────── takes 2 parameters
+────╯
+error[E0302]: mismatched types: expected `Instance`, found `Int`
+    ╭─[ lifetimes/errors/owners.server.mc:63:18 ]
+    │
+ 63 │     scope(until: 5) {
+    │                  ┬  
+    │                  ╰── expected `Instance`, found `Int`
+────╯
+error[E0333]: an `Int` can't be owned by a scope
+    ╭─[ lifetimes/errors/owners.server.mc:70:11 ]
+    │
+ 70 │     s.add(5);
+    │           ┬  
+    │           ╰── nothing to clean up
+    │ 
+    │ Help: a scope owns a `Connection`, an `Instance` or a `Destroyable`
+    │ 
+    │ Note: `add` also takes a `fn()`, which runs when the scope ends
+────╯
+error[E0305]: `Scope` has no associated function `later`
+    ╭─[ lifetimes/errors/owners.server.mc:75:11 ]
+    │
+ 75 │     Scope.later();
+    │           ──┬──  
+    │             ╰──── not found
+    │ 
+    │ Help: `Scope()` makes a scope, and `Scope.until(instance)` one tied to an instance
+────╯
+error[E0334]: `on` needs a scope to register on
+    ╭─[ lifetimes/errors/owners.server.mc:81:5 ]
+    │
+ 81 │ ╭─▶     on player.Chatted |message, recipient| {
+    ┆ ┆   
+ 83 │ ├─▶     }
+    │ │           
+    │ ╰─────────── no enclosing scope
+    │     
+    │     Help: put it in a `scope { … }` block, or in a method of a scoped class
+    │     
+    │     Note: `on` connects for the script's lifetime only in the script's own top-level code, not inside a listener
+────╯
+error[E0334]: `own` needs a scope to register on
+    ╭─[ lifetimes/errors/owners.server.mc:85:1 ]
+    │
+ 85 │ own Timer();
+    │ ─────┬─────  
+    │      ╰─────── no enclosing scope
+    │ 
+    │ Help: put it in a `scope { … }` block, or in a method of a scoped class
+────╯

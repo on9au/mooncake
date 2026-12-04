@@ -235,6 +235,16 @@ pub struct LangItems {
     pub err: Option<DefId>,
     /// The `panic` function, which lowers to Luau `error`.
     pub panic: Option<DefId>,
+    /// `Destroyable`, the interface of everything that holds resources (§3.14).
+    pub destroyable: Option<DefId>,
+    /// `Scope`, a scope as a value.
+    pub scope: Option<DefId>,
+    /// `Connection`, the link between an engine event and a listener.
+    pub connection: Option<DefId>,
+    /// `Signal<..T>`, an engine event.
+    pub signal: Option<DefId>,
+    /// `Instance`, the root of the engine's object classes.
+    pub instance: Option<DefId>,
 }
 
 /// How a file takes part in the program.
@@ -478,6 +488,8 @@ pub struct ClassDef {
     pub origin: Origin,
     /// `open`, `abstract`, `sealed` or final.
     pub modifier: ClassModifier,
+    /// Whether it's `scoped`: each object has a scope, and the class is `Destroyable`.
+    pub scoped: bool,
     /// Type parameters (extern only).
     pub type_params: Vec<DefId>,
     /// The superclass as written.
@@ -547,6 +559,9 @@ pub struct ImplDef {
     pub target_span: Span,
     /// The methods.
     pub methods: Vec<DefId>,
+    /// Whether the compiler wrote it: the `impl Destroyable` of a scoped class, whose `destroy`
+    /// has no body (§3.14).
+    pub generated: bool,
 }
 
 /// A field.
@@ -816,6 +831,7 @@ impl Body {
             ExprKind::Try(inner)
             | ExprKind::NonNull(inner)
             | ExprKind::Await(inner)
+            | ExprKind::Own(inner)
             | ExprKind::Unary { expr: inner, .. }
             | ExprKind::Is { expr: inner, .. } => expr(*inner, visit),
             ExprKind::Binary { lhs, rhs, .. } => {
@@ -896,7 +912,17 @@ impl Body {
                 self.walk(*iterable, visit);
                 self.walk(*body, visit);
             }
-            StmtKind::Expr(expr) => self.walk(*expr, visit),
+            StmtKind::Expr(expr) | StmtKind::Defer(expr) => self.walk(*expr, visit),
+            StmtKind::Scope { until, body } => {
+                if let Some(until) = until {
+                    self.walk(*until, visit);
+                }
+                self.walk(*body, visit);
+            }
+            StmtKind::On { signal, listener } => {
+                self.walk(*signal, visit);
+                self.walk(*listener, visit);
+            }
         }
     }
 
@@ -955,6 +981,8 @@ pub enum BodyRoot {
 /// The parts of a class's constructor.
 #[derive(Debug, Clone)]
 pub struct CtorBody {
+    /// The `until` of `scoped(until: e)`, evaluated first.
+    pub until: Option<ExprId>,
     /// The superclass constructor call `Base(args)`, as a call expression.
     pub super_call: Option<ExprId>,
     /// Each field declaration's initializer, in declaration order.
@@ -1081,6 +1109,8 @@ pub enum ExprKind {
     },
     /// `await call`.
     Await(ExprId),
+    /// `own e`.
+    Own(ExprId),
     /// `a op b`.
     Binary {
         /// The operator.
@@ -1324,6 +1354,22 @@ pub enum StmtKind {
     },
     /// An expression evaluated for its effect.
     Expr(ExprId),
+    /// `scope { … }` or `scope(until: e) { … }`.
+    Scope {
+        /// The instance whose destruction ends the scope.
+        until: Option<ExprId>,
+        /// The block.
+        body: ExprId,
+    },
+    /// `on signal |params| { … }`.
+    On {
+        /// The event.
+        signal: ExprId,
+        /// The listener, a lambda.
+        listener: ExprId,
+    },
+    /// `defer { … }`, whose block is a lambda without parameters.
+    Defer(ExprId),
 }
 
 /// An assignment operator.

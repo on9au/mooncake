@@ -6,11 +6,11 @@ if exists('b:current_syntax')
   finish
 endif
 
-syn keyword mooncakeKeyword fn let class interface impl init constructor operator import namespace
-syn keyword mooncakeModifier mut pub open abstract sealed final extern static
+syn keyword mooncakeKeyword fn let class interface impl init constructor operator import scope namespace
+syn keyword mooncakeModifier mut pub open abstract sealed final extern static scoped
 syn keyword mooncakeConditional if else when is specialize
 syn keyword mooncakeRepeat while for in
-syn keyword mooncakeStatement await yields return break continue
+syn keyword mooncakeStatement await yields return break continue on own defer
 syn keyword mooncakeConstant nil true false
 syn keyword mooncakeSelf self super
 

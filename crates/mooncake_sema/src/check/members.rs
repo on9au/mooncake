@@ -208,6 +208,9 @@ impl BodyChecker<'_, '_> {
 
     /// A class's constructor body: the superclass call, field initializers and `init` blocks.
     pub(super) fn ctor_body(&mut self, ctor: &CtorBody) {
+        if let Some(until) = ctor.until {
+            self.until(until);
+        }
         if let Some(call) = ctor.super_call {
             let body = self.body;
             if let ExprKind::Call { callee, ref args } = body.expr(call).kind

@@ -18,7 +18,7 @@ use crate::ty::{TyId, TyKind};
 /// Where an expression's value goes, for the rule that results are only returned, held in locals
 /// or checked (Q29).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Use {
+pub(super) enum Use {
     /// A place a result may go.
     Allowed,
     /// The value is thrown away.
@@ -469,7 +469,51 @@ impl BodyChecker<'_, '_> {
     // ---- where results go -----------------------------------------------------------------
 
     /// Reports results that are stored or passed (Q29) and results that are thrown away (§3.9).
-    pub(super) fn check_result_uses(&mut self) {
+    pub(super) fn check_result_uses(&mut self, parents: &FxHashMap<ExprId, Use>) {
+        let body = self.body;
+        let resolve = |expr: ExprId| resolve_use(parents, expr);
+        let mut reports = Vec::new();
+        for (id, _) in body.exprs() {
+            let ty = self.types.expr(id);
+            if !self.cx.tcx.is_result(ty) {
+                continue;
+            }
+            // Only report the outermost expression of a chain of tails and arms.
+            match parents.get(&id) {
+                Some(Use::Like(parent)) if self.cx.tcx.is_result(self.types.expr(*parent)) => {
+                    continue;
+                }
+                _ => {}
+            }
+            match resolve(id) {
+                Use::Allowed | Use::Like(_) => {}
+                Use::Discarded => reports.push((id, false)),
+                Use::Forbidden if !self.mismatched_results.contains(&id) => {
+                    reports.push((id, true))
+                }
+                Use::Forbidden => {}
+            }
+        }
+        for (id, forbidden) in reports {
+            let span = self.span(id);
+            if forbidden {
+                self.error(result_position(span));
+            } else {
+                self.error(
+                    Diagnostic::error(UNUSED_RESULT, span, "this `Result` is never used")
+                        .with_label(span, "it may hold an error that would go unnoticed")
+                        .with_help(
+                            "handle it with `?`, `when` or `is`, or discard it on purpose with \
+                             `let _ = …;`",
+                        ),
+                );
+            }
+        }
+    }
+
+    /// Where each expression's value goes, by the expression: what its parent does with it.
+    /// Expressions without an entry are a body's root.
+    pub(super) fn value_uses(&self) -> FxHashMap<ExprId, Use> {
         let body = self.body;
         let tcx = &self.cx.tcx;
         let types = &self.types;
@@ -493,6 +537,8 @@ impl BodyChecker<'_, '_> {
                 }
                 ExprKind::Try(inner) | ExprKind::NonNull(inner) => set(*inner, Use::Allowed),
                 ExprKind::Await(inner) => set(*inner, like),
+                // `own` takes only what can be cleaned up, which a result never is.
+                ExprKind::Own(inner) => set(*inner, Use::Allowed),
                 ExprKind::Unary { expr: inner, .. } => set(*inner, Use::Forbidden),
                 ExprKind::Binary { op, lhs, rhs } => {
                     let left = if *op == crate::hir::BinaryOp::Elvis {
@@ -537,6 +583,17 @@ impl BodyChecker<'_, '_> {
                                 set(*body, Use::Discarded);
                             }
                             StmtKind::Expr(e) => set(*e, Use::Discarded),
+                            StmtKind::Scope { until, body } => {
+                                if let Some(until) = until {
+                                    set(*until, Use::Forbidden);
+                                }
+                                set(*body, Use::Discarded);
+                            }
+                            StmtKind::On { signal, listener } => {
+                                set(*signal, Use::Forbidden);
+                                set(*listener, Use::Allowed);
+                            }
+                            StmtKind::Defer(lambda) => set(*lambda, Use::Allowed),
                         }
                     }
                     if let Some(tail) = tail {
@@ -576,14 +633,14 @@ impl BodyChecker<'_, '_> {
                 ExprKind::Return(Some(value)) => set(*value, Use::Allowed),
                 // A lambda without a result throws away the value its body ends in (Q71).
                 ExprKind::Lambda { body: lambda, .. } => {
-                    let returns_result = match tcx.kind(types.expr(id)) {
-                        TyKind::Fn { ret, .. } => tcx.is_result(*ret),
-                        _ => true,
-                    };
-                    let role = if returns_result {
-                        Use::Allowed
-                    } else {
+                    let procedure = matches!(
+                        tcx.kind(types.expr(id)),
+                        TyKind::Fn { ret, .. } if *ret == tcx.unit
+                    );
+                    let role = if procedure {
                         Use::Discarded
+                    } else {
+                        Use::Allowed
                     };
                     set(*lambda, role);
                 }
@@ -597,51 +654,19 @@ impl BodyChecker<'_, '_> {
                 | ExprKind::Continue => {}
             }
         }
-        let resolve = |mut expr: ExprId| loop {
-            match parents.get(&expr).copied() {
-                // The body's root: a function's result, or the value a script or constructor
-                // part discards, which is reported elsewhere.
-                None => return Use::Allowed,
-                Some(Use::Like(parent)) => expr = parent,
-                Some(role) => return role,
-            }
-        };
-        let mut reports = Vec::new();
-        for (id, _) in body.exprs() {
-            let ty = self.types.expr(id);
-            if !self.cx.tcx.is_result(ty) {
-                continue;
-            }
-            // Only report the outermost expression of a chain of tails and arms.
-            match parents.get(&id) {
-                Some(Use::Like(parent)) if self.cx.tcx.is_result(self.types.expr(*parent)) => {
-                    continue;
-                }
-                _ => {}
-            }
-            match resolve(id) {
-                Use::Allowed | Use::Like(_) => {}
-                Use::Discarded => reports.push((id, false)),
-                Use::Forbidden if !self.mismatched_results.contains(&id) => {
-                    reports.push((id, true))
-                }
-                Use::Forbidden => {}
-            }
-        }
-        for (id, forbidden) in reports {
-            let span = self.span(id);
-            if forbidden {
-                self.error(result_position(span));
-            } else {
-                self.error(
-                    Diagnostic::error(UNUSED_RESULT, span, "this `Result` is never used")
-                        .with_label(span, "it may hold an error that would go unnoticed")
-                        .with_help(
-                            "handle it with `?`, `when` or `is`, or discard it on purpose with \
-                             `let _ = …;`",
-                        ),
-                );
-            }
+        parents
+    }
+}
+
+/// Where the value of `expr` ends up, following tails and arms out to what uses them.
+pub(super) fn resolve_use(parents: &FxHashMap<ExprId, Use>, mut expr: ExprId) -> Use {
+    loop {
+        match parents.get(&expr).copied() {
+            // The body's root: a function's result, or the value a script or constructor part
+            // discards, which is reported elsewhere.
+            None => return Use::Allowed,
+            Some(Use::Like(parent)) => expr = parent,
+            Some(role) => return role,
         }
     }
 }

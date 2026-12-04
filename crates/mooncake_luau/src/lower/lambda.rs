@@ -30,6 +30,7 @@ impl BodyLowerer<'_, '_> {
             .zip(param_tys)
             .map(|(param, &ty)| Ok((self.local_name(param.local), self.luau_type(ty, span)?)))
             .collect::<Result<Vec<_>>>()?;
+        let ret_ty = *ret;
         let ret = if *ret == self.tcx().unit {
             None
         } else {
@@ -40,8 +41,12 @@ impl BodyLowerer<'_, '_> {
         } else {
             Dest::Discard
         };
+        let arity = self.arity(ret_ty);
+        let outer_arity = std::mem::replace(&mut self.ret_arity, arity);
         let mut block = Block::default();
-        self.block_into(body, &dest, &mut block)?;
+        let lowered = self.block_into(body, &dest, &mut block);
+        self.ret_arity = outer_arity;
+        lowered?;
         Ok(Expr::new(
             Luau::Function(Box::new(Function {
                 name: String::new(),

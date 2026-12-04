@@ -72,6 +72,8 @@ pub(super) struct BodyChecker<'c, 'h> {
     /// `Result`s already reported as the wrong type, which aren't reported again for where
     /// they are.
     pub(super) mismatched_results: FxHashSet<ExprId>,
+    /// The scopes `own`, `on` and `defer` can register on here, innermost last (§3.14).
+    pub(super) scopes: Vec<super::lifetimes::ScopeFrame>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -97,6 +99,8 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 tries: FxHashMap::default(),
                 result_maps: FxHashMap::default(),
                 throws: FxHashMap::default(),
+                owns: FxHashMap::default(),
+                stmt_scopes: FxHashMap::default(),
             },
             ret: unit,
             fn_name: None,
@@ -113,6 +117,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             int_assignment: None,
             lambdas: Vec::new(),
             mismatched_results: FxHashSet::default(),
+            scopes: Vec::new(),
         }
     }
 
@@ -441,6 +446,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             ExprKind::Call { callee, args } => self.call(id, *callee, args, expect),
             ExprKind::Index { base, index } => self.index(*base, *index),
             ExprKind::Await(inner) => self.await_expr(id, *inner, expect),
+            ExprKind::Own(inner) => self.own_expr(id, *inner, expect),
             ExprKind::NonNull(inner) => self.non_null(*inner),
             ExprKind::Try(inner) => self.try_expr(id, *inner),
             ExprKind::Is {
@@ -1054,6 +1060,15 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             StmtKind::Expr(expr) => {
                 let ty = self.expr(*expr, Expect::Discard);
                 self.is_never(ty)
+            }
+            StmtKind::Scope { until, body: block } => self.scope_stmt(id, *until, *block),
+            StmtKind::On { signal, listener } => {
+                self.on_stmt(id, *signal, *listener);
+                false
+            }
+            StmtKind::Defer(lambda) => {
+                self.defer_stmt(id, *lambda);
+                false
             }
         }
     }

@@ -69,6 +69,7 @@ const EXPR_START: &[SyntaxKind] = &[
     Minus,
     Bang,
     AwaitKw,
+    OwnKw,
     Pipe,
     PipePipe,
 ];
@@ -195,11 +196,12 @@ fn expr_bp(p: &mut Parser<'_>, min_bp: u8, ranges: Ranges) -> Option<SyntaxKind>
     Some(lhs)
 }
 
-/// `-x`, `!x` and `await x`, which bind looser than postfix operators.
+/// `-x`, `!x`, `await x` and `own x`, which bind looser than postfix operators.
 fn prefix(p: &mut Parser<'_>) -> Option<SyntaxKind> {
     let node = match p.current() {
         Minus | Bang => PrefixExpr,
         AwaitKw => AwaitExpr,
+        OwnKw => OwnExpr,
         _ => return postfix(p),
     };
     p.start(node);
@@ -397,34 +399,28 @@ fn primary(p: &mut Parser<'_>) -> Option<SyntaxKind> {
     Some(kind)
 }
 
+/// A primary expression and its postfix operators, such as the event of `on`. Returns whether
+/// there was one.
+pub(super) fn postfix_expr(p: &mut Parser<'_>) -> bool {
+    postfix(p).is_some()
+}
+
+/// The listener of `on signal |params| { … }`: a lambda whose body is a block. The parameters may
+/// be left out when the event passes none.
+pub(super) fn listener(p: &mut Parser<'_>) {
+    p.start(LambdaExpr);
+    if p.at_any(&[Pipe, PipePipe]) {
+        lambda_params(p);
+    }
+    stmts::block_or_expr(p);
+    p.finish();
+}
+
 /// `|a, b: T| body`, `|| body` or `|x| -> T { … }`. The body is a whole expression, so a lambda
 /// extends as far to the right as it can.
 fn lambda(p: &mut Parser<'_>) {
     p.start(LambdaExpr);
-    if p.at(PipePipe) {
-        p.start(LambdaParamList);
-        p.bump();
-        p.finish();
-    } else {
-        // Not `delimited`: when the closing `|` is missing, the body most likely starts where
-        // the parameters stop, so it's reported once and parsing goes on from there.
-        p.start(LambdaParamList);
-        let open = p.current_span();
-        p.bump();
-        while p.at(Ident) {
-            p.start(LambdaParam);
-            super::name(p);
-            if p.eat(Colon) {
-                types::type_(p);
-            }
-            p.finish();
-            if !p.eat(Comma) {
-                break;
-            }
-        }
-        p.expect_closing(Pipe, open);
-        p.finish();
-    }
+    lambda_params(p);
     if p.at(Arrow) {
         p.start(RetType);
         p.bump();
@@ -450,6 +446,34 @@ fn lambda(p: &mut Parser<'_>) {
         expect_expr(p);
     }
     p.finish();
+}
+
+/// `|a, b: T|` or `||`, at the first pipe.
+fn lambda_params(p: &mut Parser<'_>) {
+    if p.at(PipePipe) {
+        p.start(LambdaParamList);
+        p.bump();
+        p.finish();
+    } else {
+        // Not `delimited`: when the closing `|` is missing, the body most likely starts where
+        // the parameters stop, so it's reported once and parsing goes on from there.
+        p.start(LambdaParamList);
+        let open = p.current_span();
+        p.bump();
+        while p.at(Ident) {
+            p.start(LambdaParam);
+            super::name(p);
+            if p.eat(Colon) {
+                types::type_(p);
+            }
+            p.finish();
+            if !p.eat(Comma) {
+                break;
+            }
+        }
+        p.expect_closing(Pipe, open);
+        p.finish();
+    }
 }
 
 fn single(p: &mut Parser<'_>, node: SyntaxKind) -> SyntaxKind {

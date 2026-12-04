@@ -27,7 +27,9 @@ impl BodyChecker<'_, '_> {
     pub(super) fn engine_class(&self, ty: TyId) -> Option<DefId> {
         match self.kind(ty) {
             TyKind::Adt { def, .. } => match &self.cx.hir.def(*def).kind {
-                DefKind::Class(c) if c.origin == Origin::Extern => Some(*def),
+                DefKind::Class(c) if c.origin == Origin::Extern && !self.is_lang_class(*def) => {
+                    Some(*def)
+                }
                 _ => None,
             },
             _ => None,

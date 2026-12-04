@@ -1,9 +1,9 @@
 // The prelude: the built-in types and functions every mooncake file can use (DESIGN.md §5).
 //
-// The compiler knows the classes below by name: `Int`, `Number`, `String`, `Bool`, `Unit`,
-// `Never`, `Unknown`, `Array`, `MutArray`, `Map`, `MutMap`, `Result`, `Ok` and `Err`. It also
-// knows every method declared on them, because each one lowers to its own Luau code. Positions
-// are 0-based.
+// The compiler knows the types below by name: `Int`, `Number`, `String`, `Bool`, `Unit`, `Never`,
+// `Unknown`, `Array`, `MutArray`, `Map`, `MutMap`, `Result`, `Ok`, `Err`, `Destroyable` and
+// `Scope`. It also knows every method declared on them, because each one lowers to its own Luau
+// code. Positions are 0-based.
 
 /// The type of a function that returns nothing.
 extern class Unit {}
@@ -30,6 +30,29 @@ extern class Ok {}
 
 /// A failed `Result`: `Err(error)` makes one, and `r is Err` tests for one.
 extern class Err {}
+
+/// Anything that holds resources and cleans them up in `destroy`: a scoped class, a `Scope`, or a
+/// class that implements it by hand. A scope owns it with `own`. In Luau the method is named
+/// `Destroy`, like `Instance:Destroy()`.
+extern interface Destroyable {
+    /// Cleans up what the object holds. Calling it again must do nothing.
+    fn destroy(self);
+}
+
+/// A scope as a value, for a lifetime no block or class fits, such as a round kept in a field.
+/// It owns what's added to it and cleans everything up, last added first, when it's destroyed.
+extern class Scope {
+    /// A scope that ends when it's destroyed.
+    constructor();
+    /// A scope that also ends when `instance` is destroyed or, for a player or a character, when
+    /// the player leaves or the character is replaced.
+    static fn until(instance: Instance) -> Scope;
+    /// Owns `value` and returns it: a `Connection`, which is disconnected, an `Instance`, which is
+    /// destroyed, a `Destroyable`, or a `fn()`, which is called.
+    fn add<T>(value: T) -> T;
+    /// Ends the scope, cleaning up what it owns. Calling it again does nothing.
+    fn destroy();
+}
 
 /// `true` or `false`.
 extern class Bool {}

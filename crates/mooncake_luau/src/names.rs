@@ -109,9 +109,12 @@ impl Names {
     }
 
     /// The Luau name of a field or method. Members aren't variables, so only keywords, which
-    /// can't follow a `.`, are renamed.
+    /// can't follow a `.`, are renamed. `destroy` is `Destroy`, as in `Instance:Destroy()`, so
+    /// cleanup libraries such as Maid and Trove accept `Destroyable` objects (§3.14).
     pub(crate) fn member(&self, name: &str) -> String {
-        if KEYWORDS.contains(&name) {
+        if name == "destroy" {
+            "Destroy".to_owned()
+        } else if KEYWORDS.contains(&name) {
             format!("{name}_")
         } else {
             name.to_owned()

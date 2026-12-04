@@ -196,6 +196,12 @@ pub(crate) fn run(
         let (Some(dir), Some(name)) = (&support_dir, decls.support_name(input.file)) else {
             continue;
         };
+        // The runtime is hand-written Luau, checked and run with the outputs but not snapshotted.
+        if let Some(luau) = decls.support_luau(input.file) {
+            let output = dir.join(format!("{name}.luau"));
+            outputs.push((output, input.location.clone(), luau.to_owned()));
+            continue;
+        }
         match mooncake_driver::lower(db, &analysis, input.file, LowerOptions::default()) {
             Ok(luau) => {
                 let snapshot_name = format!("mooncake.{name}.luau");

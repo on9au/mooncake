@@ -7,9 +7,12 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::Resolver;
 use crate::codes::{
     DUPLICATE_IMPL, FINAL_SUPERCLASS, IMPL_NOT_ANCESTOR, INHERITANCE_CYCLE, INVALID_SUPERTYPE,
-    MISSING_SUPER_IMPL, OPEN_SEALED_CASE, ORPHAN_IMPL, SEALED_CASE_ELSEWHERE,
+    MISSING_SUPER_IMPL, OPEN_SEALED_CASE, ORPHAN_IMPL, SCOPED_DESTROY, SCOPED_INHERITANCE,
+    SEALED_CASE_ELSEWHERE,
 };
-use crate::hir::{ClassModifier, DefId, DefKind, Origin, TypeRef};
+use crate::hir::{
+    ClassModifier, Def, DefId, DefKind, FnDef, ImplDef, MethodModifier, Origin, TypeRef, Visibility,
+};
 
 impl Resolver<'_> {
     /// Checks the classes, interfaces and impl blocks from `first_new` on. Earlier definitions
@@ -35,7 +38,152 @@ impl Resolver<'_> {
         for &interface in &interfaces {
             self.break_interface_cycle(interface);
         }
+        for &class in &classes {
+            self.check_scoped(class);
+        }
         self.check_impls(impls);
+    }
+
+    /// Checks a class against its ancestors' scopes (§3.14), and gives a scoped class whose base
+    /// isn't scoped its generated `impl Destroyable`.
+    fn check_scoped(&mut self, class: DefId) {
+        let DefKind::Class(c) = &self.hir.def(class).kind else {
+            return;
+        };
+        if c.origin != Origin::User {
+            return;
+        }
+        let scoped = c.scoped;
+        let Some(destroyable) = self.hir.lang.destroyable else {
+            return;
+        };
+        let name = self.hir.def(class).name.clone();
+        let span = self.hir.def(class).span;
+        let ancestors: Vec<DefId> = self.lineage(class).into_iter().skip(1).collect();
+        let scoped_ancestor = ancestors
+            .iter()
+            .copied()
+            .find(|&a| matches!(&self.hir.def(a).kind, DefKind::Class(c) if c.scoped));
+        if let Some(base) = scoped_ancestor
+            && !scoped
+        {
+            let base_name = self.hir.path(base);
+            self.error(
+                Diagnostic::error(
+                    SCOPED_INHERITANCE,
+                    span,
+                    format!(
+                        "`{name}` extends the scoped class `{base_name}`, so it must be scoped too"
+                    ),
+                )
+                .with_label(span, "declared without `scoped`")
+                .with_help(format!(
+                    "write `scoped class {name}`; it shares `{base_name}`'s scope"
+                )),
+            );
+            return;
+        }
+        if !scoped {
+            return;
+        }
+        if let Some(&impl_span) = self.destroyable_impls(class, destroyable).first() {
+            self.error(
+                Diagnostic::error(
+                    SCOPED_DESTROY,
+                    impl_span,
+                    format!("`{name}` is scoped, so its `destroy` is generated"),
+                )
+                .with_label(impl_span, "`Destroyable` is implemented by hand here")
+                .with_label(span, format!("`{name}` is declared `scoped`"))
+                .with_help("remove this impl block, and put cleanup code in `defer { … }`"),
+            );
+            return;
+        }
+        if scoped_ancestor.is_some() {
+            return;
+        }
+        if let Some((base, impl_span)) = ancestors.iter().find_map(|&a| {
+            self.destroyable_impls(a, destroyable)
+                .first()
+                .map(|&impl_span| (a, impl_span))
+        }) {
+            let base_name = self.hir.path(base);
+            self.error(
+                Diagnostic::error(
+                    SCOPED_INHERITANCE,
+                    span,
+                    format!(
+                        "`{name}` can't be scoped, because `{base_name}` implements `Destroyable` \
+                         by hand"
+                    ),
+                )
+                .with_label(span, "declared `scoped`")
+                .with_label(impl_span, format!("`{base_name}`'s own `destroy`"))
+                .with_help(format!(
+                    "make `{base_name}` scoped instead, or clean up through its `destroy`"
+                )),
+            );
+            return;
+        }
+        self.add_generated_destroy(class, destroyable, span);
+    }
+
+    /// The headers of the `impl Destroyable for class` blocks written by hand.
+    fn destroyable_impls(&self, class: DefId, destroyable: DefId) -> Vec<Span> {
+        let DefKind::Class(c) = &self.hir.def(class).kind else {
+            return Vec::new();
+        };
+        c.impls
+            .iter()
+            .filter_map(|&imp| match &self.hir.def(imp).kind {
+                DefKind::Impl(block) if !block.generated => block
+                    .contract
+                    .filter(|&(contract, _)| contract == destroyable)
+                    .map(|(_, span)| span),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Adds `impl Destroyable for class { fn destroy(self); }`, whose body lowering writes.
+    fn add_generated_destroy(&mut self, class: DefId, destroyable: DefId, span: Span) {
+        let imp = self.hir.add_def(Def {
+            name: String::new(),
+            span,
+            parent: None,
+            visibility: Visibility::Private,
+            kind: DefKind::Impl(ImplDef {
+                contract: Some((destroyable, span)),
+                target: Some(class),
+                target_span: span,
+                methods: Vec::new(),
+                generated: true,
+            }),
+        });
+        let method = self.hir.add_def(Def {
+            name: "destroy".to_owned(),
+            span,
+            parent: Some(imp),
+            visibility: Visibility::Private,
+            kind: DefKind::Fn(FnDef {
+                origin: Origin::User,
+                type_params: Vec::new(),
+                self_param: Some(span),
+                params: Vec::new(),
+                ret: None,
+                yields: false,
+                modifier: MethodModifier::None,
+                is_static: false,
+                attrs: Vec::new(),
+                body: None,
+            }),
+        });
+        if let DefKind::Impl(block) = &mut self.hir.def_mut(imp).kind {
+            block.methods.push(method);
+        }
+        if let DefKind::Class(c) = &mut self.hir.def_mut(class).kind {
+            c.impls.push(imp);
+        }
     }
 
     /// Validates a class's superclass and records it as the class's base.

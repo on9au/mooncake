@@ -24,11 +24,11 @@ pub(super) struct Arm {
 }
 
 impl BodyLowerer<'_, '_> {
-    fn span(&self, expr: ExprId) -> Span {
+    pub(super) fn span(&self, expr: ExprId) -> Span {
         self.body.expr(expr).span
     }
 
-    fn is_never(&self, expr: ExprId) -> bool {
+    pub(super) fn is_never(&self, expr: ExprId) -> bool {
         self.types.expr(expr) == self.tcx().never
     }
 
@@ -382,6 +382,7 @@ impl BodyLowerer<'_, '_> {
             }
             ExprKind::NonNull(inner) => return self.non_null(expr, *inner, out),
             ExprKind::Try(inner) => return self.try_value(expr, *inner, out),
+            ExprKind::Own(inner) => return self.own(expr, *inner, out),
             ExprKind::Lambda {
                 params,
                 body: lambda_body,
@@ -612,6 +613,21 @@ impl BodyLowerer<'_, '_> {
                 self.builtin(builtin, expr, receiver, values, out)
             }
             Some(CallRes::NewMap) => Ok(Expr::new(Luau::Table(Vec::new()), None)),
+            Some(CallRes::NewScope) => Ok(Expr::call(
+                self.file
+                    .runtime_fn("new", span)?
+                    .with_span(self.span(callee)),
+                Vec::new(),
+            )),
+            Some(CallRes::ScopeUntil) => {
+                let args = self.lower_operands(args, out)?;
+                Ok(Expr::call(
+                    self.file
+                        .runtime_fn("bound", span)?
+                        .with_span(self.span(callee)),
+                    args,
+                ))
+            }
             Some(CallRes::Value) => self.call_value(callee, args, out),
             Some(CallRes::Method(dispatch)) => self.method_call(expr, callee, args, dispatch, out),
             Some(CallRes::Engine(_)) => self.engine_call(expr, callee, args, out),

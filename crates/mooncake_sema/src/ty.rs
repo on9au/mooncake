@@ -482,6 +482,10 @@ pub fn is_nominal_subtype(hir: &Hir, sub: DefId, sup: DefId) -> bool {
     if sub == sup {
         return true;
     }
+    // The built-in `Scope` is `Destroyable` (§3.14); declaration files can't say so.
+    if hir.lang.scope == Some(sub) && hir.lang.destroyable == Some(sup) {
+        return true;
+    }
     match &hir.def(sub).kind {
         DefKind::Class(class) => {
             let via_impl = class.impls.iter().any(|&imp| match &hir.def(imp).kind {

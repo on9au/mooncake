@@ -66,6 +66,26 @@ impl Facts {
         }
     }
 
+    /// Marks every fact as one Luau can't see.
+    pub(super) fn hide_all(&mut self) {
+        for fact in self.0.values_mut() {
+            fact.visible = false;
+        }
+    }
+
+    /// After [`Facts::hide_all`]: makes the facts that still say what they said in `before` as
+    /// visible as they were there, and leaves the others hidden.
+    pub(super) fn reveal_unchanged(&mut self, before: &Facts) {
+        for (place, fact) in &mut self.0 {
+            if let Some(old) = before.0.get(place)
+                && old.ty == fact.ty
+                && old.declared == fact.declared
+            {
+                fact.visible = old.visible;
+            }
+        }
+    }
+
     /// Forgets every fact about `local` and the fields reached through it.
     fn forget(&mut self, local: LocalId) {
         self.0.retain(|place, _| place.root() != Some(local));
@@ -637,7 +657,11 @@ impl BodyChecker<'_, '_> {
                         StmtKind::Let { init, .. } => init,
                         StmtKind::Expr(e) => e,
                         StmtKind::Assign { value, .. } => value,
-                        StmtKind::While { .. } | StmtKind::For { .. } => return None,
+                        StmtKind::While { .. } | StmtKind::For { .. }
+                        // A `scope` block's body runs in a function of its own in Luau.
+                        | StmtKind::Scope { .. }
+                        | StmtKind::On { .. }
+                        | StmtKind::Defer(_) => return None,
                     };
                     never(e).then(|| self.visibly_diverges(e))
                 });

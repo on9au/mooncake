@@ -9,6 +9,7 @@ mod classes;
 mod engine;
 mod expr;
 mod lambda;
+mod lifetimes;
 mod modules;
 mod nullable;
 mod objects;
@@ -23,7 +24,7 @@ use mooncake_sema::hir::{
 use mooncake_sema::ty::{TyCtx, TyId, TyKind};
 use mooncake_sema::{BodyTypes, Typeck};
 use mooncake_span::{FileId, SourceDb, Span};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -117,6 +118,7 @@ pub(crate) fn lower_file(
         imported,
         required: RefCell::default(),
         aliases: RefCell::default(),
+        uses_destroyable: Cell::new(false),
     };
 
     // A function called by one declared before it is forward-declared, so the earlier one
@@ -230,6 +232,9 @@ pub(crate) fn lower_file(
     }
     // The modules the file uses, required once at its top (§4.9), after the services some of
     // them start at (§4.8).
+    if lowerer.uses_destroyable.get() {
+        out.insert(0, destroyable_alias());
+    }
     let header = lowerer.module_header()?;
     out.splice(0..0, header);
     let services: Vec<Stmt> = lowerer
@@ -279,6 +284,8 @@ pub(crate) struct FileLowerer<'a> {
     required: RefCell<BTreeSet<FileId>>,
     /// The imported values the output refers to by their import's name.
     aliases: RefCell<BTreeSet<(String, DefId)>>,
+    /// Whether the output names the prelude's `Destroyable` type.
+    uses_destroyable: Cell<bool>,
 }
 
 impl<'a> FileLowerer<'a> {
@@ -326,6 +333,9 @@ impl<'a> FileLowerer<'a> {
         let body = self.hir.body(body_id);
         let types = self.types(body_id, self.hir.def(def).span)?;
         let mut cx = BodyLowerer::new(self, body, types);
+        if let Some(sig) = self.typeck.sig(def) {
+            cx.ret_arity = cx.arity(sig.ret);
+        }
         let mut block = Block::default();
         let dest = if ret.is_some() {
             Dest::Return
@@ -363,6 +373,7 @@ impl<'a> FileLowerer<'a> {
             ),
             TyKind::Adt { def, args } => match &self.hir.def(*def).kind {
                 DefKind::Class(c) if c.origin == Origin::User => Type::Ref(self.type_ref(*def)),
+                DefKind::Class(_) if self.hir.lang.scope == Some(*def) => self.scope_type(span)?,
                 DefKind::Interface(_) => Type::Ref(self.type_ref(*def)),
                 DefKind::Class(class) => {
                     // A user declaration file's class is reached through its module.
@@ -481,6 +492,14 @@ pub(crate) struct BodyLowerer<'l, 'a> {
     pub(crate) param_exprs: FxHashMap<LocalId, Expr>,
     /// The two Luau locals each `Result` local is held in: its flag and its value or error.
     pub(crate) result_locals: FxHashMap<LocalId, (String, String)>,
+    /// The local holding each `scope { … }` block's scope.
+    pub(crate) scope_locals: FxHashMap<StmtId, String>,
+    /// The object's scope while a scoped class's constructor runs, before `self` exists;
+    /// elsewhere it's `self.__scope`.
+    pub(crate) object_scope: Option<Expr>,
+    /// How many values a `return` in the function being lowered gives: none, one, or a
+    /// `Result`'s two.
+    pub(crate) ret_arity: usize,
 }
 
 /// The per-body state [`BodyLowerer::enter_body`] replaces.
@@ -491,6 +510,7 @@ pub(crate) struct SavedBody<'a> {
     declared: FxHashMap<String, usize>,
     param_exprs: FxHashMap<LocalId, Expr>,
     result_locals: FxHashMap<LocalId, (String, String)>,
+    scope_locals: FxHashMap<StmtId, String>,
 }
 
 impl<'l, 'a> BodyLowerer<'l, 'a> {
@@ -515,6 +535,9 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
             param_exprs: FxHashMap::default(),
             hoisted: FxHashSet::default(),
             result_locals: FxHashMap::default(),
+            scope_locals: FxHashMap::default(),
+            object_scope: None,
+            ret_arity: 0,
         }
     }
 
@@ -542,6 +565,7 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
             declared: std::mem::replace(&mut self.declared, declared),
             param_exprs: std::mem::replace(&mut self.param_exprs, params),
             result_locals: std::mem::take(&mut self.result_locals),
+            scope_locals: std::mem::take(&mut self.scope_locals),
         }
     }
 
@@ -553,6 +577,7 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
         self.declared = saved.declared;
         self.param_exprs = saved.param_exprs;
         self.result_locals = saved.result_locals;
+        self.scope_locals = saved.scope_locals;
     }
 
     pub(crate) fn local_name(&self, local: LocalId) -> String {
@@ -569,6 +594,18 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
     pub(crate) fn tcx(&self) -> &'a TyCtx {
         &self.file.typeck.tcx
     }
+
+    /// How many Luau values a function returning `ty` returns.
+    pub(crate) fn arity(&self, ty: TyId) -> usize {
+        let tcx = self.tcx();
+        if ty == tcx.unit {
+            0
+        } else if tcx.is_result(ty) {
+            2
+        } else {
+            1
+        }
+    }
 }
 
 /// A user function's Luau parameters and result.
@@ -576,4 +613,23 @@ struct Signature {
     params: Vec<(String, Type)>,
     /// `None` for functions that return nothing.
     ret: Option<Type>,
+}
+
+/// `type Destroyable = { Destroy: (self: any) -> () }`: the prelude's `Destroyable` (§3.14), which
+/// any table with a `Destroy` method satisfies.
+fn destroyable_alias() -> Stmt {
+    Stmt::new(
+        StmtKind::TypeAlias {
+            export: false,
+            name: "Destroyable".to_owned(),
+            ty: Type::Record(vec![(
+                "Destroy".to_owned(),
+                Type::Function {
+                    params: vec![("self".to_owned(), Type::Named("any"))],
+                    ret: None,
+                },
+            )]),
+        },
+        None,
+    )
 }

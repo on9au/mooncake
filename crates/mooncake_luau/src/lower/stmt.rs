@@ -71,6 +71,9 @@ impl BodyLowerer<'_, '_> {
                 body: loop_body,
             } => self.for_loop(id, pat, *iterable, *loop_body, out),
             StmtKind::Expr(expr) => self.lower_to(*expr, &Dest::Discard, out),
+            StmtKind::Scope { until, body: block } => self.scope_stmt(id, *until, *block, out),
+            StmtKind::On { signal, listener } => self.on_stmt(id, *signal, *listener, out),
+            StmtKind::Defer(lambda) => self.defer_stmt(id, *lambda, out),
         }
     }
 

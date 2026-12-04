@@ -8,16 +8,16 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 - The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided, and later
   decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads, then
   M9's Q66 to Q71, M10's Q72 to Q77, Q78 to Q83 for M12's lifetimes, §3.14, and M11's Q84 to
-  Q91, and Q92, which closed O3: a panic leaving a `scope` block runs its cleanup). One post-v1
-  question is open: O2 (package-level and module-level visibility).
+  Q91, Q92, which closed O3: a panic leaving a `scope` block runs its cleanup, and M12's Q93 to
+  Q95). One post-v1 question is open: O2 (package-level and module-level visibility).
 - M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
   line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
   and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution
   and type checking with smart casts, classes and sealed classes in `mooncake_sema`, code
   generation in `mooncake_luau`, and the engine bindings. M9 (lambdas, function types, events),
-  M10 (imports, user declaration files) and M11 (`Result`, `@throws` engine members) are done
-  too. The other post-v1 milestones (M12 onwards, DESIGN.md §8) are each to be re-planned with
-  the user before they start.
+  M10 (imports, user declaration files), M11 (`Result`, `@throws` engine members) and M12
+  (lifetimes: `Destroyable`, scopes, scoped classes) are done too. The other post-v1 milestones
+  (M13 onwards, DESIGN.md §8) are each to be re-planned with the user before they start.
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -137,6 +137,25 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   driver's `SUPPORT`) hold the engine error classes; `Declarations` adds them, every analysis
   includes them, `build` places them by `Project::support_dir` and writes those an output
   `requires` (`LuauFile::requires`).
+- **Lifetimes (M12).** `scope`, `scoped`, `on`, `own` and `defer` are keywords. The HIR has
+  `ExprKind::Own`, `StmtKind::Scope`/`On`/`Defer` (an `on` listener and a `defer` block are
+  lambdas, built by the resolver's `lambda_parts`), `ClassDef::scoped` and `CtorBody::until`.
+  The prelude declares `Destroyable` as an `extern interface` (declaration files may declare
+  interfaces) and `Scope`; `LangItems` knows them, `Connection`, `Signal` and `Instance`. The
+  resolver gives a scoped class whose base isn't scoped a generated `impl Destroyable` whose
+  `destroy` has no body (`ImplDef::generated`), and reports E0514/E0515 (`resolve/classes.rs`).
+  `check/lifetimes.rs` keeps a stack of `ScopeFrame`s (a `scope` block, the object's scope in a
+  scoped class's methods and constructor, a script's top level) and records where each `own`, `on`
+  and `defer` registers (`BodyTypes::own_scope`/`stmt_scope`, a `ScopeRef`); it also types
+  `Scope()`, `Scope.until(e)` and `s.add(x)`, and runs the must-own rule over the parent map it
+  shares with the result checks (`value_uses`). A `scope` block hides the facts around it, since
+  its body is a function in Luau. In lowering (`lower/lifetimes.rs`) the runtime is
+  `bindings/support/Scope.luau`, a support module that a declaration file stands for
+  (`Declarations::support_luau`); a `scope` block is a `pcall`'d function whose `return`, `break`
+  and `continue` are rewritten into exit codes (`rewrite_exits`), dispatched after
+  `Scope.destroy`. `BodyLowerer::ret_arity` says how many values a `return` carries, and
+  `object_scope` names the scope while a scoped constructor runs. Every member named `destroy`
+  is `Destroy` in Luau (`Names::member`).
 - **Tooling (DESIGN.md §13).** T1 (error-code registry, `mooncake explain`) is done. So are the
   language server (T2 and T6, `crates/mooncake_lsp`), the Neovim plugin (`editors/neovim`) and
   the flake's packages, apps, checks and overlay (T4). The VS Code extension, the tree-sitter
@@ -160,7 +179,10 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   snapshot. A directory holding a `mooncake.toml` is one project case (`tests/harness/project.rs`):
   a `diagnostics` snapshot, a `luau` snapshot per file, luau-lsp checks through a generated
   sourcemap, and a run of its scripts' `// expect-output:` lines. The compiler's own modules it
-  uses are placed, checked and run with it, and snapshotted as `mooncake.<name>.luau`.
+  uses are placed, checked and run with it, and snapshotted as `mooncake.<name>.luau` (except the
+  hand-written runtime, `Scope.luau`). Scopes need that runtime in the game, so their lowering
+  is tested in project cases (`tests/cases/projects/lifetimes`); a lone file's output requires it
+  from `rojo init`'s place, which luau-analyze and luau-lsp without a sourcemap can't resolve.
 
 ## How to work
 
@@ -333,6 +355,14 @@ These are tested facts; don't re-derive them.
   optional parameters), and keeping the method's second result (`DataStoreKeyInfo`) confuses
   the old one. In a Luau function, a local typed `any` that `type()` or `typeof()` refined can't
   be called under the new solver without a cast at the call (`(item :: any)()`).
+- **Lifetimes (M12)** pass both solvers, and luau-lsp with the Roblox definitions: the runtime
+  (`Scope.luau`, a metatable object type with `add: <T>(self: Scope, value: T) -> T`); a
+  `pcall`'d function typed `(): (number?, ...any)` returning exit codes and values, read as
+  `local ok: boolean, exit: any, value: any`, with `return value` (an `any`) where a function's
+  result is expected; `type C = Destroyable & { … }` with
+  `type Destroyable = { Destroy: (self: any) -> () }`; and `Players:GetPlayerFromCharacter` given
+  an `Instance` cast to `any` (the new solver wants a `Model`). Without a sourcemap, luau-lsp
+  reports a require of `ReplicatedStorage.Shared.mooncake.Scope` as unknown.
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

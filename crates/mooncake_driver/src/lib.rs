@@ -63,6 +63,14 @@ pub const SUPPORT: [(&str, &str); 3] = [
     ),
 ];
 
+/// The runtime of scopes (DESIGN.md §3.14), written in Luau: the module's name, the declaration file
+/// standing for it, and its Luau, which is copied into a project that uses scopes.
+pub const RUNTIME: (&str, &str, &str) = (
+    "Scope",
+    include_str!("../../../bindings/support/Scope.d.mc"),
+    include_str!("../../../bindings/support/Scope.luau"),
+);
+
 /// Declaration files added to a [`SourceDb`], parsed and resolved once, to be shared by every
 /// file compiled against them, and the compiler's own modules, analyzed with every project.
 #[derive(Debug, Clone)]
@@ -71,6 +79,8 @@ pub struct Declarations {
     resolved: mooncake_sema::ResolvedDeclarations,
     /// The compiler's own modules with their names, such as `datastore`.
     support: Vec<(FileId, &'static str)>,
+    /// The declaration file standing for the runtime of scopes.
+    runtime: Option<FileId>,
 }
 
 impl Declarations {
@@ -89,6 +99,7 @@ impl Declarations {
             parses,
             resolved,
             support: Vec::new(),
+            runtime: None,
         }
     }
 
@@ -103,10 +114,32 @@ impl Declarations {
                 context: Some(Context::Shared),
                 location: layout
                     .and_then(|(layout, dir)| layout.location(&dir.join(format!("{name}.luau")))),
-                luau_beside: false,
+                luau_beside: Some(file) == self.runtime,
                 support: true,
             })
             .collect()
+    }
+
+    /// The compiler's own modules where `rojo init`'s layout puts them, `mooncake` in
+    /// `ReplicatedStorage.Shared`: for a file analyzed without a project, so its Luau can still
+    /// be generated.
+    pub fn default_support_files(&self) -> Vec<ProjectFile> {
+        let mut files = self.support_files(None);
+        for file in &mut files {
+            let name = self.support_name(file.file).unwrap_or_default();
+            file.location = Some(Location {
+                path: ["ReplicatedStorage", "Shared", SUPPORT_ROOT, name]
+                    .map(str::to_owned)
+                    .to_vec(),
+                tree: None,
+            });
+        }
+        files
+    }
+
+    /// The Luau of one of the compiler's own modules that's written by hand: the runtime.
+    pub fn support_luau(&self, file: FileId) -> Option<&'static str> {
+        (Some(file) == self.runtime).then_some(RUNTIME.2)
     }
 
     /// The name of one of the compiler's own modules, such as `datastore`.
@@ -148,6 +181,12 @@ pub fn add_declarations(db: &mut SourceDb) -> Declarations {
             (file, name)
         })
         .collect();
+    let (name, decl, _) = RUNTIME;
+    let runtime = db
+        .add(format!("{SUPPORT_ROOT}/{name}.d.mc"), decl)
+        .expect("the runtime's declaration file is far smaller than the file size limit");
+    declarations.support.push((runtime, name));
+    declarations.runtime = Some(runtime);
     declarations
 }
 
@@ -190,11 +229,11 @@ pub fn resolve_project(
     declarations: &Declarations,
     files: &[ProjectFile],
 ) -> mooncake_sema::Resolved {
-    // The compiler's own modules, unplaced, unless the project placed them.
+    // The compiler's own modules, where `rojo init` would put them, unless the project placed them.
     let support = if files.iter().any(|file| file.support) {
         Vec::new()
     } else {
-        declarations.support_files(None)
+        declarations.default_support_files()
     };
     let inputs: Vec<SourceInput> = files
         .iter()
@@ -597,7 +636,9 @@ mod tests {
                       class Sq(pub let s: Int) : Po();\n\
                       impl Sh for Sq { fn area(self) -> Int { self.s * self.s } }\n\
                       let mut sh: Sh? = Ci(2);\nlet t: Sh = Sq(3);\n\
-                      let LIMIT = [10, 20];\nfn lim() -> Int { LIMIT[0] ?: 0 }\nlet pt2 = Part();\n";
+                      let LIMIT = [10, 20];\nfn lim() -> Int { LIMIT[0] ?: 0 }\nlet pt2 = Part();\n\
+                      class Tm;\nimpl Destroyable for Tm { fn destroy(self) { print(1); } }\n\
+                      scoped(until: p) class Rd(p: Part) { let tm: Tm = own Tm(); }\n";
         let fragments = [
             "let a = 1;",
             "b += a;",
@@ -668,6 +709,13 @@ mod tests {
             "pt2.Touched.Connect(|hit| { print(hit.Name); await task.wait(1); });",
             "Players.PlayerAdded.Connect(|pl| print(pl.Name)); task.delay(1, || print(b));",
             "let w = [lim].map(|q| q()); print(w.len());",
+            "scope { let st = own Tm(); defer { print(b); } b += 1; }",
+            "for i in 0..3 { scope { own Tm(); if i == 1 { continue; } if i == 2 { break; } } }",
+            "scope(until: workspace) { on pt2.Touched |h| { print(h.Name); } }",
+            "on Players.PlayerAdded |pl| { scope(until: pl) { defer { print(pl.Name); } } }",
+            "let sc = Scope(); sc.add(Tm()); sc.add(|| print(a)); sc.destroy();",
+            "let rd = Rd(Part()); let dz: Destroyable = rd; dz.destroy();",
+            "scope { if nm == nil { b += 1; } else { b += nm; } own Scope.until(workspace); }",
         ];
         let rounds = std::env::var("MOONCAKE_FUZZ_ROUNDS")
             .ok()
@@ -726,6 +774,7 @@ mod tests {
             lang.mut_array,
             lang.map,
             lang.mut_map,
+            lang.scope,
         ];
         for class in classes.into_iter().flatten() {
             let mooncake_sema::hir::DefKind::Class(c) = &hir.def(class).kind else {
@@ -733,7 +782,7 @@ mod tests {
             };
             for &member in &c.members {
                 let member = hir.def(member);
-                if matches!(member.kind, mooncake_sema::hir::DefKind::Fn(_)) {
+                if matches!(&member.kind, mooncake_sema::hir::DefKind::Fn(f) if !f.is_static) {
                     assert!(
                         mooncake_sema::Builtin::lookup(&lang, class, &member.name).is_some(),
                         "`{}.{}` has no lowering",

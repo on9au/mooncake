@@ -22,7 +22,7 @@ pub(super) enum FnContext {
 }
 
 pub(super) fn at_item_start(p: &mut Parser<'_>) -> bool {
-    if p.at_any(&[FnKw, ClassKw, InterfaceKw, ImplKw, ImportKw]) {
+    if p.at_any(&[FnKw, ClassKw, InterfaceKw, ImplKw, ImportKw, ScopedKw]) {
         return true;
     }
     // `fun name` gets a "did you mean `fn`" hint and is parsed as a function.
@@ -34,7 +34,10 @@ pub(super) fn at_item_start(p: &mut Parser<'_>) -> bool {
         while MODIFIERS.contains(&p.nth(n)) {
             n += 1;
         }
-        return matches!(p.nth(n), FnKw | ClassKw | InterfaceKw | ImplKw | ImportKw);
+        return matches!(
+            p.nth(n),
+            FnKw | ClassKw | InterfaceKw | ImplKw | ImportKw | ScopedKw
+        );
     }
     false
 }
@@ -78,7 +81,7 @@ pub(super) fn item(p: &mut Parser<'_>) {
     let modifiers = Modifiers::parse(p);
     if p.at(FnKw) || p.at_contextual("fun") {
         fn_decl(p, checkpoint, &modifiers, FnContext::TopLevel);
-    } else if p.at(ClassKw) {
+    } else if p.at_any(&[ClassKw, ScopedKw]) {
         class_decl(p, checkpoint, &modifiers);
     } else if p.at(InterfaceKw) {
         modifiers.reject_others(p, &[PubKw], "an interface");
@@ -313,7 +316,17 @@ fn class_decl(p: &mut Parser<'_>, checkpoint: rowan::Checkpoint, modifiers: &Mod
         );
     }
 
-    p.bump();
+    // `scoped` or `scoped(until: e)`, written directly before `class`.
+    if p.eat(ScopedKw) && p.at(LParen) {
+        stmts::until_clause(p);
+    }
+    if !p.eat(ClassKw) {
+        p.error_expected("`class`");
+        if !p.at(Ident) {
+            p.finish();
+            return;
+        }
+    }
     name(p);
     if p.at(Lt) {
         generics_in_source(p);
@@ -400,6 +413,7 @@ fn class_body(p: &mut Parser<'_>) {
             ImplKw,
             ExternKw,
             SealedKw,
+            ScopedKw,
         ]) {
             break;
         }
@@ -490,7 +504,7 @@ fn field_decl(p: &mut Parser<'_>) {
 
 // ---- interfaces and impl blocks -------------------------------------------------------------
 
-fn interface_decl(p: &mut Parser<'_>, checkpoint: rowan::Checkpoint) {
+pub(super) fn interface_decl(p: &mut Parser<'_>, checkpoint: rowan::Checkpoint) {
     p.start_at(checkpoint, InterfaceDecl);
     p.bump();
     name(p);
@@ -536,6 +550,7 @@ fn member_block(p: &mut Parser<'_>, context: FnContext) {
             ImplKw,
             ExternKw,
             SealedKw,
+            ScopedKw,
         ]) {
             break;
         }

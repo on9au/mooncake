@@ -3,8 +3,8 @@ source: tests/harness/main.rs
 expression: text
 input_file: tests/cases/parser/statements.mc
 ---
-SourceFile@0..667
-  FnDecl@0..569
+SourceFile@0..666
+  FnDecl@0..568
     FnKw@0..2 "fn"
     Whitespace@2..3 " "
     Name@3..13
@@ -48,7 +48,7 @@ SourceFile@0..667
             Gt@59..60 ">"
       RParen@60..61 ")"
     Whitespace@61..62 " "
-    Block@62..569
+    Block@62..568
       LBrace@62..63 "{"
       Whitespace@63..68 "\n    "
       LetStmt@68..78
@@ -468,97 +468,97 @@ SourceFile@0..667
           Whitespace@529..530 " "
           RBrace@530..531 "}"
       Whitespace@531..536 "\n    "
-      ExprStmt@536..555
-        Block@536..555
+      ExprStmt@536..554
+        Block@536..554
           LBrace@536..537 "{"
           Whitespace@537..538 " "
-          LetStmt@538..553
+          LetStmt@538..552
             LetKw@538..541 "let"
             Whitespace@541..542 " "
-            Name@542..548
-              Ident@542..548 "scoped"
-            Whitespace@548..549 " "
-            Eq@549..550 "="
-            Whitespace@550..551 " "
-            Literal@551..552
-              Int@551..552 "1"
-            Semi@552..553 ";"
-          Whitespace@553..554 " "
-          RBrace@554..555 "}"
-      Whitespace@555..560 "\n    "
-      ExprStmt@560..567
-        ReturnExpr@560..566
-          ReturnKw@560..566 "return"
-        Semi@566..567 ";"
-      Whitespace@567..568 "\n"
-      RBrace@568..569 "}"
-  Whitespace@569..571 "\n\n"
-  FnDecl@571..666
-    FnKw@571..573 "fn"
-    Whitespace@573..574 " "
-    Name@574..579
-      Ident@574..579 "tails"
-    ParamList@579..581
-      LParen@579..580 "("
-      RParen@580..581 ")"
-    Whitespace@581..582 " "
-    RetType@582..588
-      Arrow@582..584 "->"
-      Whitespace@584..585 " "
-      PathType@585..588
-        Path@585..588
-          Ident@585..588 "Int"
-    Whitespace@588..589 " "
-    Block@589..666
-      LBrace@589..590 "{"
-      Whitespace@590..595 "\n    "
-      ExprStmt@595..616
-        IfExpr@595..616
-          IfKw@595..597 "if"
-          Whitespace@597..598 " "
-          Literal@598..602
-            TrueKw@598..602 "true"
-          Whitespace@602..603 " "
-          Block@603..616
-            LBrace@603..604 "{"
-            Whitespace@604..605 " "
-            ExprStmt@605..614
-              ReturnExpr@605..613
-                ReturnKw@605..611 "return"
-                Whitespace@611..612 " "
-                Literal@612..613
-                  Int@612..613 "1"
-              Semi@613..614 ";"
-            Whitespace@614..615 " "
-            RBrace@615..616 "}"
-      Whitespace@616..621 "\n    "
-      LetStmt@621..653
-        LetKw@621..624 "let"
-        Whitespace@624..625 " "
-        Name@625..631
-          Ident@625..631 "result"
-        Whitespace@631..632 " "
-        Eq@632..633 "="
-        Whitespace@633..634 " "
-        WhenExpr@634..652
-          WhenKw@634..638 "when"
-          Whitespace@638..639 " "
-          LBrace@639..640 "{"
-          Whitespace@640..641 " "
-          WhenArm@641..650
-            WhenCond@641..645
-              ElseKw@641..645 "else"
-            Whitespace@645..646 " "
-            FatArrow@646..648 "=>"
-            Whitespace@648..649 " "
-            Literal@649..650
-              Int@649..650 "2"
-          Whitespace@650..651 " "
-          RBrace@651..652 "}"
-        Semi@652..653 ";"
-      Whitespace@653..658 "\n    "
-      NameRef@658..664
-        Ident@658..664 "result"
-      Whitespace@664..665 "\n"
-      RBrace@665..666 "}"
-  Whitespace@666..667 "\n"
+            Name@542..547
+              Ident@542..547 "inner"
+            Whitespace@547..548 " "
+            Eq@548..549 "="
+            Whitespace@549..550 " "
+            Literal@550..551
+              Int@550..551 "1"
+            Semi@551..552 ";"
+          Whitespace@552..553 " "
+          RBrace@553..554 "}"
+      Whitespace@554..559 "\n    "
+      ExprStmt@559..566
+        ReturnExpr@559..565
+          ReturnKw@559..565 "return"
+        Semi@565..566 ";"
+      Whitespace@566..567 "\n"
+      RBrace@567..568 "}"
+  Whitespace@568..570 "\n\n"
+  FnDecl@570..665
+    FnKw@570..572 "fn"
+    Whitespace@572..573 " "
+    Name@573..578
+      Ident@573..578 "tails"
+    ParamList@578..580
+      LParen@578..579 "("
+      RParen@579..580 ")"
+    Whitespace@580..581 " "
+    RetType@581..587
+      Arrow@581..583 "->"
+      Whitespace@583..584 " "
+      PathType@584..587
+        Path@584..587
+          Ident@584..587 "Int"
+    Whitespace@587..588 " "
+    Block@588..665
+      LBrace@588..589 "{"
+      Whitespace@589..594 "\n    "
+      ExprStmt@594..615
+        IfExpr@594..615
+          IfKw@594..596 "if"
+          Whitespace@596..597 " "
+          Literal@597..601
+            TrueKw@597..601 "true"
+          Whitespace@601..602 " "
+          Block@602..615
+            LBrace@602..603 "{"
+            Whitespace@603..604 " "
+            ExprStmt@604..613
+              ReturnExpr@604..612
+                ReturnKw@604..610 "return"
+                Whitespace@610..611 " "
+                Literal@611..612
+                  Int@611..612 "1"
+              Semi@612..613 ";"
+            Whitespace@613..614 " "
+            RBrace@614..615 "}"
+      Whitespace@615..620 "\n    "
+      LetStmt@620..652
+        LetKw@620..623 "let"
+        Whitespace@623..624 " "
+        Name@624..630
+          Ident@624..630 "result"
+        Whitespace@630..631 " "
+        Eq@631..632 "="
+        Whitespace@632..633 " "
+        WhenExpr@633..651
+          WhenKw@633..637 "when"
+          Whitespace@637..638 " "
+          LBrace@638..639 "{"
+          Whitespace@639..640 " "
+          WhenArm@640..649
+            WhenCond@640..644
+              ElseKw@640..644 "else"
+            Whitespace@644..645 " "
+            FatArrow@645..647 "=>"
+            Whitespace@647..648 " "
+            Literal@648..649
+              Int@648..649 "2"
+          Whitespace@649..650 " "
+          RBrace@650..651 "}"
+        Semi@651..652 ";"
+      Whitespace@652..657 "\n    "
+      NameRef@657..663
+        Ident@657..663 "result"
+      Whitespace@663..664 "\n"
+      RBrace@664..665 "}"
+  Whitespace@665..666 "\n"

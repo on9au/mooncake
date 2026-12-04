@@ -174,6 +174,9 @@ impl<'a> FileLowerer<'a> {
                     }
                 }
                 let mut fields = Vec::with_capacity(c.fields.len());
+                if self.is_scope_root(def) {
+                    fields.push(("__scope".to_owned(), self.scope_type(span)?));
+                }
                 for &field in &c.fields {
                     let ty = self
                         .typeck
@@ -308,6 +311,9 @@ impl<'a> FileLowerer<'a> {
                     continue;
                 };
                 let Some(body) = f.body else {
+                    if block.generated {
+                        out.push(self.generated_destroy(&name, span)?);
+                    }
                     continue;
                 };
                 let member = self.impl_member(class, &self.hir.def(method).name);
@@ -528,6 +534,30 @@ impl<'a> FileLowerer<'a> {
         let chain = &full[..local_len];
         let foreign = full.get(local_len).copied();
 
+        // A scoped class's scope exists before anything else runs (§3.14): `new` makes it, and
+        // `__fields` takes it from the table it fills.
+        let scoped = matches!(&self.hir.def(class).kind, DefKind::Class(c) if c.scoped);
+        let fields_param = matches!(mode, Construction::Fields).then(|| cx.fresh.name("fields"));
+        let scope = if scoped {
+            let scope = cx.fresh.name("scope");
+            let value = match &fields_param {
+                Some(table) => Expr::field(Expr::name(table.clone()), "__scope"),
+                None => Expr::call(self.runtime_fn("new", span)?, Vec::new()),
+            };
+            block.push(Stmt::new(
+                StmtKind::Local {
+                    name: scope.clone(),
+                    ty: None,
+                    value: Some(value),
+                },
+                None,
+            ));
+            cx.object_scope = Some(Expr::name(scope.clone()));
+            Some(scope)
+        } else {
+            None
+        };
+
         // The arguments each class of the chain is constructed with: the parameters for the
         // class itself, then each superclass call's, evaluated derived to base.
         let mut args: Vec<Vec<Expr>> = vec![
@@ -563,10 +593,30 @@ impl<'a> FileLowerer<'a> {
             args.push(values);
         }
 
+        // Each class's `until`, with the arguments it was constructed with.
+        if let Some(scope) = &scope {
+            for (index, &level) in chain.iter().enumerate() {
+                let (_, ctor) = self.ctor_body(level)?;
+                let Some(until) = ctor.until else {
+                    continue;
+                };
+                let saved = self.enter_level(&mut cx, level, &args[index])?;
+                let instance = cx.lower_expr(until, &mut block)?;
+                cx.leave_body(saved);
+                block.push(Stmt::new(
+                    StmtKind::Call(Expr::call(
+                        self.runtime_fn("bindTo", span)?,
+                        vec![Expr::name(scope.clone()), instance],
+                    )),
+                    None,
+                ));
+            }
+        }
+
         // Either one table constructor, or a table the fields are written into: the parameter
         // of `__fields`, or a fresh table that a superclass from another file fills first.
         let fields_table = match mode {
-            Construction::Fields => Some(cx.fresh.name("fields")),
+            Construction::Fields => fields_param.clone(),
             Construction::New if foreign.is_some() => {
                 let table = cx.fresh.name("fields");
                 block.push(Stmt::new(
@@ -577,6 +627,15 @@ impl<'a> FileLowerer<'a> {
                     },
                     None,
                 ));
+                if let Some(scope) = &scope {
+                    block.push(Stmt::new(
+                        StmtKind::Assign {
+                            target: Expr::field(Expr::name(table.clone()), "__scope"),
+                            value: Expr::name(scope.clone()),
+                        },
+                        None,
+                    ));
+                }
                 Some(table)
             }
             Construction::New => None,
@@ -724,6 +783,9 @@ impl<'a> FileLowerer<'a> {
         let table = match fields_table {
             Some(table) => Expr::name(table),
             None => {
+                if let Some(scope) = &scope {
+                    entries.insert(0, ("__scope".to_owned(), Expr::name(scope.clone())));
+                }
                 if repr == ClassRepr::Tagged {
                     entries.insert(
                         0,

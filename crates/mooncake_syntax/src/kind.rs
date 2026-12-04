@@ -89,6 +89,11 @@ syntax_kinds! {
     ConstructorKw,
     OperatorKw,
     ImportKw,
+    ScopeKw,
+    ScopedKw,
+    OnKw,
+    OwnKw,
+    DeferKw,
     /// `namespace`, a keyword only after `extern` and inside namespaces. The lexer produces
     /// `Ident`; the parser relabels it.
     NamespaceKw,
@@ -269,6 +274,14 @@ syntax_kinds! {
     TuplePat,
     /// An expression used as a statement.
     ExprStmt,
+    /// `scope [(until: e)] { … }`.
+    ScopeStmt,
+    /// `(until: e)` after `scope` or `scoped`.
+    UntilClause,
+    /// `on signal |params| { … }`.
+    OnStmt,
+    /// `defer { … }`.
+    DeferStmt,
 
     // ---- Nodes: expressions ----
     /// A number, `true`, `false` or `nil`.
@@ -325,6 +338,8 @@ syntax_kinds! {
     PrefixExpr,
     /// `await call`.
     AwaitExpr,
+    /// `own e`.
+    OwnExpr,
     /// `a op b`.
     BinExpr,
     /// `a..b` or `a..=b`.
@@ -371,7 +386,7 @@ impl SyntaxKind {
 
     /// Every keyword's spelling, in kind order. The last, `namespace`, is contextual: the lexer
     /// produces an identifier, which the parser relabels.
-    pub const KEYWORDS: [&'static str; 36] = [
+    pub const KEYWORDS: [&'static str; 41] = [
         "fn",
         "let",
         "mut",
@@ -407,6 +422,11 @@ impl SyntaxKind {
         "constructor",
         "operator",
         "import",
+        "scope",
+        "scoped",
+        "on",
+        "own",
+        "defer",
         "namespace",
     ];
 
@@ -448,6 +468,11 @@ impl SyntaxKind {
             "constructor" => Self::ConstructorKw,
             "operator" => Self::OperatorKw,
             "import" => Self::ImportKw,
+            "scope" => Self::ScopeKw,
+            "scoped" => Self::ScopedKw,
+            "on" => Self::OnKw,
+            "own" => Self::OwnKw,
+            "defer" => Self::DeferKw,
             _ => return None,
         };
         Some(kind)
@@ -512,6 +537,11 @@ impl SyntaxKind {
             ConstructorKw => "`constructor`",
             OperatorKw => "`operator`",
             ImportKw => "`import`",
+            ScopeKw => "`scope`",
+            ScopedKw => "`scoped`",
+            OnKw => "`on`",
+            OwnKw => "`own`",
+            DeferKw => "`defer`",
             NamespaceKw => "`namespace`",
             LBrace => "`{`",
             RBrace => "`}`",
@@ -564,15 +594,12 @@ impl SyntaxKind {
 pub fn is_reserved(word: &str) -> bool {
     matches!(
         word,
-        "scope"
-            | "spawn"
+        "spawn"
             | "select"
-            | "defer"
             | "atomic"
             | "actor"
             | "parallel"
             | "synchronize"
-            | "on"
             | "unsafe"
             | "trait"
             | "enum"

@@ -47,6 +47,31 @@ fn load(store: DataStore, key: String) yields -> Result<Profile, DataStoreError>
 }
 ```
 
+M12 adds lifetimes, so connections and objects don't outlive what they serve. Every resource (a
+`Connection` or a `Destroyable`) needs an owner, and dropping one is a compile error. A scope owns
+what's registered on it with `own`, `on` and `defer`, and cleans it all up when it ends: a
+`scope { … }` block when it's left, even by a panic, a `scope(until: player)` block when that
+instance is destroyed or the player leaves, and a scoped class's object when it's destroyed:
+
+```rust
+on Players.PlayerAdded |player| {
+    scope(until: player) {
+        on RunService.Heartbeat |dt| { tickBuffs(player, dt); }
+        defer { print("${player.Name} cleaned up"); }
+    }
+}
+
+scoped(until: part) class Turret(part: Part) {
+    let beam: Beam = own Beam();
+    init {
+        on part.Touched |hit| { print(hit.Name); }
+    }
+}
+```
+
+The runtime that implements scopes is a small Luau module, `Scope.luau`, which `mooncake build`
+writes beside the compiler's other modules when a project uses scopes.
+
 Editor support (DESIGN.md §13) has started with a language server, `mooncake-lsp`. It reports
 diagnostics as you type and provides semantic highlighting, hover with types and doc comments, go
 to definition (into the built-in bindings too), find references, the document outline and

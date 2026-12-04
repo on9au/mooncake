@@ -1,0 +1,176 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/parser/errors/lifetimes.mc
+---
+SourceFile@0..279
+  LineComment@0..35 "// Mistakes in the li ..."
+  Whitespace@35..37 "\n\n"
+  FnDecl@37..232
+    FnKw@37..39 "fn"
+    Whitespace@39..40 " "
+    Name@40..41
+      Ident@40..41 "f"
+    ParamList@41..53
+      LParen@41..42 "("
+      Param@42..52
+        Name@42..46
+          Ident@42..46 "part"
+        Colon@46..47 ":"
+        Whitespace@47..48 " "
+        PathType@48..52
+          Path@48..52
+            Ident@48..52 "Part"
+      RParen@52..53 ")"
+    Whitespace@53..54 " "
+    Block@54..232
+      LBrace@54..55 "{"
+      Whitespace@55..60 "\n    "
+      ScopeStmt@60..97
+        ScopeKw@60..65 "scope"
+        UntilClause@65..71
+          LParen@65..66 "("
+          NameRef@66..70
+            Ident@66..70 "part"
+          RParen@70..71 ")"
+        Whitespace@71..72 " "
+        Block@72..97
+          LBrace@72..73 "{"
+          Whitespace@73..82 "\n        "
+          ExprStmt@82..91
+            CallExpr@82..90
+              NameRef@82..87
+                Ident@82..87 "print"
+              ArgList@87..90
+                LParen@87..88 "("
+                Literal@88..89
+                  Int@88..89 "1"
+                RParen@89..90 ")"
+            Semi@90..91 ";"
+          Whitespace@91..96 "\n    "
+          RBrace@96..97 "}"
+      Whitespace@97..102 "\n    "
+      ScopeStmt@102..122
+        ScopeKw@102..107 "scope"
+        UntilClause@107..119
+          LParen@107..108 "("
+          Ident@108..113 "until"
+          Whitespace@113..114 " "
+          NameRef@114..118
+            Ident@114..118 "part"
+          RParen@118..119 ")"
+        Whitespace@119..120 " "
+        Block@120..122
+          LBrace@120..121 "{"
+          RBrace@121..122 "}"
+      Whitespace@122..127 "\n    "
+      OnStmt@127..160
+        OnKw@127..129 "on"
+        Whitespace@129..130 " "
+        FieldExpr@130..142
+          NameRef@130..134
+            Ident@130..134 "part"
+          Dot@134..135 "."
+          NameRef@135..142
+            Ident@135..142 "Touched"
+        Whitespace@142..143 " "
+        LambdaExpr@143..159
+          LambdaParamList@143..148
+            Pipe@143..144 "|"
+            LambdaParam@144..147
+              Name@144..147
+                Ident@144..147 "hit"
+            Pipe@147..148 "|"
+          Whitespace@148..149 " "
+          CallExpr@149..159
+            NameRef@149..154
+              Ident@149..154 "print"
+            ArgList@154..159
+              LParen@154..155 "("
+              NameRef@155..158
+                Ident@155..158 "hit"
+              RParen@158..159 ")"
+        Semi@159..160 ";"
+      Whitespace@160..165 "\n    "
+      OnStmt@165..193
+        OnKw@165..167 "on"
+        Whitespace@167..168 " "
+        LambdaExpr@168..193
+          Block@168..193
+            LBrace@168..169 "{"
+            Whitespace@169..178 "\n        "
+            ExprStmt@178..187
+              CallExpr@178..186
+                NameRef@178..183
+                  Ident@178..183 "print"
+                ArgList@183..186
+                  LParen@183..184 "("
+                  Literal@184..185
+                    Int@184..185 "2"
+                  RParen@185..186 ")"
+              Semi@186..187 ";"
+            Whitespace@187..192 "\n    "
+            RBrace@192..193 "}"
+      Whitespace@193..198 "\n    "
+      DeferStmt@198..213
+        DeferKw@198..203 "defer"
+        Whitespace@203..204 " "
+        CallExpr@204..212
+          NameRef@204..209
+            Ident@204..209 "print"
+          ArgList@209..212
+            LParen@209..210 "("
+            Literal@210..211
+              Int@210..211 "3"
+            RParen@211..212 ")"
+        Semi@212..213 ";"
+      Whitespace@213..218 "\n    "
+      LetStmt@218..230
+        LetKw@218..221 "let"
+        Whitespace@221..222 " "
+        Name@222..223
+          Ident@222..223 "x"
+        Whitespace@223..224 " "
+        Eq@224..225 "="
+        Whitespace@225..226 " "
+        OwnExpr@226..229
+          OwnKw@226..229 "own"
+        Semi@229..230 ";"
+      Whitespace@230..231 "\n"
+      RBrace@231..232 "}"
+  Whitespace@232..234 "\n\n"
+  ClassDecl@234..240
+    ScopedKw@234..240 "scoped"
+  Whitespace@240..241 " "
+  FnDecl@241..250
+    FnKw@241..243 "fn"
+    Whitespace@243..244 " "
+    Name@244..245
+      Ident@244..245 "g"
+    ParamList@245..247
+      LParen@245..246 "("
+      RParen@246..247 ")"
+    Whitespace@247..248 " "
+    Block@248..250
+      LBrace@248..249 "{"
+      RBrace@249..250 "}"
+  Whitespace@250..252 "\n\n"
+  ClassDecl@252..278
+    ScopedKw@252..258 "scoped"
+    UntilClause@258..267
+      LParen@258..259 "("
+      Ident@259..264 "until"
+      Colon@264..265 ":"
+      Whitespace@265..266 " "
+      Literal@266..267
+        Int@266..267 "1"
+    Whitespace@267..268 " "
+    ClassKw@268..273 "class"
+    Whitespace@273..274 " "
+    Name@274..275
+      Ident@274..275 "C"
+    Whitespace@275..276 " "
+    ClassBody@276..278
+      LBrace@276..277 "{"
+      RBrace@277..278 "}"
+  Whitespace@278..279 "\n"

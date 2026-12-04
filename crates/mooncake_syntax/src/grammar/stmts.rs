@@ -36,6 +36,9 @@ pub(super) fn statement(p: &mut Parser<'_>, position: Position) {
         LetKw => let_stmt(p),
         WhileKw => while_stmt(p),
         ForKw => for_stmt(p),
+        ScopeKw => scope_stmt(p),
+        OnKw => on_stmt(p),
+        DeferKw => defer_stmt(p),
         Ident if (p.at_contextual("val") || p.at_contextual("var")) && p.nth_at(1, Ident) => {
             let span = p.current_span();
             let suggestion = if p.nth_text(0) == "val" {
@@ -112,6 +115,69 @@ fn for_stmt(p: &mut Parser<'_>) {
     }
     body_block(p);
     p.finish();
+}
+
+/// `scope { … }` or `scope(until: e) { … }`.
+fn scope_stmt(p: &mut Parser<'_>) {
+    p.start(ScopeStmt);
+    p.bump();
+    if p.at(LParen) {
+        until_clause(p);
+    }
+    body_block(p);
+    p.eat(Semi);
+    p.finish();
+}
+
+/// `(until: e)` after `scope` or `scoped`, at `(`.
+pub(super) fn until_clause(p: &mut Parser<'_>) {
+    p.start(UntilClause);
+    let open = p.current_span();
+    p.bump();
+    if p.at_contextual("until") {
+        p.bump();
+        p.expect(Colon);
+    } else {
+        p.error_expected("`until:`");
+        // `scope(e)`: the expression is still the instance the scope waits for.
+        p.eat(Colon);
+    }
+    exprs::expect_expr(p);
+    p.expect_closing(RParen, open);
+    p.finish();
+}
+
+/// `on signal |params| { … }`. The signal is a postfix expression, so the `|` that starts the
+/// listener's parameters isn't read as an operator.
+fn on_stmt(p: &mut Parser<'_>) {
+    p.start(OnStmt);
+    p.bump();
+    if p.at_any(&[LBrace, Pipe, PipePipe]) || !exprs::postfix_expr(p) {
+        p.error_expected("an event");
+    }
+    exprs::listener(p);
+    p.eat(Semi);
+    p.finish();
+}
+
+/// `defer { … }`.
+fn defer_stmt(p: &mut Parser<'_>) {
+    p.start(DeferStmt);
+    p.bump();
+    block_or_expr(p);
+    p.eat(Semi);
+    p.finish();
+}
+
+/// A block, or after reporting the missing `{`, an expression in its place, so a mistaken
+/// `defer print(x);` doesn't swallow the statements after it.
+pub(super) fn block_or_expr(p: &mut Parser<'_>) {
+    if p.at(LBrace) {
+        block(p);
+    } else {
+        p.error_expected("`{`");
+        exprs::expr(p);
+    }
 }
 
 /// The `{ … }` of a loop or branch.
@@ -191,7 +257,7 @@ fn expect_semi(p: &mut Parser<'_>) {
         p.error_expected("`;`");
         if !items::at_item_start(p)
             && !exprs::at_expr_start(p)
-            && !p.at_any(&[LetKw, WhileKw, ForKw])
+            && !p.at_any(&[LetKw, WhileKw, ForKw, ScopeKw, OnKw, DeferKw])
         {
             p.recover(&[]);
         }

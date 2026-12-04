@@ -17,7 +17,8 @@ part.Touched.Once(|hit| print(hit.Name));
 workspace.DescendantRemoving.Connect(onRemoving);
 
 Players.PlayerAdded.Connect(|player| {
-    player.CharacterAdded.Connect(|character| {
+    // A connection made in a listener needs an owner (§3.14); `let _ =` keeps this one for good.
+    let _ = player.CharacterAdded.Connect(|character| {
         print("${player.Name} spawned as ${character.Name}");
     });
 });

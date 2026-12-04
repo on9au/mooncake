@@ -48,11 +48,13 @@ pub(super) struct Method {
 impl Checker<'_> {
     /// Builds the members of every user class and interface, reporting broken method rules.
     pub(super) fn collect_members(&mut self) {
+        // The prelude's `Destroyable` is frozen with the declaration files, but used everywhere.
         let interfaces: Vec<DefId> = self
             .hir
             .new_defs()
             .filter(|(_, def)| matches!(def.kind, DefKind::Interface(_)))
             .map(|(id, _)| id)
+            .chain(self.hir.lang.destroyable)
             .collect();
         for interface in interfaces {
             let methods = self.interface_methods(interface, &mut FxHashSet::default());

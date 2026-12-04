@@ -178,6 +178,15 @@ pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, Bu
         let (Some(dir), Some(name)) = (&support_dir, decls.support_name(file)) else {
             continue;
         };
+        // The runtime is Luau already.
+        if let Some(luau) = decls.support_luau(file) {
+            if options.write {
+                let output = dir.join(format!("{name}.luau"));
+                write(&project.root.join(&output), luau)?;
+                report.written.push(output);
+            }
+            continue;
+        }
         let luau = match lower(&db, &analysis, file, options.lower) {
             Ok(luau) => luau,
             Err(CompileError::Errors) => continue,

@@ -130,7 +130,7 @@ impl BodyLowerer<'_, '_> {
     }
 
     /// The lambda an argument is, when its body can be lowered into a loop: one without a
-    /// `return`, which would leave the loop's function instead of the lambda.
+    /// `return` or `?`, which would leave the loop's function instead of the lambda.
     pub(super) fn inline_callback(&self, arg: ExprId) -> Option<Callback> {
         let ExprKind::Lambda { params, body, .. } = &self.body.expr(arg).kind else {
             return None;
@@ -138,7 +138,10 @@ impl BodyLowerer<'_, '_> {
         let mut returns = false;
         self.body.walk(*body, &mut |node| {
             if let Node::Expr(id) = node {
-                returns |= matches!(self.body.expr(id).kind, ExprKind::Return(_));
+                returns |= matches!(
+                    self.body.expr(id).kind,
+                    ExprKind::Return(_) | ExprKind::Try(_)
+                );
             }
             !returns
         });

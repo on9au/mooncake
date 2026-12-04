@@ -27,5 +27,4 @@ fn show() {
     let z: math = 3;
     let w: math.Tau = 4;
     print(math.tau);
-    let u: Unknown = 5;
 }

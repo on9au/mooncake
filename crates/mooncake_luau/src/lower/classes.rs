@@ -395,7 +395,7 @@ impl<'a> FileLowerer<'a> {
             );
             let call = Expr::call(callee, args.clone());
             let kind = if ret.is_some() {
-                StmtKind::Return(Some(call))
+                StmtKind::Return(vec![call])
             } else {
                 StmtKind::Call(call)
             };
@@ -694,7 +694,7 @@ impl<'a> FileLowerer<'a> {
             } else {
                 let any = Type::Named("any");
                 block.push(Stmt::new(
-                    StmtKind::Return(Some(Expr::new(
+                    StmtKind::Return(vec![Expr::new(
                         Luau::Function(Box::new(Function {
                             name: String::new(),
                             params: vec![("self".to_owned(), any.clone())],
@@ -702,7 +702,7 @@ impl<'a> FileLowerer<'a> {
                             body: calls,
                         })),
                         None,
-                    ))),
+                    )]),
                     None,
                 ));
                 Some(Type::Function {
@@ -748,7 +748,7 @@ impl<'a> FileLowerer<'a> {
         };
         let calls = init_calls("self");
         if calls.is_empty() {
-            block.push(Stmt::new(StmtKind::Return(Some(object)), None));
+            block.push(Stmt::new(StmtKind::Return(vec![object]), None));
         } else {
             block.push(Stmt::new(
                 StmtKind::Local {
@@ -761,7 +761,7 @@ impl<'a> FileLowerer<'a> {
             for call in calls {
                 block.push(call);
             }
-            block.push(Stmt::new(StmtKind::Return(Some(Expr::name("self"))), None));
+            block.push(Stmt::new(StmtKind::Return(vec![Expr::name("self")]), None));
         }
         Ok(Function {
             name: format!("{name}.new"),

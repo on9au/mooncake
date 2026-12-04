@@ -1,7 +1,8 @@
 # mooncake — Design (v1)
 
 Status: **design complete, approved for implementation.** Every v1 question (Q1–Q61) is decided;
-later decisions continue from Q62, and two post-v1 questions are open (O1, O2). See [§12](#12-decisions).
+later decisions continue from Q62, and two post-v1 questions are open (O2, O3). See
+[§12](#12-decisions).
 
 mooncake is a statically typed language with Kotlin semantics and Rust-ish surface syntax. It
 compiles to idiomatic Luau that passes `--!strict`. The compiler is written in Rust.
@@ -487,8 +488,8 @@ Assignment is a statement, not an expression. A single `|` between two values is
   name resolution checks Q6 (scripts only) once the file's role is known. It also checks where
   `self` parameters appear and rejects declared names starting with `__` (reserved for the
   compiler, §1).
-* **`?.` is one token.** `foo()?.bar()` lexes as a safe call, not as the post-v1 `?` followed by
-  `.bar()`. Which one it should mean is open question O1 (§12).
+* **`?.` is one token.** `foo()?.bar()` lexes as `?.`, not as `?` followed by `.bar()`. On a
+  `Result`, `?.` maps the value (Q86, §3.9); `(foo()?).bar()` propagates first.
 
 ---
 
@@ -504,7 +505,7 @@ Assignment is a statement, not an expression. A single `|` between two values is
 | `Bool` | | `boolean` |
 | `Unit` | no value, the return type of procedures | `()` in return position |
 | `Never` | type of `return`, `break`, `continue`, `panic(..)` | (no value) |
-| `Result<T, E>` | expected failure. `E` must be a sealed class. (§3.9, post-v1) | two return values, `(boolean, T \| E)` |
+| `Result<T, E>` | expected failure. `E` must be a sealed class. (§3.9, M11) | two return values, `(boolean, T \| E)` |
 | `T?` | `T` or `nil` | `T?` |
 | `Array<T>` | read-only view of a dense list (covariant). `T` must be non-nullable. | `{T}` |
 | `MutArray<T>` | mutable dense list (invariant), `MutArray<T> <: Array<T>` | `{T}` |
@@ -516,8 +517,8 @@ Assignment is a statement, not an expression. A single `|` between two values is
 | data types (`Vector3`, `Color3`, `CFrame`) | extern value types | same name |
 | `{error}` | internal recovery type | — |
 
-There's no user-visible `Any` or `unknown`. Declaration files may use `Unknown`, for example
-`print(..args: Unknown)`. `T??` collapses to `T?`. `Array<T?>` and `Map<K, V?>` are compile errors:
+There's no `Any`. `Unknown` holds any value, such as an engine `Variant`, and only `is` tests get a
+typed value out of it (Q87, §3.9); `print(..args: Unknown)` takes anything. `T??` collapses to `T?`. `Array<T?>` and `Map<K, V?>` are compile errors:
 holes break `#`, and a nil map value is just a missing key.
 
 **Int and Number (Q2).**
@@ -606,7 +607,7 @@ Operators:
   local or a `let` field of one it also narrows that place to non-nil for the rest of the block, as
   `a ?: panic("…")` does. `!!` on a value that can't be nil is W0301. A single `!` after a value
   is an error (E0122), and `!` directly before `is` is always `!is`. `await f()!!` waits for the
-  call and then checks its result. Once `Result` exists (M11), `!!` will also panic on an `Err`.
+  call and then checks its result. On a `Result`, `!!` panics on an `Err` (§3.9).
   `?: panic("…")` and `?: return` remain for a custom message or a non-panicking exit.
 
 **Smart casts.** The checker runs a flow-sensitive pass over each function body and tracks
@@ -880,33 +881,66 @@ for _, s in shapes do
 end
 ```
 
-### 3.9 Error handling: `Result` and `panic` (post-v1; decided in Q17)
+### 3.9 Error handling: `Result` and `panic` (M11; decided in Q17, Q29, Q30, Q32 and Q84 to Q91)
 
 There are two kinds of failure, and the language keeps them apart:
 
 * **Bugs** call `panic(msg) -> Never`, which lowers to `error(msg)`. Panics aren't meant to be
   caught; the message is for the developer.
 * **Expected failures** are values of type `Result<T, E>`:
-  * `E` **must be a sealed class**, so `Result<T, String>` is a compile error. Error variants may
-    carry data in fields.
-  * You construct results with `Ok(v)`, `Ok()` (when `T` is `Unit`) and `Err(e)`.
-* **Consuming a Result:**
-  * `r?` propagates.
-  * `when r { is Ok => … r.value …, is Err => … r.error … }` behaves like matching a built-in sealed
-    class, with smart casts.
-  * Helpers: `r.ok() -> T?`, `r.unwrapOr(x)`, and `r.expect("msg")`, which panics explicitly with
-    a message.
-* **Must use.** Discarding a `Result` is a compile error. `let _ = f();` discards on purpose.
-  M12's rule that every resource has an owner (§3.14) uses the same check.
+  * `E` **must be a sealed class** or a class of a sealed hierarchy, so `Result<T, String>` is a
+    compile error (E0331). Error variants may carry data in fields.
+  * You construct results with `Ok(v)`, `Ok()` (when `T` is `Unit`) and `Err(e)`. `Ok` and `Err`
+    aren't types: the type is `Result<T, E>`, and `Result<T, Never>` is one known to be `Ok`.
+
+**The failure operators (Q84).** `T?` and `Result<T, E>` are both "a value, or something that
+stops the computation": `nil` for a nullable, the error for a result. The same four operators work
+on both, by one rule, which the prelude's built-in types implement. User types can't implement it
+until traits and generics exist (§9).
+
+| | value | `nil` / `Err(e)` |
+|---|---|---|
+| `x?` | the value | returned from the function: `nil`, or `Err(e)` |
+| `x?.f`, `x?.m()` | `f` or `m()` of the value, wrapped again | kept: `nil`, or `Err(e)` |
+| `x ?: d` | the value | `d` |
+| `x!!` | the value | panic |
+
+* **`?` (Q85).** On a `Result`, the function must return a `Result` whose error type the error
+  fits, possibly through `@from` (below). On a nullable value, the function's result must be
+  nullable, and `?` returns `nil`. In a lambda, `?` returns from the lambda, whose result type
+  must be known: declared, or expected from where the lambda is passed. Anywhere else, and on a
+  value that can't fail, `?` is an error (E0330). After `x?` on a local, the local is known to be
+  `Ok` or non-nil. `await f()?` waits for the call, then propagates, as `await f()!!` does.
+* **`?.` maps a result (Q86, closing O1).** `r?.f` is a `Result` holding `f` of the value, with
+  `r`'s error passed along untouched, just as `x?.f` on a nullable keeps the `nil`. A method that
+  itself returns a `Result` is flattened: `r?.m()` is `m`'s outcome when `r` is `Ok`, and the two
+  error types are joined. To propagate first and then use the value, write `(r?).m()`. As in
+  Kotlin, `?.` doesn't continue the chain: `r?.label?.upper()`.
+* **`?:` and `!!`.** `r ?: d` gives the value or `d`, and `r!!` panics on an error (Q62), naming
+  the expression.
+
+**Consuming a result:**
+
+* `when r { is Ok => … r.value …, is Err => … r.error … }` must cover both cases, and `if r is Err
+  { return …; }` leaves `r` known to be `Ok`. `is` on a result names only `Ok` or `Err` (E0411).
+* `r.value` and `r.error` exist only once a check says which case `r` is (E0332). They're places
+  like a `let` field, so `when r.error { is Bank => r.error.cause }` narrows them too.
+* Helpers: `r.ok() -> T?`, `r.unwrapOr(x)`, and `r.expect("msg")`, which panics with a message.
+* **Must use.** A result that's thrown away is an error (E0329): as a statement, as the arms of a
+  statement `if` or `when`, or as the value a lambda without a result ends in. `let _ = f();`
+  discards one on purpose. M12's rule that every resource has an owner (§3.14) uses the same
+  check.
 * **`?` conversion.** Suppose the callee returns `E1` and the current function returns `E2`:
   * If `E1 <: E2` (same sealed hierarchy), `?` passes the error through.
   * Otherwise, if `E2` has exactly one variant with a single `@from` constructor parameter of type
-    `E1`, `?` wraps the error in that variant automatically (Q30).
+    `E1`, `?` wraps the error in that variant automatically (Q30). `@from` is only allowed on that
+    one parameter of a class of a sealed hierarchy (E0513).
   * Anything else is an error that asks for an explicit `when`.
-* **Results are second-class values (Q29).** A `Result` may be a return type, a `let` local, a
-  `when` subject, a `?` operand or a method receiver. It may not be a field type, a parameter, or an
-  array/map element. That keeps the lowering allocation-free (below). To store an outcome, convert it
-  (`r.ok()`) or use your own sealed class.
+* **Results are second-class values (Q29).** A `Result` may be a function's or a function type's
+  result, a `let` local, a `when` subject, an operand of `?`, `?.`, `?:`, `!!` or `is`, or a method
+  receiver. It may not be a field type, a parameter, an array or map element, nullable, or hold
+  another `Result` (E0328). That keeps the lowering allocation-free (below). To store an outcome,
+  convert it (`r.ok()`) or use your own sealed class.
 
 ```rust
 pub sealed class BankError;
@@ -945,8 +979,8 @@ fn tryBuy(account: Account, item: Item) {
 
 **Lowering: Luau's multiple returns, in the same `ok, value` shape as `pcall`.** Neither the
 success path nor the propagation path allocates; only the error object itself does. Hand-written
-Luau consumes these functions exactly as it consumes `pcall`. The shape below passes strict mode
-under both solvers and runs correctly.
+Luau consumes these functions exactly as it consumes `pcall`. This is the compiler's output for
+the example above, which passes strict mode under both solvers:
 
 ```lua
 local function withdraw(account: Account, amount: number): (boolean, number | BankError)
@@ -964,56 +998,98 @@ local function buy(account: Account, item: Item): (boolean, ShopError?)
 	if item.stock == 0 then
 		return false, SoldOut.new()
 	end
-	local ok, err = withdraw(account, item.price)
+	local ok, value = withdraw(account, item.price)
 	if not ok then
-		return false, Bank.new(err :: BankError)
+		return false, Bank.new(value :: BankError)
 	end
 	item.stock -= 1
 	return true, nil
 end
 
 local function tryBuy(account: Account, item: Item)
-	local r_ok, r_val = buy(account, item)
-	if r_ok then
+	local rOk, r = buy(account, item)
+	if rOk then
 		print("bought!")
+	elseif (r :: ShopError).__tag == "SoldOut" then
+		print("sold out")
 	else
-		local r_error = r_val :: ShopError
-		if r_error.__tag == "SoldOut" then
-			print("sold out")
-		else
-			print("the bank said no")
-		end
+		print("the bank said no")
 	end
 end
 ```
 
-* `Result<T, E>` lowers to `(boolean, T | E)`, and `Result<Unit, E>` lowers to `(boolean, E?)`.
-* A `let r` Result becomes two locals.
-* After the `ok` check, codegen casts the value to the narrowed side, which is always a legal
-  downcast.
+* `Result<T, E>` lowers to `(boolean, T | E)`, and `Result<Unit, E>` to `(boolean, E?)`. A
+  function type's result is the same pack.
+* A `let r` result becomes two locals, `rOk` and `r`. Returning a call that returns a result
+  passes both values on: `return withdraw(a, n)`.
+* After the flag is checked, the second value is cast to the side that's known, which is always a
+  legal downcast.
+* `?` on a nullable is `if x == nil then return nil end`. `r?.m()` assigns a new pair in an `if`
+  on the flag; `?:`, `ok()` and `unwrapOr` are `if`-expressions on it.
+* A lambda containing `?` isn't inlined into a loop (§4.11), since `return` would leave the loop's
+  function.
 
-**Engine APIs.** Members tagged `@throws(E)` in the bindings return `Result<T, E>`. The call is
-wrapped in `pcall`, and a failure message is mapped to a variant of the engine error's sealed class:
+**`Unknown` (Q87).** Engine values of type `Variant`, such as what a DataStore holds, are `Unknown`,
+which source files may use too: as a parameter, a local, or a map value. It can be compared with
+`nil` and passed on. `is` narrows it to `Int`, `Number`, `String`, `Bool`, `Array<Unknown>` or
+`Map<String, Unknown>` (E0410 for anything else), lowered to `type(v) == "number"` and the like; an
+`Int` also needs `v % 1 == 0`. DataStores keep a table either as an array or as a map with string
+keys, so `Array<Unknown>` tests for a table whose first element exists or that's empty, and
+`Map<String, Unknown>` for one without a first element.
+
+**Engine APIs (Q88 to Q91).** Members tagged `@throws(E)` in the bindings return `Result<T, E>`. The
+call runs through `pcall`, and a failure message becomes an error through `E.fromMessage`:
 
 ```rust
-let saved = await store.GetAsync(key)?;       // Result<Unknown?, DataStoreError>
+let saved = await store.GetAsync(key)?;       // Result<Unknown, DataStoreError>
 ```
 ```lua
-local ok, v = pcall(store.GetAsync, store, key)
+local ok, value: any = pcall(function()
+	return (store:GetAsync(key))
+end)
 if not ok then
-	return false, DataStoreError.fromMessage(v)    -- maps Roblox's "NNN: …" code prefix to a variant
+	return false, DataStoreError.fromMessage(tostring(value))
 end
+local saved = value :: any
 ```
 
-* **Which members get `@throws`.** Only those whose failures are expected in normal operation:
-  DataStore, MessagingService, HttpService, MarketplaceService, TeleportService, and user/friend
-  lookups.
+* **The call.** The receiver and arguments are evaluated before `pcall`, so only the member's own
+  failure is caught; a call in an argument is saved in a local first. The function returns only
+  the first value, the one mooncake binds. The message is converted only where the error is used:
+  `?:`, `ok()` and `!!` don't convert it.
+* **Which members get `@throws`.** Only those whose failures are expected in normal operation, by
+  `bindings/overrides.toml`'s `[throws]` table and its hand-written signatures:
+  * DataStores (`mooncake.datastore.DataStoreError`): `GetAsync`, `SetAsync`, `UpdateAsync`,
+    `RemoveAsync` and `IncrementAsync` of `GlobalDataStore`, written by hand with `Unknown` for
+    `Variant` and without the `DataStoreKeyInfo` and option arguments, plus `ListKeysAsync`,
+    `ListVersionsAsync`, `RemoveVersionAsync` and `ListDataStoresAsync`.
+  * `HttpService` (`mooncake.http.HttpError`): `GetAsync` and `PostAsync` without headers, and
+    `JSONDecode`, written by hand. `JSONEncode` doesn't throw on valid input.
+  * Roblox's web services (`mooncake.service.ServiceError`): the user lookups of `Players`
+    (`GetNameFromUserIdAsync`, `GetUserIdFromNameAsync`, `GetFriendsAsync` and others),
+    `MarketplaceService`'s ownership checks, `TeleportService.TeleportAsync`, and
+    `MessagingService`'s `PublishAsync` and `SubscribeAsync`, written by hand.
 * **Misuse stays a panic.** An engine error caused by misuse, such as parenting to a locked
-  instance, isn't a `Result`.
+  instance or `GetDataStore` in an unpublished place, isn't a `Result`.
 * **Engine errors still contain strings.** Roblox reports them as text, so each engine error class
-  needs a residual `Other(code: Int?, message: String)` variant (Q32).
-* **The `fromMessage` mappers** live in a small generated support module that's emitted only when
-  used.
+  has a residual `Other(code: Int?, message: String)` variant (Q32). `DataStoreError`'s variants
+  follow the code ranges of Roblox's error codes: `Invalid` (100 to 199, retrying won't help),
+  `Throttled` (300 to 399, wait and retry), `Unavailable` (400 to 599, retry later) and `Other`.
+  `HttpError` has `Status(code, message)` for an `HTTP 404 (Not Found)` message, `Disabled` when
+  HTTP requests aren't enabled, and `Other`; `ServiceError` has `Status` and `Other`. Each variant
+  keeps the message.
+* **The compiler's own modules (Q89).** The error classes and their `fromMessage` mappers are
+  ordinary mooncake, in modules built into the compiler (`bindings/support/*.mc`): `mooncake.datastore`,
+  `mooncake.http` and `mooncake.service`. They're analyzed with every project and imported like any
+  module (`import mooncake.datastore.{DataStoreError, Throttled};`), and a module's Luau is written
+  only when an output requires it.
+* **Where they go (Q90).** In a `mooncake` folder of the output directory Rojo puts under
+  `ReplicatedStorage` (`out/shared/mooncake/datastore.luau` with `rojo init`'s layout, required as
+  `ReplicatedStorage.Shared.mooncake.datastore`), or in `[build] support` (§6.3). A source file
+  whose output would land in that folder, or whose module path starts with `mooncake`, is an error
+  (E0234). M12's runtime module goes there too.
+* **Parsing messages (Q91).** The prelude's `String` gains `toInt() -> Int?` and
+  `toNumber() -> Number?` (`tonumber`), which the mappers use and user code may too.
 
 ### 3.10 Execution contexts: server / client / shared (decided in Q21)
 
@@ -2023,10 +2099,11 @@ bindings/libraries.d.mc  (hand-written: the `task` library)
   prelude declares has a lowering.
 * **Namespaces aren't values.** `math` can only be used as `math.member`; namespace members resolve
   during name resolution, while member access on values waits for the checker.
-* **Throwing APIs (post-v1, with §3.9).** `overrides.toml` tags members whose failures are expected
-  in normal operation with `@throws(DataStoreError)` and similar. Their generated signatures return
-  `Result`. Until Results land, these members are omitted from the bindings rather than exposed as
-  calls that can throw.
+* **Throwing APIs (M11, §3.9).** `overrides.toml`'s `[throws]` table tags members whose failures
+  are expected in normal operation with the error class of one of the compiler's own modules:
+  `@throws(mooncake.datastore.DataStoreError)`. Calls of them return `Result`. DataStore,
+  `HttpService` and `MessagingService` members that use `Variant` are written by hand in
+  `[signatures]`, with `Unknown`.
 
 ---
 
@@ -2082,7 +2159,7 @@ source ─lexer→ tokens ─parser→ syntax tree (spans, error nodes)
   class and impl-block errors `E0501`–`E0599`; warnings use a `W` prefix in the same ranges
   (`W0101`: redundant parentheses). Every code has a tested explanation (§13.5).
 * **Features not lowered yet.** Code generation stops with an "isn't supported yet" error (not a
-  diagnostic code) at the first construct from a later milestone, such as `?` (M11). The checker
+  diagnostic code) at the first construct it doesn't lower yet, such as `?.` on a typed lookup. The checker
   gives such constructs type `{error}` without a diagnostic, so the rest of the file is still
   checked.
 * **Dependencies:** `ariadne`, `rowan`, `rustc-hash`, `smol_str`, `insta` (dev), `serde`/`serde_json`/`toml`,
@@ -2097,6 +2174,8 @@ name = "my-game"
 [build]
 src = "src"
 out = "out"
+# support = "out/shared/mooncake"   # the compiler's own modules (§3.9); by default `mooncake` in the
+#                                    # output tree Rojo puts under ReplicatedStorage
 
 [contexts]              # module-file contexts (§3.10); script files take theirs from the suffix
 server = ["src/server"]
@@ -2137,7 +2216,8 @@ files end up in the game, which requires need (§4.9).
   project whose files import each other (§3.13). It gets a `diagnostics` snapshot and a `luau`
   snapshot per file. The output is checked with luau-lsp under both solvers through a sourcemap
   built from the project's layout, and when its scripts have `// expect-output:` lines, they run
-  in path order with a small stand-in for `game`, `script` and `require`.
+  in path order with a small stand-in for `game`, `script` and `require`. The compiler's own
+  modules a project uses (§3.9) are placed, checked and run with it.
 * **Unit tests** cover lexer edge cases, exhaustiveness and LUB.
 
 ---
@@ -2165,7 +2245,7 @@ checks) and `cargo clippy -D warnings`. A pre-commit hook in `.githooks` enforce
 |---|---|
 | M9 | Lambdas + function types (carrying the `yields` effect), events/`Connect` in bindings (done) |
 | M10 | Imports between `.mc` files + user `.d.mc` declarations for hand-written Luau / Wally packages (Q23) + context import rules (done) |
-| M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) |
+| M11 | `Result`, `?`, `@from`, must-use; `@throws` engine bindings (§3.9) (done) |
 | M12 | Lifetimes: `Destroyable`, the must-own rule, `scope` blocks, `on`/`own`/`defer`, scoped classes, the `Scope` class and the runtime module (§3.14, Q78) |
 | M13 | Default and named arguments (Q25) |
 | M14+ | Concurrency (§11), typed remotes, Rojo instance tree, typed tags/attributes, engine-type extension (§10), generics, package-level and module-level visibility (O2) |
@@ -2186,7 +2266,8 @@ These are designed around but not built:
 * nested classes;
 * interface default methods and fields;
 * `enum class`, data classes, `as?`;
-* `Result` and `?` (§3.9). v1 has `panic` only, and leaves out the engine members that can throw;
+* `Result` and `?` (§3.9), which M11 added; user types implementing the failure operators wait
+  for traits;
 * extending engine types (§10);
 * scopes and owned lifetimes (§3.14);
 * concurrency and parallelism (§11);
@@ -2459,6 +2540,14 @@ let path = await pool.solve(req);
 | Q81 | Scopes: `scope { … }` ends when the block is left; `scope(until: e) { … }` outlives the block and ends when `e` is destroyed (or a `Player` leaves); `on`, `own` (a prefix expression returning its operand) and `defer` register on the innermost scope and clean up in reverse order; a lambda can't register on a `scope { … }` block; `on` alone may be used at a script's top level (§3.14) |
 | Q82 | `scoped class` and `scoped(until: e) class` give each object a scope created before the field phase; scoped classes implement `Destroyable` through the header, with a generated final `destroy`; subclasses are written `scoped` and share the scope (§3.14) |
 | Q83 | A runtime module (`Scope`), emitted only when used and required like a shared module, implements scopes; scoped classes hold it in `__scope` (§3.14) |
+| Q84 | `?`, `?.`, `?:` and `!!` follow one rule for "a value, or something that stops the computation", which `T?` (`nil`) and `Result<T, E>` (`Err`) implement; only the built-in types do until traits exist (§3.9) |
+| Q85 | `?` also works on nullables, returning `nil` from a function with a nullable result; in a lambda it returns from the lambda, whose result type must be known; function types may return results (§3.9) |
+| Q86 | Closes O1: `r?.m()` on a `Result` maps the value and keeps the error, as `?.` does on a nullable; a method returning a `Result` is flattened; `(r?).m()` propagates first (§3.9) |
+| Q87 | `Unknown` is usable in source files, and `is` narrows it to `Int`, `Number`, `String`, `Bool`, `Array<Unknown>` or `Map<String, Unknown>` (§3.9) |
+| Q88 | Engine members tagged `@throws(E)` run through `pcall` in a function, with only their own failure caught, and the message becomes an `E` through `E.fromMessage` where the error is used (§3.9) |
+| Q89 | The engine error classes live in modules built into the compiler (`mooncake.datastore`, `mooncake.http`, `mooncake.service`), analyzed with every project, imported like any module and written only when required (§3.9) |
+| Q90 | Those modules go in a `mooncake` folder of the output tree under `ReplicatedStorage`, or `[build] support`; source files can't take that folder or the `mooncake` module path (E0234) (§3.9, §6.3) |
+| Q91 | DataStore errors are `Invalid`, `Throttled`, `Unavailable` and `Other` by code range; HTTP errors `Status`, `Disabled` and `Other`; web service errors `Status` and `Other`; `String` gains `toInt()` and `toNumber()` (§3.9) |
 | — | Classes use Rust-style impl blocks (§3.5) |
 
 ### Open
@@ -2467,7 +2556,6 @@ These don't block v1, but each must be decided before the milestone named.
 
 | # | Question | Decide before |
 |---|---|---|
-| O1 | `r?.m()` on a `Result`: is it a safe call (`?.`), or `?` propagation followed by `.m()`? The lexer currently always produces the safe-call token `?.`, and a `Result` may be a method receiver (Q29). Options: give `?` propagation priority when the receiver is a `Result` (needs types, so the parser can't do it alone), require `(r?).m()`, or spell one of them differently. | M11 |
 | O2 | Visibility between file-private and `pub`. Today a helper that two files of one feature share must be `pub`, which shows it to the whole project, and to every other package once mooncake packages can depend on each other. Two levels to add: **package-level**, visible anywhere in the package (the files of one `mooncake.toml`) but not to packages that depend on it, like Kotlin's `internal` or Rust's `pub(crate)`; and **module-level**, visible within a directory of modules, like Rust's `pub(super)` and `pub(in path)` or Java's package-private. To decide: the spelling (`pub(package)` and `pub(module)`, or a keyword such as `internal`); which directory module-level means (the file's own, or a named ancestor); and how Q73 generalizes, presumably to "an item's signature names only types at least as visible as the item". Luau can't enforce any of it: every level is still exported in the module's returned table, and only the compiler checks it. | Packages depending on each other |
 | O3 | Does a panic that leaves a `scope { … }` block run its cleanup (§3.14)? Running it means wrapping the block in `pcall` (Luau can yield through it), rethrowing after cleanup, and carrying `return`, `break` and `continue` out of the protected function; not running it leaks the block's resources whenever a bug panics. `until` scopes and scoped objects aren't affected: they end later, not when a block is left. §11's cancellation will need the same `pcall` machinery. | M12 |
 

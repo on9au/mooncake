@@ -2951,7 +2951,7 @@
         @thread_safety(Unsafe) fn GetGlobalDataStore() -> DataStore?;
         @thread_safety(Unsafe) fn GetOrderedDataStore(name: String, scope_: String = "global") -> OrderedDataStore?;
         @thread_safety(Unsafe) fn GetRequestBudgetForRequestType(requestType: Enum.DataStoreRequestType) -> Int;
-        @yields @thread_safety(Unsafe) fn ListDataStoresAsync(prefix: String = "", pageSize: Int = 0, cursor: String = "") -> DataStoreListingPages?;
+        @yields @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn ListDataStoresAsync(prefix: String = "", pageSize: Int = 0, cursor: String = "") -> DataStoreListingPages?;
         @thread_safety(Unsafe) fn SetRateLimitForRequestType(requestType: Enum.DataStoreRequestType, baseLimit: Int, perPlayerLimit: Int);
         // Skipped: AutomaticRetry (needs a security level),
         // LegacyNamingScheme (needs a security level).
@@ -3602,15 +3602,18 @@
     }
 
     class GlobalDataStore : Instance {
-        // Skipped: BatchGetAsync (unbound type), GetAsync (unbound type),
-        // IncrementAsync (unbound type), OnUpdate (function type), RemoveAsync (unbound type),
-        // SetAsync (unbound type), UpdateAsync (function type).
+        @yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn GetAsync(key: String) -> Unknown;
+        @yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn IncrementAsync(key: String, delta: Int = 1) -> Int;
+        @yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn RemoveAsync(key: String) -> Unknown;
+        @yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn SetAsync(key: String, value: Unknown);
+        @yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn UpdateAsync(key: String, transform: fn(Unknown) -> Unknown) -> Unknown;
+        // Skipped: BatchGetAsync (unbound type), OnUpdate (function type).
     }
 
     class DataStore : GlobalDataStore {
-        @yields @thread_safety(Unsafe) fn ListKeysAsync(prefix: String = "", pageSize: Int = 0, cursor: String = "", excludeDeleted: Bool = false) -> DataStoreKeyPages?;
-        @yields @thread_safety(Unsafe) fn ListVersionsAsync(key: String, sortDirection: Enum.SortDirection? = nil, minDate: Int = 0, maxDate: Int = 0, pageSize: Int = 0) -> DataStoreVersionPages?;
-        @deprecated @yields @thread_safety(Unsafe) fn RemoveVersionAsync(key: String, version: String);
+        @yields @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn ListKeysAsync(prefix: String = "", pageSize: Int = 0, cursor: String = "", excludeDeleted: Bool = false) -> DataStoreKeyPages?;
+        @yields @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn ListVersionsAsync(key: String, sortDirection: Enum.SortDirection? = nil, minDate: Int = 0, maxDate: Int = 0, pageSize: Int = 0) -> DataStoreVersionPages?;
+        @deprecated @yields @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn RemoveVersionAsync(key: String, version: String);
         // Skipped: GetVersionAsync (unbound type), GetVersionAtTimeAsync (unbound type).
     }
 
@@ -4413,14 +4416,17 @@
 
     @service class HttpService : Instance {
         @thread_safety(Safe) fn GenerateGUID(wrapInCurlyBraces: Bool = true) -> String;
+        @yields @context(server) @throws(mooncake.http.HttpError) @thread_safety(Unsafe) fn GetAsync(url: String, nocache: Bool = false) -> String;
         @thread_safety(ReadSafe) let HttpEnabled: Bool;
+        @throws(mooncake.http.HttpError) @thread_safety(Safe) fn JSONDecode(input: String) -> Unknown;
+        @thread_safety(Safe) fn JSONEncode(input: Unknown) -> String;
+        @yields @context(server) @throws(mooncake.http.HttpError) @thread_safety(Unsafe) fn PostAsync(url: String, body: String, contentType: Enum.HttpContentType? = nil, compress: Bool = false) -> String;
         @thread_safety(Safe) fn UrlEncode(input: String) -> String;
         // Skipped: CreateWebStreamClient (unbound type),
-        // CreateWebStreamClientInternal (needs a security level), GetAsync (unbound type),
+        // CreateWebStreamClientInternal (needs a security level),
         // GetHttpEnabled (needs a security level), GetSecret (unbound data type),
-        // GetUserAgent (needs a security level), JSONDecode (unbound type),
-        // JSONDecodeAsync (needs a security level), JSONEncode (unbound type),
-        // JSONEncodeAsync (needs a security level), PostAsync (unbound type),
+        // GetUserAgent (needs a security level), JSONDecodeAsync (needs a security level),
+        // JSONEncodeAsync (needs a security level),
         // RequestAccessTokenScopesAsync (needs a security level), RequestAsync (unbound type),
         // RequestInternal (needs a security level), SetHttpEnabled (needs a security level).
     }
@@ -5225,12 +5231,12 @@
 
     @service class MarketplaceService : Instance {
         @yields @thread_safety(Unsafe) fn CanUsersTransferRobuxAsync(sender: Player, receiverUser: User) -> Enum.RobuxTransferEligibility;
-        @yields @thread_safety(Unsafe) fn GetDeveloperProductsAsync() -> Instance?;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn GetDeveloperProductsAsync() -> Instance?;
         @thread_safety(Unsafe) fn OpenShop(player: Player);
         @deprecated @yields @thread_safety(Unsafe) fn PlayerOwnsAsset(player: Instance, assetId: Int) -> Bool;
-        @yields @thread_safety(Unsafe) fn PlayerOwnsAssetAsync(player: Instance, assetId: Int) -> Bool;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn PlayerOwnsAssetAsync(player: Instance, assetId: Int) -> Bool;
         @deprecated @yields @thread_safety(Unsafe) fn PlayerOwnsBundle(player: Player, bundleId: Int) -> Bool;
-        @yields @thread_safety(Unsafe) fn PlayerOwnsBundleAsync(player: Player, bundleId: Int) -> Bool;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn PlayerOwnsBundleAsync(player: Player, bundleId: Int) -> Bool;
         @thread_safety(Unsafe) let PromptBulkPurchaseFinished: Signal<Instance, Enum.MarketplaceBulkPurchasePromptStatus, Map<String, Unknown>>;
         @thread_safety(Unsafe) fn PromptBundlePurchase(player: Instance, bundleId: Int);
         @thread_safety(Unsafe) let PromptBundlePurchaseFinished: Signal<Instance, Number, Bool>;
@@ -5249,7 +5255,7 @@
         @thread_safety(Unsafe) fn PromptSubscriptionPurchase(user: Player, subscriptionId: String);
         @thread_safety(Unsafe) let PromptSubscriptionPurchaseFinished: Signal<Player, String, Bool>;
         @thread_safety(Unsafe) fn PromptVIPServerPurchase(player: Player);
-        @yields @thread_safety(Unsafe) fn UserOwnsGamePassAsync(userId: User, gamePassId: Int) -> Bool;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn UserOwnsGamePassAsync(userId: User, gamePassId: Int) -> Bool;
         // Skipped: BindReceiptHandler (function type), ClearProductInfoCaches (needs a security level),
         // ClientLuaDialogRequested (needs a security level),
         // ClientPurchaseSuccess (needs a security level),
@@ -5445,7 +5451,8 @@
     }
 
     @service class MessagingService : Instance {
-        // Skipped: PublishAsync (unbound type), SubscribeAsync (function type).
+        @yields @context(server) @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn PublishAsync(topic: String, message: Unknown);
+        @yields @context(server) @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn SubscribeAsync(topic: String, callback: fn(Unknown)) -> Connection;
     }
 
     class MetaBreakpoint : Instance {
@@ -6627,19 +6634,19 @@
         @deprecated @yields @thread_safety(Unsafe) fn CreateHumanoidModelFromDescription(description: HumanoidDescription, rigType: Enum.HumanoidRigType, assetTypeVerification: Enum.AssetTypeVerification? = nil) -> Model?;
         @yields @thread_safety(Unsafe) fn CreateHumanoidModelFromDescriptionAsync(description: HumanoidDescription, rigType: Enum.HumanoidRigType, assetTypeVerification: Enum.AssetTypeVerification? = nil) -> Model?;
         @deprecated @yields @thread_safety(Unsafe) fn CreateHumanoidModelFromUserId(userId: User) -> Model?;
-        @yields @thread_safety(Unsafe) fn CreateHumanoidModelFromUserIdAsync(userId: User) -> Model?;
-        @yields @thread_safety(Unsafe) fn GetBanHistoryAsync(userId: User) -> BanHistoryPages?;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn CreateHumanoidModelFromUserIdAsync(userId: User) -> Model?;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn GetBanHistoryAsync(userId: User) -> BanHistoryPages?;
         @deprecated @yields @thread_safety(Unsafe) fn GetCharacterAppearanceAsync(userId: User) -> Model?;
-        @yields @thread_safety(Unsafe) fn GetFriendsAsync(userId: User) -> FriendPages?;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn GetFriendsAsync(userId: User) -> FriendPages?;
         @deprecated @yields @thread_safety(Unsafe) fn GetHumanoidDescriptionFromOutfitId(outfitId: Int) -> HumanoidDescription?;
         @yields @thread_safety(Unsafe) fn GetHumanoidDescriptionFromOutfitIdAsync(outfitId: Int) -> HumanoidDescription?;
         @deprecated @yields @thread_safety(Unsafe) fn GetHumanoidDescriptionFromUserId(userId: User) -> HumanoidDescription?;
-        @yields @thread_safety(Unsafe) fn GetHumanoidDescriptionFromUserIdAsync(userId: User) -> HumanoidDescription?;
-        @yields @thread_safety(Unsafe) fn GetNameFromUserIdAsync(userId: User) -> String;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn GetHumanoidDescriptionFromUserIdAsync(userId: User) -> HumanoidDescription?;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn GetNameFromUserIdAsync(userId: User) -> String;
         @thread_safety(Safe) fn GetPlayerByUserId(userId: User) -> Player?;
         @thread_safety(Unsafe) fn GetPlayerFromCharacter(character: Model) -> Player?;
         @thread_safety(Safe) fn GetPlayers() -> Array<Player>;
-        @yields @thread_safety(Unsafe) fn GetUserIdFromNameAsync(userName: String) -> Int;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn GetUserIdFromNameAsync(userName: String) -> Int;
         @context(client) @thread_safety(ReadSafe) let LocalPlayer: Player;
         @thread_safety(ReadSafe) let MaxPlayers: Int;
         @deprecated @thread_safety(ReadSafe) let NumPlayers: Int;
@@ -8427,7 +8434,7 @@
         @thread_safety(Unsafe) let LocalPlayerArrivedFromTeleport: Signal<Player, Unknown>;
         @yields @thread_safety(Unsafe) fn PromptExperienceDetailsAsync(player: Player, universeId: Int) -> Enum.PromptExperienceDetailsResult;
         @thread_safety(Unsafe) fn SetTeleportGui(gui: Instance);
-        @yields @thread_safety(Unsafe) fn TeleportAsync(placeId: Int, players: Array<Instance>, teleportOptions: Instance? = nil) -> Instance?;
+        @yields @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn TeleportAsync(placeId: Int, players: Array<Instance>, teleportOptions: Instance? = nil) -> Instance?;
         @thread_safety(Unsafe) let TeleportInitFailed: Signal<Player, Enum.TeleportResult, String, Number, TeleportOptions>;
         // Skipped: Block (needs a security level), GetLocalPlayerTeleportData (unbound type),
         // GetPlayerPlaceInstanceAsync (unbound type), GetTeleportSetting (unbound type),
@@ -10968,6 +10975,14 @@
             static let Center: HorizontalAlignment;
             static let Left: HorizontalAlignment;
             static let Right: HorizontalAlignment;
+        }
+
+        class HttpContentType {
+            static let ApplicationJson: HttpContentType;
+            static let ApplicationXml: HttpContentType;
+            static let ApplicationUrlEncoded: HttpContentType;
+            static let TextPlain: HttpContentType;
+            static let TextXml: HttpContentType;
         }
 
         class HumanoidCollisionType {

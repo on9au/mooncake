@@ -123,8 +123,8 @@ fn unsupported_features_are_reported_with_their_location() {
     let root = project(
         "unsupported",
         &[(
-            "src/try.mc",
-            "fn one() -> Int {\n    1\n}\n\nfn two() -> Int {\n    one()?\n}\n",
+            "src/lookup.mc",
+            "fn head(model: Model?) -> Part? {\n    model?.findChild::<Part>(\"Head\")\n}\n",
         )],
     );
     let out = mooncake(&root, &["build"]);
@@ -132,7 +132,8 @@ fn unsupported_features_are_reported_with_their_location() {
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert!(
         stderr.starts_with(
-            "error: src/try.mc:6:5: `?` operators aren't supported by code generation yet\n"
+            "error: src/lookup.mc:2:5: `?.` on a typed lookup aren't supported by code generation \
+             yet\n"
         ),
         "{stderr}"
     );
@@ -181,4 +182,32 @@ fn modules_take_their_context_from_the_manifest() {
     assert!(stderr.contains("src/shared/names.mc:2:13"), "{stderr}");
     assert!(!stderr.contains("src/client/hud.mc"), "{stderr}");
     assert!(root.join("out/client/hud.luau").exists());
+}
+
+#[test]
+fn the_compilers_modules_are_written_only_when_used() {
+    let used = project(
+        "support_used",
+        &[(
+            "src/server/save.server.mc",
+            "fn save(store: DataStore) yields {\n    let r = await store.SetAsync(\"k\", 1);\n    \
+             if r is Err { print(\"not saved\"); }\n}\n",
+        )],
+    );
+    let out = mooncake(&used, &["build"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(used.join("out/shared/mooncake/datastore.luau").exists());
+    assert!(!used.join("out/shared/mooncake/http.luau").exists());
+
+    let unused = project(
+        "support_unused",
+        &[("src/server/main.server.mc", "print(1);\n")],
+    );
+    let out = mooncake(&unused, &["build"]);
+    assert!(out.status.success());
+    assert!(!unused.join("out/shared/mooncake").exists());
 }

@@ -1,8 +1,9 @@
 // The prelude: the built-in types and functions every mooncake file can use (DESIGN.md §5).
 //
 // The compiler knows the classes below by name: `Int`, `Number`, `String`, `Bool`, `Unit`,
-// `Never`, `Unknown`, `Array`, `MutArray`, `Map` and `MutMap`. It also knows every method declared
-// on them, because each one lowers to its own Luau code. Positions are 0-based.
+// `Never`, `Unknown`, `Array`, `MutArray`, `Map`, `MutMap`, `Result`, `Ok` and `Err`. It also
+// knows every method declared on them, because each one lowers to its own Luau code. Positions
+// are 0-based.
 
 /// The type of a function that returns nothing.
 extern class Unit {}
@@ -10,8 +11,25 @@ extern class Unit {}
 /// The type of an expression that never produces a value: `return`, `break`, `panic(…)`.
 extern class Never {}
 
-/// Any value. Only declaration files may use it.
+/// Any value, such as one loaded from a DataStore. `is` tests narrow it: `if v is Int { … }`.
 extern class Unknown {}
+
+/// The outcome of something that can fail in normal operation: a value of type `T`, or an error
+/// of type `E`, which must be a sealed class. `?` passes an error on to the caller.
+extern class Result<T, E> {
+    /// The value, or `nil` for an error.
+    fn ok() -> T?;
+    /// The value, or `default` for an error.
+    fn unwrapOr(default: T) -> T;
+    /// The value. An error is a bug here: it stops with `message`.
+    fn expect(message: String) -> T;
+}
+
+/// A successful `Result`: `Ok(value)` makes one, and `r is Ok` tests for one.
+extern class Ok {}
+
+/// A failed `Result`: `Err(error)` makes one, and `r is Err` tests for one.
+extern class Err {}
 
 /// `true` or `false`.
 extern class Bool {}
@@ -53,6 +71,10 @@ extern class String {
     fn rep(n: Int) -> String;
     /// The pieces between occurrences of `separator`.
     fn split(separator: String) -> MutArray<String>;
+    /// The integer the text spells, or `nil` when it isn't one: `"42".toInt()`.
+    fn toInt() -> Int?;
+    /// The number the text spells, or `nil` when it isn't one: `"2.5".toNumber()`.
+    fn toNumber() -> Number?;
 }
 
 /// A read-only view of a dense list.

@@ -98,7 +98,7 @@ fn matches_prefix(label: &str, prefix: &str) -> bool {
 }
 
 impl Ctx<'_> {
-    /// The members of the receiver ending at the `.` at `dot`.
+    /// The members of the receiver ending at the `.` (or `?.`) at `dot`.
     fn member_completions(&self, dot: u32) -> Vec<Completion> {
         let hir = self.hir();
         // The receiver: the largest expression ending at the dot.
@@ -106,13 +106,14 @@ impl Ctx<'_> {
         for (body_id, body) in hir.bodies() {
             for (expr_id, expr) in body.exprs() {
                 let span = expr.span;
-                // Only whitespace may come between the receiver and the dot.
+                // Only whitespace, or the `?` of `?.`, may come between the receiver and the dot.
                 if span.file() != self.fa.file
                     || span.end() > dot
                     || matches!(expr.kind, ExprKind::Missing)
-                    || !self.text()[span.end() as usize..dot as usize]
-                        .trim()
-                        .is_empty()
+                    || !matches!(
+                        self.text()[span.end() as usize..dot as usize].trim(),
+                        "" | "?"
+                    )
                 {
                     continue;
                 }
@@ -124,9 +125,10 @@ impl Ctx<'_> {
                 }
             }
         }
-        let Some((body_id, expr_id, _)) = receiver else {
+        let Some((body_id, expr_id, span)) = receiver else {
             return Vec::new();
         };
+        let safe = self.text()[span.end() as usize..dot as usize].trim() == "?";
         let expr = hir.body(body_id).expr(expr_id);
         // A namespace or a class used as a path: its static members.
         if let ExprKind::Path {
@@ -150,8 +152,29 @@ impl Ctx<'_> {
         let Some(types) = self.typeck().body(body_id) else {
             return Vec::new();
         };
-        let ty = self.typeck().tcx.non_null(types.expr(expr_id));
-        self.instance_members(ty)
+        let tcx = &self.typeck().tcx;
+        let ty = types.expr(expr_id);
+        match tcx.result_sides(ty) {
+            // `r?.` reaches the value's members.
+            Some((ok, _)) if safe => self.instance_members(tcx.non_null(ok)),
+            Some((ok, err)) => {
+                let mut items = self.instance_members(ty);
+                let show = |ty| tcx.display(hir, ty);
+                for (name, side, case) in [("value", ok, "Ok"), ("error", err, "Err")] {
+                    if side != tcx.unit && side != tcx.never {
+                        items.push(Completion {
+                            label: name.to_owned(),
+                            kind: CompletionKind::Field,
+                            detail: Some(format!("{name}: {}", show(side))),
+                            docs: Some(format!("Once the result is known to be `{case}`.")),
+                            deprecated: false,
+                        });
+                    }
+                }
+                items
+            }
+            None => self.instance_members(tcx.non_null(ty)),
+        }
     }
 
     fn is_service(&self, class: DefId) -> bool {
@@ -171,6 +194,7 @@ impl Ctx<'_> {
             TyKind::MutArray(_) => [lang.mut_array, lang.array].into_iter().flatten().collect(),
             TyKind::Map(..) => lang.map.into_iter().collect(),
             TyKind::MutMap(..) => [lang.mut_map, lang.map].into_iter().flatten().collect(),
+            TyKind::Result { .. } => lang.result.into_iter().collect(),
             _ => Vec::new(),
         };
         let mut out = Vec::new();

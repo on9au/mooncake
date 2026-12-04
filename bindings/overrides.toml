@@ -39,6 +39,40 @@ client = ["Players.LocalPlayer"]
 "Players.GetPlayers" = "@thread_safety(Safe) fn GetPlayers() -> Array<Player>;"
 # Without the optional timeout, `WaitForChild` waits for ever and never returns nil.
 "Instance.WaitForChild" = "@yields @thread_safety(Unsafe) fn WaitForChild(childName: String) -> Instance;"
+# DataStores hold `Variant`s, which are `Unknown` here. `GetAsync`, `RemoveAsync` and
+# `UpdateAsync` also return a `DataStoreKeyInfo`, which is left out, as are the options.
+"GlobalDataStore.GetAsync" = "@yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn GetAsync(key: String) -> Unknown;"
+"GlobalDataStore.SetAsync" = "@yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn SetAsync(key: String, value: Unknown);"
+"GlobalDataStore.UpdateAsync" = "@yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn UpdateAsync(key: String, transform: fn(Unknown) -> Unknown) -> Unknown;"
+"GlobalDataStore.RemoveAsync" = "@yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn RemoveAsync(key: String) -> Unknown;"
+"GlobalDataStore.IncrementAsync" = "@yields @context(server) @throws(mooncake.datastore.DataStoreError) @thread_safety(Unsafe) fn IncrementAsync(key: String, delta: Int = 1) -> Int;"
+# Requests leave out the headers; JSON is `Unknown` on the mooncake side.
+"HttpService.GetAsync" = "@yields @context(server) @throws(mooncake.http.HttpError) @thread_safety(Unsafe) fn GetAsync(url: String, nocache: Bool = false) -> String;"
+"HttpService.PostAsync" = "@yields @context(server) @throws(mooncake.http.HttpError) @thread_safety(Unsafe) fn PostAsync(url: String, body: String, contentType: Enum.HttpContentType? = nil, compress: Bool = false) -> String;"
+"HttpService.JSONDecode" = "@throws(mooncake.http.HttpError) @thread_safety(Safe) fn JSONDecode(input: String) -> Unknown;"
+"HttpService.JSONEncode" = "@thread_safety(Safe) fn JSONEncode(input: Unknown) -> String;"
+# A message is any `Variant`; a subscriber gets a table with `Data` and `Sent`.
+"MessagingService.PublishAsync" = "@yields @context(server) @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn PublishAsync(topic: String, message: Unknown);"
+"MessagingService.SubscribeAsync" = "@yields @context(server) @throws(mooncake.service.ServiceError) @thread_safety(Unsafe) fn SubscribeAsync(topic: String, callback: fn(Unknown)) -> Connection;"
+
+# Members whose failures are expected in normal operation (DESIGN.md §3.9). Each returns a
+# `Result` with the error class named here, from one of the compiler's own modules.
+[throws]
+"DataStoreService.ListDataStoresAsync" = "mooncake.datastore.DataStoreError"
+"DataStore.ListKeysAsync" = "mooncake.datastore.DataStoreError"
+"DataStore.ListVersionsAsync" = "mooncake.datastore.DataStoreError"
+"DataStore.RemoveVersionAsync" = "mooncake.datastore.DataStoreError"
+"MarketplaceService.GetDeveloperProductsAsync" = "mooncake.service.ServiceError"
+"MarketplaceService.PlayerOwnsAssetAsync" = "mooncake.service.ServiceError"
+"MarketplaceService.PlayerOwnsBundleAsync" = "mooncake.service.ServiceError"
+"MarketplaceService.UserOwnsGamePassAsync" = "mooncake.service.ServiceError"
+"Players.CreateHumanoidModelFromUserIdAsync" = "mooncake.service.ServiceError"
+"Players.GetBanHistoryAsync" = "mooncake.service.ServiceError"
+"Players.GetFriendsAsync" = "mooncake.service.ServiceError"
+"Players.GetHumanoidDescriptionFromUserIdAsync" = "mooncake.service.ServiceError"
+"Players.GetNameFromUserIdAsync" = "mooncake.service.ServiceError"
+"Players.GetUserIdFromNameAsync" = "mooncake.service.ServiceError"
+"TeleportService.TeleportAsync" = "mooncake.service.ServiceError"
 
 # Members added to a class.
 [extra]

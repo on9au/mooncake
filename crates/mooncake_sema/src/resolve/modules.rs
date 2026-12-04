@@ -10,10 +10,11 @@ use super::{Resolver, Scope, name_of, token_span};
 use crate::check::Context;
 use crate::codes::{
     DUPLICATE_DEFINITION, IMPORT_CONTEXT, IMPORT_CYCLE, MISSING_LUAU, MODULE_ATTRIBUTE,
-    PRIVATE_ITEM, SHADOWS_BUILTIN, UNKNOWN_MODULE, UNPLACED_MODULE,
+    PRIVATE_ITEM, RESERVED_MODULE, SHADOWS_BUILTIN, UNKNOWN_MODULE, UNPLACED_MODULE,
 };
 use crate::hir::{
-    AttrArg, Def, DefId, DefKind, FileRole, Import, Literal, Location, NamespaceDef, Visibility,
+    AttrArg, Def, DefId, DefKind, FileRole, Import, Literal, Location, NamespaceDef, SUPPORT_ROOT,
+    Visibility,
 };
 
 /// One import between two files, for the cycle check.
@@ -37,18 +38,68 @@ impl Resolver<'_> {
         self.check_cycles(&edges);
     }
 
+    /// Reports a file whose module path or place in the game belongs to the compiler's own
+    /// modules (`mooncake.datastore`, and its Luau under the shared tree's `mooncake` folder),
+    /// and returns whether it did.
+    fn takes_support_place(&mut self, file: FileId, input: &super::FileInput) -> bool {
+        let reserved_path = input
+            .module
+            .as_ref()
+            .is_some_and(|path| path.first().is_some_and(|first| first == SUPPORT_ROOT));
+        let reserved_place = input.location.as_ref().is_some_and(|here| {
+            self.inputs
+                .values()
+                .filter(|other| other.support)
+                .any(|support| {
+                    support.location.as_ref().is_some_and(|there| {
+                        let folder = &there.path[..there.path.len().saturating_sub(1)];
+                        here.path.len() > folder.len() && here.path.starts_with(folder)
+                    })
+                })
+        });
+        if !reserved_path && !reserved_place {
+            return false;
+        }
+        let span = Span::new(file, 0..0);
+        let what = if reserved_path {
+            format!("the module path `{SUPPORT_ROOT}`")
+        } else {
+            format!("the `{SUPPORT_ROOT}` folder its output would go in")
+        };
+        self.error(
+            Diagnostic::error(
+                RESERVED_MODULE,
+                span,
+                format!("{what} is reserved for the compiler's own modules"),
+            )
+            .with_label(span, "this file can't be imported")
+            .with_help(format!(
+                "move the file out of the `{SUPPORT_ROOT}` directory"
+            )),
+        );
+        true
+    }
+
     /// Fills in the module table and each file's module path and location.
     fn register_modules(&mut self, files: &[(FileId, FileRole, ast::SourceFile)]) {
         for (file, role, root) in files {
             let input = self.inputs[file].clone();
             let mut location = input.location.clone();
             if *role == FileRole::Declaration && input.module.is_some() {
-                location =
-                    self.declaration_location(*file, root, input.location, input.luau_beside);
+                location = self.declaration_location(
+                    *file,
+                    root,
+                    input.location.clone(),
+                    input.luau_beside,
+                );
             }
             if let Some(hir_file) = self.hir.files_mut().iter_mut().find(|f| f.file == *file) {
                 hir_file.module.clone_from(&input.module);
                 hir_file.location = location;
+                hir_file.support = input.support;
+            }
+            if !input.support && self.takes_support_place(*file, &input) {
+                continue;
             }
             let Some(path) = input.module else {
                 continue;

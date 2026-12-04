@@ -19,8 +19,22 @@ impl BodyChecker<'_, '_> {
             return a;
         }
         let lhs_span = self.span(lhs);
-        self.warn_never_nil(a, lhs_span, "?:");
-        let inner = self.cx.tcx.non_null(a);
+        // On a `Result`, the right side stands in for an error (§3.9).
+        let result = self.cx.tcx.result_sides(a);
+        let inner = match result {
+            Some((ok, _)) => {
+                if self.mapped_value(lhs, ok).is_none() {
+                    self.expr(rhs, Expect::Infer);
+                    return self.cx.tcx.error;
+                }
+                ok
+            }
+            None => {
+                self.warn_never_nil(a, lhs_span, "?:");
+                self.cx.tcx.non_null(a)
+            }
+        };
+        let may_fail = result.is_some() || self.cx.tcx.is_nullable(a);
         if let Expect::Has(expected) = expect {
             self.coerce(inner, expected, lhs_span);
         }
@@ -32,7 +46,7 @@ impl BodyChecker<'_, '_> {
             Expect::Infer | Expect::Discard => Expect::Infer,
         };
         let b = self.expr(rhs, rhs_expect);
-        if !self.cx.tcx.is_nullable(a) {
+        if !may_fail {
             // The right side never runs, so it changes nothing.
             self.facts = entry;
             return inner;
@@ -43,7 +57,11 @@ impl BodyChecker<'_, '_> {
             if let Some((place, declared)) = self.place_of(lhs) {
                 let visible = matches!(place, Place::Local(_))
                     && self.divergence(rhs, b) == Some(Visibility::Visible);
-                self.narrow(place, declared, inner, visible);
+                let narrowed = match result {
+                    Some((ok, _)) => self.cx.tcx.result(ok, self.cx.tcx.never),
+                    None => inner,
+                };
+                self.narrow(place, declared, narrowed, visible);
             }
             return inner;
         }
@@ -81,6 +99,14 @@ impl BodyChecker<'_, '_> {
         let a = self.expr(inner, Expect::Infer);
         if self.is_error(a) || self.is_never(a) {
             return a;
+        }
+        // On a `Result`, `!!` panics on an error (Q62), and a local is `Ok` afterwards.
+        if let Some((ok, _)) = self.cx.tcx.result_sides(a) {
+            if let Some((place, declared)) = self.place_of(inner) {
+                let narrowed = self.cx.tcx.result(ok, self.cx.tcx.never);
+                self.narrow(place, declared, narrowed, true);
+            }
+            return ok;
         }
         self.warn_never_nil(a, self.span(inner), "!!");
         let non_null = self.cx.tcx.non_null(a);

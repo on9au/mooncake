@@ -22,3 +22,9 @@ local tmp2 = string.find(s, "xyz", 1, true)
 print(tmp3, if tmp2 ~= nil then tmp2 - 1 else nil, string.find(s, "lo, ", 1, true) ~= nil)
 print(string.rep("ab", 3), #string.split("a,b,c", ","))
 print("apple" < "banana", "b" >= "a", s == "Hello, world")
+local tmp4 = tonumber("42")
+local tmp6 = (if tmp4 ~= nil and tmp4 % 1 == 0 then tmp4 else nil) or -1
+local tmp5 = tonumber("4.5")
+local tmp8 = (if tmp5 ~= nil and tmp5 % 1 == 0 then tmp5 else nil) or -1
+local tmp7 = tonumber("x")
+print(tmp6, tmp8, (if tmp7 ~= nil and tmp7 % 1 == 0 then tmp7 else nil) or -1, tonumber("4.5") or -1)

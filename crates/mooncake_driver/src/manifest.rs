@@ -40,6 +40,9 @@ pub struct Build {
     pub src: PathBuf,
     /// The output directory, `out` by default.
     pub out: PathBuf,
+    /// Where the compiler's own modules are written, such as `mooncake.datastore`. By default,
+    /// a `mooncake` folder in the output directory Rojo puts under `ReplicatedStorage`.
+    pub support: Option<PathBuf>,
 }
 
 impl Default for Build {
@@ -47,6 +50,7 @@ impl Default for Build {
         Self {
             src: PathBuf::from("src"),
             out: PathBuf::from("out"),
+            support: None,
         }
     }
 }

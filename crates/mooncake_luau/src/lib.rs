@@ -26,6 +26,8 @@ pub struct LuauFile {
     pub code: String,
     /// Where each part of `code` came from.
     pub source_map: SourceMap,
+    /// The other files it requires, sorted.
+    pub requires: Vec<FileId>,
 }
 
 /// The file uses a language feature that code generation doesn't support yet.
@@ -56,7 +58,7 @@ pub fn lower(
     file: FileId,
     options: LowerOptions,
 ) -> Result<LuauFile, Unsupported> {
-    let stmts = lower::lower_file(db, hir, typeck, file)?;
+    let (stmts, requires) = lower::lower_file(db, hir, typeck, file)?;
     let name = db.name(file);
     let comment_name = options
         .line_comments
@@ -75,5 +77,6 @@ pub fn lower(
     Ok(LuauFile {
         code,
         source_map: SourceMap::new(mappings),
+        requires,
     })
 }

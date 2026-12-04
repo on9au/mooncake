@@ -62,7 +62,24 @@ pub struct Hir {
     pub lang: LangItems,
 }
 
+/// The first segment of the compiler's own modules' paths: `mooncake.datastore`.
+pub const SUPPORT_ROOT: &str = "mooncake";
+
 impl Hir {
+    /// The item `path` names: a module path followed by the item's name, such as
+    /// `["mooncake", "datastore", "DataStoreError"]`.
+    pub fn item_at(&self, path: &[String]) -> Option<DefId> {
+        let (name, module) = path.split_last()?;
+        let file = self
+            .files()
+            .iter()
+            .find(|file| file.module.as_deref() == Some(module))?;
+        file.items
+            .iter()
+            .copied()
+            .find(|&item| &self.def(item).name == name)
+    }
+
     /// The forms of a function: itself, or every overload declared with its name (only
     /// declaration files declare overloads).
     pub fn overloads(&self, def: DefId) -> Vec<DefId> {
@@ -204,12 +221,18 @@ pub struct LangItems {
     pub bool: Option<DefId>,
     pub unit: Option<DefId>,
     pub never: Option<DefId>,
-    /// `Unknown`, which only declaration files may use.
+    /// `Unknown`, any value; `is` tests narrow it.
     pub unknown: Option<DefId>,
     pub array: Option<DefId>,
     pub mut_array: Option<DefId>,
     pub map: Option<DefId>,
     pub mut_map: Option<DefId>,
+    /// `Result<T, E>` (§3.9).
+    pub result: Option<DefId>,
+    /// `Ok`, which makes and tests for a successful `Result`.
+    pub ok: Option<DefId>,
+    /// `Err`, which makes and tests for a failed `Result`.
+    pub err: Option<DefId>,
     /// The `panic` function, which lowers to Luau `error`.
     pub panic: Option<DefId>,
 }
@@ -269,6 +292,8 @@ pub struct FileHir {
     pub location: Option<Location>,
     /// Its imports, in source order.
     pub imports: Vec<Import>,
+    /// Whether it's one of the compiler's own modules, such as `mooncake.datastore`.
+    pub support: bool,
 }
 
 /// Where a file's Luau sits in the game (§4.9).
@@ -661,6 +686,19 @@ pub enum TypeRef {
         /// Where the type was expected.
         span: Span,
     },
+}
+
+impl TypeRef {
+    /// The span of the whole type.
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Path { span, .. }
+            | Self::Nullable { span, .. }
+            | Self::Fn { span, .. }
+            | Self::Spread { span, .. }
+            | Self::Error { span } => *span,
+        }
+    }
 }
 
 /// The code of a function, constructor or script.

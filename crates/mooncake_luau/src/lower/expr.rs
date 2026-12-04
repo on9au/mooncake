@@ -3,7 +3,7 @@
 use mooncake_sema::hir::{
     BinaryOp, DefKind, ExprId, ExprKind, Literal, Origin, Res, StmtKind, StrPart, UnaryOp, WhenCond,
 };
-use mooncake_sema::{CallRes, TestSite};
+use mooncake_sema::{Builtin, CallRes, TestKind, TestSite};
 use mooncake_span::Span;
 
 use super::nullable::SafeMethod;
@@ -17,9 +17,10 @@ use crate::ast::{
 pub(super) struct Arm {
     /// The condition and the statements that compute it; `None` for `else`.
     pub(super) cond: Option<(Block, Expr)>,
-    /// The statements of the arm's body and its value.
+    /// The statements of the arm's body and its value. A `Result` arm has sent its two values
+    /// to the chain's destination already, and has no value here.
     pub(super) body: Block,
-    pub(super) value: Expr,
+    pub(super) value: Option<Expr>,
 }
 
 impl BodyLowerer<'_, '_> {
@@ -52,6 +53,25 @@ impl BodyLowerer<'_, '_> {
     /// Lowers an expression and sends its value to `dest`.
     pub(crate) fn lower_to(&mut self, expr: ExprId, dest: &Dest, out: &mut Block) -> Result<()> {
         let body = self.body;
+        // A `Result` is two values; blocks, chains and jumps pass `dest` on below.
+        if self.is_result(expr)
+            && !matches!(
+                &body.expr(expr).kind,
+                ExprKind::Block { .. }
+                    | ExprKind::If { .. }
+                    | ExprKind::When { .. }
+                    | ExprKind::Specialize { .. }
+                    | ExprKind::Return(_)
+                    | ExprKind::Break
+                    | ExprKind::Continue
+            )
+        {
+            let pair = self.lower_pair(expr, out)?;
+            if out.done {
+                return Ok(());
+            }
+            return self.send_pair(pair, dest, out, self.span(expr));
+        }
         match &body.expr(expr).kind {
             ExprKind::Block { stmts, .. } => {
                 let declares = stmts
@@ -69,7 +89,9 @@ impl BodyLowerer<'_, '_> {
                 Ok(())
             }
             ExprKind::If { .. } | ExprKind::When { .. } | ExprKind::Specialize { .. } => {
-                let arms = self.chain(expr, out)?;
+                // A `Result`'s arms send their two values to `dest` themselves.
+                let arm_dest = self.is_result(expr).then_some(dest);
+                let arms = self.chain(expr, arm_dest, out)?;
                 if *dest != Dest::Discard
                     && let Some(value) = self.chain_value(&arms)
                 {
@@ -88,9 +110,15 @@ impl BodyLowerer<'_, '_> {
                     }
                     Some(value) => {
                         self.lower_to(*value, &Dest::Discard, out)?;
-                        out.push(Stmt::new(LuauStmt::Return(None), Some(self.span(expr))));
+                        out.push(Stmt::new(
+                            LuauStmt::Return(Vec::new()),
+                            Some(self.span(expr)),
+                        ));
                     }
-                    None => out.push(Stmt::new(LuauStmt::Return(None), Some(self.span(expr)))),
+                    None => out.push(Stmt::new(
+                        LuauStmt::Return(Vec::new()),
+                        Some(self.span(expr)),
+                    )),
                 }
                 Ok(())
             }
@@ -120,7 +148,7 @@ impl BodyLowerer<'_, '_> {
     fn send(&mut self, value: Expr, dest: &Dest, out: &mut Block) {
         match dest {
             Dest::Discard => self.discard(value, out),
-            Dest::Return => out.push(Stmt::new(LuauStmt::Return(Some(value)), None)),
+            Dest::Return => out.push(Stmt::new(LuauStmt::Return(vec![value]), None)),
             Dest::Assign(name) => out.push(Stmt::new(
                 LuauStmt::Assign {
                     target: Expr::name(name.clone()),
@@ -128,6 +156,9 @@ impl BodyLowerer<'_, '_> {
                 },
                 None,
             )),
+            // `Result`s go through `send_pair`; a lone value here is the `nil` of an arm that
+            // never finishes.
+            Dest::Pair(..) => self.discard(value, out),
         }
     }
 
@@ -170,6 +201,10 @@ impl BodyLowerer<'_, '_> {
         }
         let body = self.body;
         let span = self.span(expr);
+        // The checker only lets a `Result` go where `lower_to` and `lower_pair` take it.
+        if self.is_result(expr) {
+            return Err(Unsupported::new(span, "a `Result` used as one value"));
+        }
         let lowered = match &body.expr(expr).kind {
             ExprKind::Block { stmts, tail } if stmts.is_empty() => match tail {
                 Some(tail) => return self.lower_expr(*tail, out),
@@ -177,7 +212,7 @@ impl BodyLowerer<'_, '_> {
             },
             ExprKind::If { .. } | ExprKind::When { .. } | ExprKind::Specialize { .. } => {
                 let mut pre = Block::default();
-                let arms = self.chain(expr, &mut pre)?;
+                let arms = self.chain(expr, None, &mut pre)?;
                 if let Some(value) = self.chain_value(&arms) {
                     out.extend(pre);
                     return Ok(value.with_span(span));
@@ -213,7 +248,7 @@ impl BodyLowerer<'_, '_> {
     }
 
     /// Lowers an expression that isn't a block, `if` or `when`.
-    fn lower_value(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
+    pub(super) fn lower_value(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
         let body = self.body;
         let span = self.span(expr);
         let unsupported = |what| Err(Unsupported::new(span, what));
@@ -317,7 +352,14 @@ impl BodyLowerer<'_, '_> {
             ExprKind::SelfRef | ExprKind::Super => {
                 self.cast_if_needed(expr, Expr::name("self"), span)?
             }
-            ExprKind::Field { base, safe, .. } => self.field_read(expr, *base, *safe, out)?,
+            ExprKind::Field {
+                base, safe, name, ..
+            } => {
+                if !*safe && self.is_result(*base) {
+                    return self.result_member(expr, *base, name, out);
+                }
+                self.field_read(expr, *base, *safe, out)?
+            }
             ExprKind::Is {
                 expr: tested,
                 negated,
@@ -326,13 +368,20 @@ impl BodyLowerer<'_, '_> {
                 let Some(test) = self.types.type_test(TestSite::Is(expr)) else {
                     return unsupported("this type test");
                 };
-                let value = self.lower_expr(*tested, out)?;
+                let value = if matches!(test.kind, TestKind::Ok | TestKind::Err) {
+                    self.result_flag(*tested, out)?
+                } else {
+                    self.lower_expr(*tested, out)?
+                };
                 self.type_test(value, test, *negated, span, out)?
             }
             // Luau threads are coroutines: waiting needs no code of its own (§3.11).
             ExprKind::Await(inner) => return self.lower_expr(*inner, out),
+            ExprKind::NonNull(inner) if self.is_result(*inner) => {
+                return self.non_null_result(expr, *inner, out);
+            }
             ExprKind::NonNull(inner) => return self.non_null(expr, *inner, out),
-            ExprKind::Try(_) => return unsupported("`?` operators"),
+            ExprKind::Try(inner) => return self.try_value(expr, *inner, out),
             ExprKind::Lambda {
                 params,
                 body: lambda_body,
@@ -353,6 +402,9 @@ impl BodyLowerer<'_, '_> {
     ) -> Result<Expr> {
         let op = match op {
             BinaryOp::And | BinaryOp::Or => return self.short_circuit(op, lhs, rhs, out),
+            BinaryOp::Elvis if self.is_result(lhs) => {
+                return self.elvis_result(expr, lhs, rhs, out);
+            }
             BinaryOp::Elvis => return self.elvis(expr, lhs, rhs, out),
             BinaryOp::Eq => BinOp::Eq,
             BinaryOp::Ne => BinOp::Ne,
@@ -525,6 +577,12 @@ impl BodyLowerer<'_, '_> {
                 let ExprKind::Field { base, safe, .. } = self.body.expr(callee).kind else {
                     return Err(Unsupported::new(span, "this call"));
                 };
+                if matches!(
+                    builtin,
+                    Builtin::ResultOk | Builtin::UnwrapOr | Builtin::Expect
+                ) {
+                    return self.result_method(expr, builtin, base, args, out);
+                }
                 if safe {
                     return self.safe_call(expr, base, args, SafeMethod::Builtin(builtin), out);
                 }
@@ -569,6 +627,8 @@ impl BodyLowerer<'_, '_> {
                 let new = Expr::field(self.file.engine_path(class), "new");
                 Ok(Expr::call(new.with_span(self.span(callee)), args))
             }
+            // `Ok(…)` and `Err(…)` are two values, made by `lower_pair`.
+            Some(CallRes::Ok | CallRes::Err) => Err(Unsupported::new(span, "this `Result`")),
             Some(CallRes::New(class)) => {
                 let class_name = self.file.value_ref(class);
                 let args = self.lower_operands(args, out)?;
@@ -619,8 +679,14 @@ impl BodyLowerer<'_, '_> {
     // ---- if and when ----------------------------------------------------------------------
 
     /// Lowers the conditions and arms of an `if` or `when`, in source order. Statements needed
-    /// before the first condition, such as binding the subject, go to `out`.
-    pub(super) fn chain(&mut self, expr: ExprId, out: &mut Block) -> Result<Vec<Arm>> {
+    /// before the first condition, such as binding the subject, go to `out`. With `arm_dest`,
+    /// each arm sends its value there itself, as a `Result`'s arms do.
+    pub(super) fn chain(
+        &mut self,
+        expr: ExprId,
+        arm_dest: Option<&Dest>,
+        out: &mut Block,
+    ) -> Result<Vec<Arm>> {
         let body = self.body;
         let mut arms = Vec::new();
         match &body.expr(expr).kind {
@@ -635,7 +701,7 @@ impl BodyLowerer<'_, '_> {
                         } => {
                             let mut pre = Block::default();
                             let cond = self.lower_expr(*cond, &mut pre)?;
-                            let (block, value) = self.arm(*then)?;
+                            let (block, value) = self.arm(*then, arm_dest)?;
                             arms.push(Arm {
                                 cond: Some((pre, cond)),
                                 body: block,
@@ -644,7 +710,7 @@ impl BodyLowerer<'_, '_> {
                             current = *else_branch;
                         }
                         _ => {
-                            let (block, value) = self.arm(id)?;
+                            let (block, value) = self.arm(id, arm_dest)?;
                             arms.push(Arm {
                                 cond: None,
                                 body: block,
@@ -660,6 +726,13 @@ impl BodyLowerer<'_, '_> {
                 arms: when_arms,
             } => {
                 let subject = match subject {
+                    // A `Result` is tested by its flag.
+                    Some(subject) if self.is_result(*subject) => {
+                        let ty = self.types.expr(*subject);
+                        let pair = self.lower_pair(*subject, out)?;
+                        let (flag, _) = self.stable_pair(pair, out);
+                        Some((flag, ty))
+                    }
                     Some(subject) => {
                         let ty = self.types.expr(*subject);
                         let changes = self.when_conds_have_statements(when_arms);
@@ -709,7 +782,7 @@ impl BodyLowerer<'_, '_> {
                             .unwrap_or_else(|| Expr::new(Luau::Bool(false), None));
                         Some((pre, test))
                     };
-                    let (block, value) = self.arm(arm.body)?;
+                    let (block, value) = self.arm(arm.body, arm_dest)?;
                     let stop = cond.is_none();
                     arms.push(Arm {
                         cond,
@@ -749,7 +822,7 @@ impl BodyLowerer<'_, '_> {
                             Some((pre, test))
                         }
                     };
-                    let (block, value) = self.arm(arm.body)?;
+                    let (block, value) = self.arm(arm.body, arm_dest)?;
                     let stop = cond.is_none();
                     arms.push(Arm {
                         cond,
@@ -819,26 +892,40 @@ impl BodyLowerer<'_, '_> {
     }
 
     /// Lowers an arm's body to its statements and value. A block's statements share the arm's
-    /// Luau scope.
-    fn arm(&mut self, expr: ExprId) -> Result<(Block, Expr)> {
+    /// Luau scope. With `dest`, the arm sends its value there and has none of its own.
+    fn arm(&mut self, expr: ExprId, dest: Option<&Dest>) -> Result<(Block, Option<Expr>)> {
         let mut block = Block::default();
+        if let Some(dest) = dest {
+            self.block_into(expr, dest, &mut block)?;
+            return Ok((block, None));
+        }
         let body = self.body;
         let value = match &body.expr(expr).kind {
             ExprKind::Block { stmts, tail } => {
                 for &stmt in stmts {
                     self.stmt(stmt, &mut block)?;
                     if block.done {
-                        return Ok((block, Expr::nil()));
+                        return Ok((block, Some(Expr::nil())));
                     }
                 }
                 match tail {
-                    Some(tail) => self.lower_expr(*tail, &mut block)?,
+                    Some(tail) => self.arm_value(*tail, &mut block)?,
                     None => Expr::nil(),
                 }
             }
-            _ => self.lower_expr(expr, &mut block)?,
+            _ => self.arm_value(expr, &mut block)?,
         };
-        Ok((block, value))
+        Ok((block, Some(value)))
+    }
+
+    /// The value an arm ends in. One without a value, such as an `if` without `else`, is lowered
+    /// as statements.
+    fn arm_value(&mut self, expr: ExprId, out: &mut Block) -> Result<Expr> {
+        if self.types.expr(expr) == self.tcx().unit {
+            self.lower_to(expr, &Dest::Discard, out)?;
+            return Ok(Expr::nil());
+        }
+        self.lower_expr(expr, out)
     }
 
     /// The chain as one Luau `if` expression, when it has an `else` and nothing needs a
@@ -851,17 +938,18 @@ impl BodyLowerer<'_, '_> {
         if last.cond.is_some() || !arms.iter().all(pure) {
             return None;
         }
+        let last_value = last.value.clone()?;
         if rest.is_empty() {
-            return Some(last.value.clone());
+            return Some(last_value);
         }
         let branches = rest
             .iter()
-            .filter_map(|arm| Some((arm.cond.as_ref()?.1.clone(), arm.value.clone())))
-            .collect();
+            .map(|arm| Some((arm.cond.as_ref()?.1.clone(), arm.value.clone()?)))
+            .collect::<Option<_>>()?;
         Some(Expr::new(
             Luau::IfElse {
                 branches,
-                else_value: Box::new(last.value.clone()),
+                else_value: Box::new(last_value),
             },
             None,
         ))
@@ -874,8 +962,10 @@ impl BodyLowerer<'_, '_> {
         let mut else_body: Option<Vec<Stmt>> = None;
         for arm in arms.into_iter().rev() {
             let mut body = arm.body;
-            if !body.done {
-                self.send(arm.value, dest, &mut body);
+            if !body.done
+                && let Some(value) = arm.value
+            {
+                self.send(value, dest, &mut body);
             }
             let Some((pre, cond)) = arm.cond else {
                 else_body = Some(body.stmts);
@@ -917,7 +1007,7 @@ impl BodyLowerer<'_, '_> {
 }
 
 /// Whether evaluating the expression may run a call.
-fn contains_call(expr: &Expr) -> bool {
+pub(super) fn contains_call(expr: &Expr) -> bool {
     match &expr.kind {
         Luau::Call(..) | Luau::MethodCall(..) => true,
         Luau::Nil | Luau::Bool(_) | Luau::Number(_) | Luau::String(_) | Luau::Name(_) => false,

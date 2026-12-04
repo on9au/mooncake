@@ -82,8 +82,11 @@ impl BodyLowerer<'_, '_> {
         span: mooncake_span::Span,
         out: &mut Block,
     ) -> Result<()> {
-        let name = self.local_name(local);
         let ty = self.types.local(local);
+        if self.tcx().is_result(ty) {
+            return self.let_result(local, init, span, out);
+        }
+        let name = self.local_name(local);
         let init_kind = &self.body.expr(init).kind;
         // Luau infers most locals, but not an empty table's element type or a nullable that
         // starts out as `nil`, so those keep the annotation.
@@ -103,7 +106,7 @@ impl BodyLowerer<'_, '_> {
         };
         if matches!(init_kind, ExprKind::If { .. } | ExprKind::When { .. }) {
             let mut pre = Block::default();
-            let arms = self.chain(init, &mut pre)?;
+            let arms = self.chain(init, None, &mut pre)?;
             out.extend(pre);
             if let Some(value) = self.chain_value(&arms) {
                 self.declare(name, luau_ty, Some(value), span, out);
@@ -158,6 +161,12 @@ impl BodyLowerer<'_, '_> {
             AssignOp::Rem => Some(BinOp::Rem),
         };
         let place = match &body.expr(target).kind {
+            ExprKind::Path {
+                res: Res::Local(local),
+                ..
+            } if self.result_locals.contains_key(local) => {
+                return self.assign_result(*local, value, span, out);
+            }
             ExprKind::Path {
                 res: Res::Local(local),
                 ..

@@ -183,7 +183,13 @@ impl BodyChecker<'_, '_> {
         let sealed_leaves = subject_ty
             .and_then(|(_, ty)| self.sealed_class(ty))
             .map(|class| self.cx.hierarchy.leaves(class))
-            .or_else(|| enum_subject.map(|class| self.enum_items(class)));
+            .or_else(|| enum_subject.map(|class| self.enum_items(class)))
+            .or_else(|| {
+                let (_, ty) = subject_ty?;
+                self.cx.tcx.result_sides(ty)?;
+                let lang = self.cx.hir.lang;
+                Some(lang.ok.into_iter().chain(lang.err).collect())
+            });
 
         let mut coverage = Coverage::default();
         // A valid test of an engine class: the subject is open, so only `else` covers it.
@@ -268,6 +274,13 @@ impl BodyChecker<'_, '_> {
                             self.narrow_tested(subject, narrowed, visible);
                         }
                         when_true.push(std::mem::replace(&mut self.facts, saved));
+                        // The later arms see a `Result` that isn't `Ok` as an `Err`.
+                        if !*negated
+                            && let Some(test) = &checked.test
+                            && let Some(complement) = self.result_complement(test.kind, subject_ty)
+                        {
+                            self.narrow_tested(subject, complement, true);
+                        }
                     }
                     WhenCond::Expr(cond) => {
                         let Some((subject, subject_ty)) = subject_ty else {
@@ -437,7 +450,14 @@ impl BodyChecker<'_, '_> {
             return "an `else` arm".to_owned();
         };
         let mut missing = Vec::new();
-        if let Some(class) = self.sealed_class(subject) {
+        if tcx.is_result(subject) {
+            let lang = self.cx.hir.lang;
+            for case in lang.ok.into_iter().chain(lang.err) {
+                if !coverage.cases.contains(&case) {
+                    missing.push(format!("`is {}`", self.cx.hir.def(case).name));
+                }
+            }
+        } else if let Some(class) = self.sealed_class(subject) {
             let mut classes = Vec::new();
             self.missing_classes(class, &coverage.cases, &mut classes);
             missing.extend(

@@ -69,6 +69,9 @@ pub(super) struct BodyChecker<'c, 'h> {
     int_assignment: Option<(Span, LocalId)>,
     /// The lambdas enclosing the expression being checked, innermost last.
     pub(super) lambdas: Vec<super::lambda::LambdaFrame>,
+    /// `Result`s already reported as the wrong type, which aren't reported again for where
+    /// they are.
+    pub(super) mismatched_results: FxHashSet<ExprId>,
 }
 
 impl<'c, 'h> BodyChecker<'c, 'h> {
@@ -91,6 +94,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                 non_null_members: FxHashSet::default(),
                 member_refs: FxHashMap::default(),
                 type_tests: FxHashMap::default(),
+                tries: FxHashMap::default(),
+                result_maps: FxHashMap::default(),
+                throws: FxHashMap::default(),
             },
             ret: unit,
             fn_name: None,
@@ -106,6 +112,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             inferred_ints: FxHashMap::default(),
             int_assignment: None,
             lambdas: Vec::new(),
+            mismatched_results: FxHashSet::default(),
         }
     }
 
@@ -186,11 +193,11 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
 
     // ---- coercion -------------------------------------------------------------------------
 
-    /// Reports `found` where a value of type `expected` is needed.
-    pub(super) fn coerce(&mut self, found: TyId, expected: TyId, span: Span) {
+    /// Reports `found` where a value of type `expected` is needed, and returns whether it fits.
+    pub(super) fn coerce(&mut self, found: TyId, expected: TyId, span: Span) -> bool {
         let tcx = &self.cx.tcx;
         if tcx.is_subtype(self.cx.hir, found, expected) {
-            return;
+            return true;
         }
         let shown_expected = self.show(expected);
         let shown_found = self.show(found);
@@ -245,11 +252,17 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
                     "convert it with `.floor()`, `.ceil()`, `.round()` or `.trunc()`; for floor \
                      division, use `a.div(b)`",
                 )
+            } else if tcx.is_result(found) && !tcx.is_result(expected) {
+                diagnostic.with_help(
+                    "take the value out: `?` passes the error on (`(r?).f` for a member, since \
+                     `r?.f` keeps the error), and `?:` gives a default",
+                )
             } else {
                 diagnostic
             }
         };
         self.error(diagnostic);
+        false
     }
 
     /// Explains a `Number` assigned to a `let` that is an `Int` only because of its initial
@@ -356,7 +369,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
         self.types.expr_tys[id.index()] = ty;
         if let Expect::Has(expected) = expect {
             let span = self.span(id);
-            self.coerce(ty, expected, span);
+            if !self.coerce(ty, expected, span) && self.cx.tcx.is_result(ty) {
+                self.mismatched_results.insert(id);
+            }
             // Luau's tables are invariant, so a collection passed as a collection of a
             // supertype is cast at this one place (§3.2).
             let tcx = &self.cx.tcx;
@@ -427,10 +442,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             ExprKind::Index { base, index } => self.index(*base, *index),
             ExprKind::Await(inner) => self.await_expr(id, *inner, expect),
             ExprKind::NonNull(inner) => self.non_null(*inner),
-            ExprKind::Try(inner) => {
-                self.expr(*inner, Expect::Infer);
-                self.cx.tcx.error
-            }
+            ExprKind::Try(inner) => self.try_expr(id, *inner),
             ExprKind::Is {
                 expr: inner, ty, ..
             } => self.is_expr(id, *inner, ty),
@@ -727,7 +739,9 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             }
         }
         let nil = tcx.nil;
-        if (a == nil && tcx.is_nullable(b)) || (b == nil && tcx.is_nullable(a)) {
+        // An `Unknown` may be nil too.
+        let may_be_nil = |ty: TyId| tcx.is_nullable(ty) || ty == tcx.unknown;
+        if (a == nil && may_be_nil(b)) || (b == nil && may_be_nil(a)) {
             return;
         }
         for ((side, ty, span), (other, other_span)) in [
@@ -982,7 +996,7 @@ impl<'c, 'h> BodyChecker<'c, 'h> {
             StmtKind::Let { local, ty, init } => {
                 let ty = match ty {
                     Some(annotation) => {
-                        self.cx.validate_ty(annotation, TyPos::Value);
+                        self.cx.validate_ty(annotation, TyPos::Local);
                         let ty = self.cx.lower_ty(annotation);
                         let init_ty = self.expr(*init, Expect::Has(ty));
                         self.set_local(*local, ty);

@@ -235,6 +235,33 @@ let c = Counter.$0";
 }
 
 #[test]
+fn member_completion_on_results_and_after_safe_calls() {
+    let prelude = "\
+sealed class LoadError;
+class Missing : LoadError();
+class Profile(let coins: Int);
+fn load() -> Result<Profile, LoadError> { Err(Missing()) }
+fn find() -> Profile? { nil }
+";
+    let result = completions(&format!(
+        "{prelude}fn f() {{\n    let r = load();\n    r.$0\n}}"
+    ));
+    insta::assert_debug_snapshot!(result, @r#"
+    [
+        "error",
+        "expect",
+        "ok",
+        "unwrapOr",
+        "value",
+    ]
+    "#);
+    let mapped = completions(&format!("{prelude}let c = load()?.$0"));
+    assert_eq!(mapped, ["coins"], "{mapped:?}");
+    let safe = completions(&format!("{prelude}let c = find()?.$0"));
+    assert_eq!(safe, ["coins"], "{safe:?}");
+}
+
+#[test]
 fn member_completion_on_engine_and_builtin_types() {
     let part = completions("let p = Part();\np.Anch$0");
     assert!(part.contains(&"Anchored".to_owned()), "{part:?}");

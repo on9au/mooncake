@@ -20,7 +20,7 @@ use crate::ty::{TyId, TyKind};
 #[derive(Debug)]
 pub(super) struct LambdaFrame {
     /// The result type, `None` while it's inferred from the body.
-    ret: Option<TyId>,
+    pub(super) ret: Option<TyId>,
     /// The types of the `return` values, when the result type is inferred.
     returns: Vec<TyId>,
     /// The first `await` in the lambda's own body.

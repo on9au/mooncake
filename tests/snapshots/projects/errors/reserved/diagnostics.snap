@@ -1,0 +1,23 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/projects/errors/reserved
+---
+error[E0234]: the module path `mooncake` is reserved for the compiler's own modules
+   ╭─[ projects/errors/reserved/src/mooncake/helpers.mc:1:1 ]
+   │
+ 1 │ // The module path `mooncake.helpers` belongs to the compiler.
+   │ │ 
+   │ ╰─ this file can't be imported
+   │ 
+   │ Help: move the file out of the `mooncake` directory
+───╯
+error[E0234]: the `mooncake` folder its output would go in is reserved for the compiler's own modules
+   ╭─[ projects/errors/reserved/src/shared/mooncake/util.mc:1:1 ]
+   │
+ 1 │ // Its output would go where the compiler writes `mooncake.datastore`.
+   │ │ 
+   │ ╰─ this file can't be imported
+   │ 
+   │ Help: move the file out of the `mooncake` directory
+───╯

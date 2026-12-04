@@ -87,6 +87,29 @@ impl BodyLowerer<'_, '_> {
             ),
             Builtin::Rep => Expr::call_path("string.rep", vec![recv, arg()]),
             Builtin::Split => Expr::call_path("string.split", vec![recv, arg()]),
+            Builtin::ToNumber => Expr::call_path("tonumber", vec![recv]),
+            // `tonumber`, then `nil` unless it's integral.
+            Builtin::ToInt => {
+                let number = self.stabilize(Expr::call_path("tonumber", vec![recv]), out);
+                Expr::new(
+                    Luau::IfElse {
+                        branches: vec![(
+                            Expr::binary(
+                                BinOp::And,
+                                Expr::binary(BinOp::Ne, number.clone(), Expr::nil()),
+                                Expr::binary(
+                                    BinOp::Eq,
+                                    Expr::binary(BinOp::Rem, number.clone(), Expr::number(1)),
+                                    Expr::number(0),
+                                ),
+                            ),
+                            number,
+                        )],
+                        else_value: Box::new(Expr::nil()),
+                    },
+                    None,
+                )
+            }
             Builtin::IsEmpty => {
                 Expr::binary(BinOp::Eq, Expr::unary(UnOp::Len, recv), Expr::number(0))
             }
@@ -220,6 +243,10 @@ impl BodyLowerer<'_, '_> {
                     Some(span),
                 ));
                 Expr::nil()
+            }
+            // A `Result` receiver is two values, so these are lowered by `result_method`.
+            Builtin::ResultOk | Builtin::UnwrapOr | Builtin::Expect => {
+                return Err(crate::Unsupported::new(span, "this method"));
             }
         };
         Ok(lowered.with_span(span))

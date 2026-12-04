@@ -12,6 +12,7 @@ mod lambda;
 mod modules;
 mod nullable;
 mod objects;
+mod result;
 mod stmt;
 mod type_test;
 
@@ -34,15 +35,16 @@ use classes::{base_first, class_bodies};
 
 type Result<T> = std::result::Result<T, Unsupported>;
 
-/// Lowers the items and script of one file to top-level Luau statements.
+/// Lowers the items and script of one file to top-level Luau statements, and lists the files
+/// they require.
 pub(crate) fn lower_file(
     db: &SourceDb,
     hir: &Hir,
     typeck: &Typeck,
     file: FileId,
-) -> Result<Vec<Stmt>> {
+) -> Result<(Vec<Stmt>, Vec<FileId>)> {
     let Some(entry) = hir.files().iter().find(|f| f.file == file) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let mut functions = Vec::new();
     let mut classes = Vec::new();
@@ -249,11 +251,12 @@ pub(crate) fn lower_file(
             })
             .collect();
         out.push(Stmt::new(
-            StmtKind::Return(Some(Expr::new(LuauExpr::Record(exports), None))),
+            StmtKind::Return(vec![Expr::new(LuauExpr::Record(exports), None)]),
             None,
         ));
     }
-    Ok(out)
+    let requires = lowerer.required.borrow().iter().copied().collect();
+    Ok((out, requires))
 }
 
 /// Lowering state shared by every body of one file.
@@ -404,6 +407,10 @@ impl<'a> FileLowerer<'a> {
                 };
                 Type::Function { params, ret }
             }
+            TyKind::Result { ok, err } => Type::Pack(vec![
+                Type::Named("boolean"),
+                self.result_value_type(*ok, *err, span)?,
+            ]),
             TyKind::Param(_) | TyKind::Pack(_) => {
                 return Err(Unsupported::new(span, "generic types"));
             }
@@ -421,6 +428,8 @@ pub(crate) enum Dest {
     Return,
     /// `name = value`, into a declared local.
     Assign(String),
+    /// `ok, value = …`: a `Result` into its two declared locals.
+    Pair(String, String),
 }
 
 /// Statements being collected for one Luau block. Once a statement that ends the block has
@@ -470,6 +479,8 @@ pub(crate) struct BodyLowerer<'l, 'a> {
     /// The script's constant `let`s, which are defined above the items instead (Q63).
     pub(crate) hoisted: FxHashSet<StmtId>,
     pub(crate) param_exprs: FxHashMap<LocalId, Expr>,
+    /// The two Luau locals each `Result` local is held in: its flag and its value or error.
+    pub(crate) result_locals: FxHashMap<LocalId, (String, String)>,
 }
 
 /// The per-body state [`BodyLowerer::enter_body`] replaces.
@@ -479,6 +490,7 @@ pub(crate) struct SavedBody<'a> {
     mutable: FxHashSet<String>,
     declared: FxHashMap<String, usize>,
     param_exprs: FxHashMap<LocalId, Expr>,
+    result_locals: FxHashMap<LocalId, (String, String)>,
 }
 
 impl<'l, 'a> BodyLowerer<'l, 'a> {
@@ -502,6 +514,7 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
             declared,
             param_exprs: FxHashMap::default(),
             hoisted: FxHashSet::default(),
+            result_locals: FxHashMap::default(),
         }
     }
 
@@ -528,6 +541,7 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
             mutable: std::mem::replace(&mut self.mutable, mutable),
             declared: std::mem::replace(&mut self.declared, declared),
             param_exprs: std::mem::replace(&mut self.param_exprs, params),
+            result_locals: std::mem::take(&mut self.result_locals),
         }
     }
 
@@ -538,6 +552,7 @@ impl<'l, 'a> BodyLowerer<'l, 'a> {
         self.mutable = saved.mutable;
         self.declared = saved.declared;
         self.param_exprs = saved.param_exprs;
+        self.result_locals = saved.result_locals;
     }
 
     pub(crate) fn local_name(&self, local: LocalId) -> String {

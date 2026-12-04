@@ -7,17 +7,17 @@ is the source of truth. [README.md](README.md) is the overview for humans.
 
 - The design is complete: every v1 question in DESIGN.md §12 (Q1 to Q61) is decided, and later
   decisions continue from Q62 (`!!`, script constants, the `Roblox` namespace, overloads, then
-  M9's Q66 to Q71, M10's Q72 to Q77, and Q78 to Q83 for M12's lifetimes, §3.14). Three post-v1
-  questions are open: O1 (`?.` versus Result `?`), to settle before M11, O2 (package-level and
-  module-level visibility) and O3 (whether a panic leaving a `scope` block runs its cleanup),
-  to settle before M12.
+  M9's Q66 to Q71, M10's Q72 to Q77, Q78 to Q83 for M12's lifetimes, §3.14, and M11's Q84 to
+  Q91). Two post-v1 questions are open: O2 (package-level and module-level visibility) and O3
+  (whether a panic leaving a `scope` block runs its cleanup), to settle before M12.
 - M0 to M8, all of v1, are done: the §6.1 workspace, `mooncake_span` (spans, `SourceDb` with
   line/column lookup, diagnostics), the `tests/harness` snapshot and Luau-check harness, the lexer
   and parser in `mooncake_syntax` (a rowan CST plus the typed AST in `ast.rs`), name resolution
   and type checking with smart casts, classes and sealed classes in `mooncake_sema`, code
-  generation in `mooncake_luau`, and the engine bindings. M9 (lambdas, function types, events) and
-  M10 (imports, user declaration files) are done too. The other post-v1 milestones (M11 onwards,
-  DESIGN.md §8) are each to be re-planned with the user before they start.
+  generation in `mooncake_luau`, and the engine bindings. M9 (lambdas, function types, events),
+  M10 (imports, user declaration files) and M11 (`Result`, `@throws` engine members) are done
+  too. The other post-v1 milestones (M12 onwards, DESIGN.md §8) are each to be re-planned with
+  the user before they start.
 - **Name resolution (M3)** turns parses into the HIR (`mooncake_sema::hir`): every name points at a
   `DefId` or a body's `LocalId`. Member access on values (`x.f`) stays unresolved for the checker;
   namespace members (`math.pi`) resolve statically. It runs in four passes (`resolve/collect.rs`,
@@ -122,6 +122,21 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   `lower/modules.rs` names other files' definitions (`value_ref`, `type_ref`, `foreign`) and writes
   the requires; `lower/classes.rs` writes `C.__fields` for pub open and abstract classes, which a
   subclass in another file builds on (`construction`).
+- **Results (M11).** `TyKind::Result { ok, err }` (`ty.rs`), with the prelude's `Result`, `Ok` and
+  `Err` known by name. `check/result.rs` types `Ok(…)`/`Err(…)` (`CallRes::Ok`/`Err`), `?`
+  (`BodyTypes::try_kind`: `nil`, or the error with an optional `@from` variant), `r.value` and
+  `r.error` (smart-castable places, `Place::ResultSide`), `?.` mapping a result
+  (`BodyTypes::result_map`), and the rule that results are only returned, held or checked
+  (`check_result_uses`: E0328, and must-use E0329). `is Ok`/`is Err` are `TypeTest`s of
+  `TestKind::Ok`/`Err`, whose failure narrows to the other case; `is` on `Unknown` is
+  `TestKind::Value`. Engine members tagged `@throws(path)` return results, recording the error's
+  `fromMessage` (`BodyTypes::throws`). In lowering (`lower/result.rs`), a result is a `Pair`: two
+  Luau values, a call returning both, or a `pcall`'s flag and message (`Thrown`), converted only
+  where the error is used; `Dest::Pair` sends one into a `let`'s two locals
+  (`BodyLowerer::result_locals`). The compiler's own modules (`bindings/support/*.mc`, the
+  driver's `SUPPORT`) hold the engine error classes; `Declarations` adds them, every analysis
+  includes them, `build` places them by `Project::support_dir` and writes those an output
+  `requires` (`LuauFile::requires`).
 - **Tooling (DESIGN.md §13).** T1 (error-code registry, `mooncake explain`) is done. So are the
   language server (T2 and T6, `crates/mooncake_lsp`), the Neovim plugin (`editors/neovim`) and
   the flake's packages, apps, checks and overlay (T4). The VS Code extension, the tree-sitter
@@ -144,7 +159,8 @@ is the source of truth. [README.md](README.md) is the overview for humans.
   `errors/` directory, where they must produce an error. Every case also gets a `diagnostics`
   snapshot. A directory holding a `mooncake.toml` is one project case (`tests/harness/project.rs`):
   a `diagnostics` snapshot, a `luau` snapshot per file, luau-lsp checks through a generated
-  sourcemap, and a run of its scripts' `// expect-output:` lines.
+  sourcemap, and a run of its scripts' `// expect-output:` lines. The compiler's own modules it
+  uses are placed, checked and run with it, and snapshotted as `mooncake.<name>.luau`.
 
 ## How to work
 
@@ -309,6 +325,14 @@ These are tested facts; don't re-derive them.
   intersection), and `C.__fields(fields: any, …): (any) -> ()` filling a `local fields: any = {}`
   that `(setmetatable(fields, C) :: any) :: C` then attaches. Without the sourcemap, luau-lsp
   can't resolve instance requires.
+- **Results (M11)** pass both solvers, and luau-lsp with the Roblox definitions: `(boolean, T |
+  E)` and `(boolean, E?)` results, `local rOk, r = f()`, `return f()` passing both values on,
+  `(r :: T)` after the flag, pairs assigned in `if` arms, and
+  `local ok: boolean, value: any = pcall(function() return (store:GetAsync(key)) end)`. Passing
+  the method itself, `pcall(store.GetAsync, store, key)`, fails the new solver (it counts the
+  optional parameters), and keeping the method's second result (`DataStoreKeyInfo`) confuses
+  the old one. In a Luau function, a local typed `any` that `type()` or `typeof()` refined can't
+  be called under the new solver without a cast at the call (`(item :: any)()`).
 - **Library:** `(math.modf(x))` truncates towards zero; `string.split` exists; `table.remove(t, i)`
   raises an error past `#t + 1`; `string.find(s, n, 1, true)` matches plain text.
 - **Tool exit codes:** `luau-analyze` and `luau-lsp analyze` exit 1 on type errors. Lint warnings

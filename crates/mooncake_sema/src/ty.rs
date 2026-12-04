@@ -61,6 +61,14 @@ pub enum TyKind {
     /// a class with a pack (`Signal<A, B>` holds `Pack([A, B])`), and as the result of a call to
     /// a function declared `-> ..T`, before the checker unpacks it.
     Pack(Vec<TyId>),
+    /// `Result<T, E>` (§3.9). A side that is `Never` can't happen: `Result<T, Never>` is always
+    /// `Ok`, which is what a smart cast after `is Ok` gives.
+    Result {
+        /// The success type, `Unit` when there's no value.
+        ok: TyId,
+        /// The error type.
+        err: TyId,
+    },
 }
 
 /// Owns every type of a compilation.
@@ -236,8 +244,31 @@ impl TyCtx {
                 let types = types.iter().map(|&ty| self.subst(ty, subst)).collect();
                 self.intern(TyKind::Pack(types))
             }
+            TyKind::Result { ok, err } => {
+                let ok = self.subst(ok, subst);
+                let err = self.subst(err, subst);
+                self.result(ok, err)
+            }
             _ => ty,
         }
+    }
+
+    /// `Result<ok, err>`.
+    pub fn result(&mut self, ok: TyId, err: TyId) -> TyId {
+        self.intern(TyKind::Result { ok, err })
+    }
+
+    /// The success and error types of a `Result`.
+    pub fn result_sides(&self, ty: TyId) -> Option<(TyId, TyId)> {
+        match *self.kind(ty) {
+            TyKind::Result { ok, err } => Some((ok, err)),
+            _ => None,
+        }
+    }
+
+    /// Whether the type is a `Result`.
+    pub fn is_result(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), TyKind::Result { .. })
     }
 
     /// The types of a class's type arguments, with a trailing pack spread out: `Signal<A, B>`
@@ -301,6 +332,17 @@ impl TyCtx {
                         .zip(b)
                         .all(|(&x, &y)| self.is_equivalent(hir, x, y))
             }
+            // Both sides are covariant: `Result<Int, Frozen>` is a `Result<Number, BankError>`.
+            (
+                TyKind::Result {
+                    ok: sub_ok,
+                    err: sub_err,
+                },
+                TyKind::Result {
+                    ok: sup_ok,
+                    err: sup_err,
+                },
+            ) => self.is_subtype(hir, *sub_ok, *sup_ok) && self.is_subtype(hir, *sub_err, *sup_err),
             // Parameters are contravariant and the result covariant. A function that doesn't
             // yield can stand in for one that may, but not the other way round. A result is never
             // dropped: `fn() -> Int` isn't a `fn()`.
@@ -364,6 +406,20 @@ impl TyCtx {
                 let value = self.join(hir, va, vb)?;
                 Some(self.intern(TyKind::Map(ka, value)))
             }
+            (
+                TyKind::Result {
+                    ok: ok_a,
+                    err: err_a,
+                },
+                TyKind::Result {
+                    ok: ok_b,
+                    err: err_b,
+                },
+            ) => {
+                let ok = self.join(hir, ok_a, ok_b)?;
+                let err = self.join(hir, err_a, err_b)?;
+                Some(self.result(ok, err))
+            }
             _ => None,
         }
     }
@@ -415,6 +471,7 @@ impl TyCtx {
                 let types: Vec<String> = types.iter().map(|&ty| show(ty)).collect();
                 format!("({})", types.join(", "))
             }
+            TyKind::Result { ok, err } => format!("Result<{}, {}>", show(*ok), show(*err)),
         }
     }
 }
@@ -482,6 +539,9 @@ impl TyCtx {
                 pa.len() == pb.len()
                     && pa.iter().zip(pb).all(|(&x, &y)| self.same_luau_shape(x, y))
                     && self.same_luau_shape(*ra, *rb)
+            }
+            (TyKind::Result { ok: oa, err: ea }, TyKind::Result { ok: ob, err: eb }) => {
+                self.same_luau_shape(*oa, *ob) && self.same_luau_shape(*ea, *eb)
             }
             _ => a == b,
         }

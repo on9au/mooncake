@@ -45,6 +45,16 @@ pub(crate) enum StmtKind {
         target: Expr,
         value: Expr,
     },
+    /// `local a[: A], b[: B] [= values]`: a `Result`'s two locals.
+    LocalMulti {
+        names: Vec<(String, Option<Type>)>,
+        values: Vec<Expr>,
+    },
+    /// `a, b = values`.
+    AssignMulti {
+        targets: Vec<Expr>,
+        values: Vec<Expr>,
+    },
     /// `target op= value`.
     CompoundAssign {
         op: BinOp,
@@ -84,8 +94,8 @@ pub(crate) enum StmtKind {
         name: String,
         ty: Type,
     },
-    /// `return [value]`.
-    Return(Option<Expr>),
+    /// `return [values]`.
+    Return(Vec<Expr>),
     Break,
     Continue,
 }
@@ -335,6 +345,8 @@ pub(crate) enum Type {
     Singleton(String),
     /// `A & B & …`.
     Intersection(Vec<Type>),
+    /// Several results: `(boolean, number | E)`. Only a function's result.
+    Pack(Vec<Type>),
     /// `{ name: T, … }`, written one member per line.
     Record(Vec<(String, Type)>),
 }

@@ -1,9 +1,9 @@
 //! Runtime type tests (§3.8, §4.7): `x.__tag == "C"` for tagged classes and
 //! `getmetatable(x :: any) == C` for classes with a metatable.
 
-use mooncake_sema::TypeTest;
 use mooncake_sema::hierarchy::ClassRepr;
 use mooncake_sema::hir::DefKind;
+use mooncake_sema::{TestKind, TypeTest};
 use mooncake_span::Span;
 
 use super::{Block, BodyLowerer, Result};
@@ -27,6 +27,16 @@ impl BodyLowerer<'_, '_> {
         span: Span,
         out: &mut Block,
     ) -> Result<Expr> {
+        match test.kind {
+            // `value` is the `Result`'s flag here.
+            TestKind::Ok | TestKind::Err => {
+                return Ok(Self::flag_test(value, test.kind, negated));
+            }
+            TestKind::Value(value_test) => {
+                return Ok(self.value_test(value, value_test, negated, out));
+            }
+            TestKind::Class => {}
+        }
         let hir = self.file.hir;
         let hierarchy = self.file.typeck.hierarchy();
         let engine = |class| matches!(&hir.def(class).kind, DefKind::Class(c) if c.origin == mooncake_sema::hir::Origin::Extern);

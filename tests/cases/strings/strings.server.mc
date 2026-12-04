@@ -22,3 +22,7 @@ print("apple" < "banana", "b" >= "a", s == "Hello, world");
 // expect-output: 7	nil	true
 // expect-output: ababab	3
 // expect-output: true	true	true
+
+// Parsing numbers: `nil` when the text isn't one.
+print("42".toInt() ?: -1, "4.5".toInt() ?: -1, "x".toInt() ?: -1, "4.5".toNumber() ?: -1);
+// expect-output: 42	-1	-1	4.5

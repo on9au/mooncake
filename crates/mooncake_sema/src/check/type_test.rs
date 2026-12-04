@@ -6,7 +6,7 @@ use mooncake_span::{Diagnostic, Span};
 use super::A;
 use super::body::{BodyChecker, Expect};
 use super::flow::Place;
-use super::{TestSite, TypeTest};
+use super::{TestKind, TestSite, TypeTest, ValueTest};
 use crate::codes::{IMPOSSIBLE_TYPE_TEST, NULLABLE_TYPE_TEST, OPEN_TYPE_TEST, SPECIALIZE_TARGET};
 use crate::hierarchy::ClassRepr;
 use crate::hir::{ClassModifier, DefId, DefKind, ExprId, Origin, TypeRef};
@@ -82,9 +82,18 @@ impl BodyChecker<'_, '_> {
             | TypeRef::Fn { span, .. }
             | TypeRef::Spread { span, .. } => *span,
         };
-        let target_ty = self.cx.lower_ty(target);
-        if self.is_error(value) || self.is_error(target_ty) {
+        if self.is_error(value) {
             return CheckedTest::default();
+        }
+        if let Some((ok, err)) = self.cx.tcx.result_sides(value) {
+            return self.result_test(tested, (ok, err), target, span);
+        }
+        let target_ty = self.cx.lower_ty(target);
+        if self.is_error(target_ty) {
+            return CheckedTest::default();
+        }
+        if self.cx.tcx.non_null(value) == self.cx.tcx.unknown {
+            return self.value_test(tested, target_ty, span, test_use);
         }
 
         let tcx = &self.cx.tcx;
@@ -201,7 +210,119 @@ impl BodyChecker<'_, '_> {
         };
         CheckedTest {
             narrowed,
-            test: Some(TypeTest { classes, nullable }),
+            test: Some(TypeTest {
+                classes,
+                nullable,
+                kind: TestKind::Class,
+            }),
+        }
+    }
+
+    /// `r is Ok` or `r is Err` on a `Result` (§3.9).
+    fn result_test(
+        &mut self,
+        tested: ExprId,
+        (ok, err): (TyId, TyId),
+        target: &TypeRef,
+        span: Span,
+    ) -> CheckedTest {
+        let lang = self.cx.hir.lang;
+        let case = match target {
+            TypeRef::Path { def, args, .. } if args.is_empty() && Some(*def) == lang.ok => {
+                Some((TestKind::Ok, *def))
+            }
+            TypeRef::Path { def, args, .. } if args.is_empty() && Some(*def) == lang.err => {
+                Some((TestKind::Err, *def))
+            }
+            _ => None,
+        };
+        let Some((kind, class)) = case else {
+            let value_span = self.span(tested);
+            self.error(
+                Diagnostic::error(
+                    IMPOSSIBLE_TYPE_TEST,
+                    span,
+                    "a `Result` can only be tested with `is Ok` or `is Err`",
+                )
+                .with_label(span, "not a case of `Result`")
+                .with_label(value_span, "this is a `Result`")
+                .with_help("test `r is Ok`, then use `r.value`; or `r is Err`, then `r.error`"),
+            );
+            return CheckedTest::default();
+        };
+        let never = self.cx.tcx.never;
+        let narrowed = match kind {
+            TestKind::Ok => self.cx.tcx.result(ok, never),
+            _ => self.cx.tcx.result(never, err),
+        };
+        CheckedTest {
+            narrowed: Some(narrowed),
+            test: Some(TypeTest {
+                classes: vec![class],
+                nullable: false,
+                kind,
+            }),
+        }
+    }
+
+    /// The `Result` type left when a test of `kind` on a `Result` fails.
+    pub(super) fn result_complement(&mut self, kind: TestKind, value: TyId) -> Option<TyId> {
+        let (ok, err) = self.cx.tcx.result_sides(value)?;
+        let never = self.cx.tcx.never;
+        match kind {
+            TestKind::Ok => Some(self.cx.tcx.result(never, err)),
+            TestKind::Err => Some(self.cx.tcx.result(ok, never)),
+            TestKind::Class | TestKind::Value(_) => None,
+        }
+    }
+
+    /// `v is Int` and the other tests of an `Unknown` value, which only name the built-in types
+    /// a loaded value can have.
+    fn value_test(
+        &mut self,
+        tested: ExprId,
+        target: TyId,
+        span: Span,
+        test_use: TestUse,
+    ) -> CheckedTest {
+        let tcx = &self.cx.tcx;
+        let unknown = tcx.unknown;
+        let test = match *self.kind(target) {
+            TyKind::Int => Some(ValueTest::Int),
+            TyKind::Number => Some(ValueTest::Number),
+            TyKind::String => Some(ValueTest::String),
+            TyKind::Bool => Some(ValueTest::Bool),
+            TyKind::Array(elem) if elem == unknown => Some(ValueTest::Array),
+            TyKind::Map(key, value) if key == tcx.string && value == unknown => {
+                Some(ValueTest::Map)
+            }
+            _ => None,
+        };
+        let Some(test) = test.filter(|_| test_use == TestUse::Is) else {
+            let value_span = self.span(tested);
+            let shown = self.show(target);
+            self.error(
+                Diagnostic::error(
+                    OPEN_TYPE_TEST,
+                    span,
+                    format!("cannot test `is {shown}` on an `Unknown` value"),
+                )
+                .with_label(span, "not allowed here")
+                .with_label(value_span, "this is `Unknown`")
+                .with_help(
+                    "an `Unknown` can be tested for `Int`, `Number`, `String`, `Bool`, \
+                     `Array<Unknown>` or `Map<String, Unknown>`; test the parts one at a time",
+                ),
+            );
+            return CheckedTest::default();
+        };
+        CheckedTest {
+            narrowed: Some(target),
+            test: Some(TypeTest {
+                classes: Vec::new(),
+                nullable: true,
+                kind: TestKind::Value(test),
+            }),
         }
     }
 
@@ -289,6 +410,11 @@ impl BodyChecker<'_, '_> {
     /// or engine classes, read directly from a local. The old solver doesn't refine through a nil check
     /// combined with several tags (`x ~= nil and (a or b)`), so that case is hidden.
     pub(super) fn test_visible(&mut self, tested: ExprId, test: &TypeTest) -> bool {
+        // Lowering reads a `Result` through its own locals, with casts, and tests an `Unknown`,
+        // which is `any` in Luau.
+        if test.kind != TestKind::Class {
+            return true;
+        }
         // Tag tests, and `x:IsA("Part")`, which luau-lsp refines on with the Roblox definitions.
         let tagged = test
             .classes
@@ -309,7 +435,8 @@ impl BodyChecker<'_, '_> {
     /// Whether lowering checks the value for nil before the test: a tag test on a value Luau
     /// thinks may be nil.
     pub(super) fn guards_nil(&self, test: &TypeTest) -> bool {
-        test.nullable
+        test.kind == TestKind::Class
+            && test.nullable
             && test
                 .classes
                 .iter()

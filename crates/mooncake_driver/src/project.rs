@@ -23,6 +23,8 @@ pub struct ProjectFile {
     pub location: Option<Location>,
     /// For a user declaration file: whether its `.luau` file is beside it.
     pub luau_beside: bool,
+    /// Whether it's one of the compiler's own modules ([`crate::SUPPORT`]).
+    pub support: bool,
 }
 
 impl ProjectFile {
@@ -34,6 +36,7 @@ impl ProjectFile {
             context: None,
             location: None,
             luau_beside: false,
+            support: false,
         }
     }
 }
@@ -51,6 +54,15 @@ pub struct SourcePaths {
 }
 
 impl Project {
+    /// The output directory of the compiler's own modules: `[build] support`, or else a
+    /// `mooncake` folder in the tree Rojo puts under `ReplicatedStorage`.
+    pub fn support_dir(&self, layout: &Layout) -> Option<PathBuf> {
+        match &self.manifest.build.support {
+            Some(dir) => Some(dir.clone()),
+            None => layout.shared_dir().map(|dir| dir.join(crate::SUPPORT_ROOT)),
+        }
+    }
+
     /// Every `.mc` and `.d.mc` file under the source directory, relative to the project root and
     /// sorted.
     ///
@@ -112,6 +124,7 @@ impl Project {
             context: self.manifest.contexts.context_of(source),
             location: layout.location(&paths.output),
             luau_beside,
+            support: false,
         }
     }
 }

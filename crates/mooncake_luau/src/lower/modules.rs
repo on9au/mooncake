@@ -11,10 +11,16 @@ use crate::Unsupported;
 use crate::ast::{Expr, Stmt, StmtKind};
 use crate::names::is_identifier;
 
-/// The modules a file can reach: what it imports, and what those import, transitively.
+/// The modules a file can reach: what it imports, and what those import, transitively, and the
+/// compiler's own modules, which a throwing engine call uses without an import.
 pub(super) fn reachable_modules(hir: &Hir, file: FileId) -> Vec<FileId> {
-    let mut out: Vec<FileId> = Vec::new();
-    let mut index = 0;
+    let mut out: Vec<FileId> = hir
+        .files()
+        .iter()
+        .filter(|entry| entry.support && entry.file != file)
+        .map(|entry| entry.file)
+        .collect();
+    let mut index = out.len();
     let mut current = Some(file);
     while let Some(at) = current {
         if let Some(entry) = file_hir(hir, at) {

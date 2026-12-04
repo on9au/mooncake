@@ -121,9 +121,9 @@ impl BodyChecker<'_, '_> {
                 ),
             );
         }
-        // `await f()!!` waits for the call, then checks its result.
+        // `await f()!!` and `await f()?` wait for the call, then check its result.
         let call = match self.body.expr(inner).kind {
-            ExprKind::NonNull(call) => call,
+            ExprKind::NonNull(call) | ExprKind::Try(call) => call,
             _ => inner,
         };
         if !matches!(self.body.expr(call).kind, ExprKind::Call { .. }) {

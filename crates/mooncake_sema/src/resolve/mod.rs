@@ -23,9 +23,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::check::Context;
-use crate::codes::{
-    DECL_ONLY_TYPE, INVALID_TYPE_PACK, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE,
-};
+use crate::codes::{INVALID_TYPE_PACK, NOT_A_TYPE, RESERVED_NAME, UNKNOWN_MEMBER, UNKNOWN_TYPE};
 use crate::hir::{BodyId, DefId, DefKind, FileRole, Hir, LangItems, LocalId, Location, TypeRef};
 
 /// The resolved program and every problem found while resolving it.
@@ -65,6 +63,9 @@ pub struct SourceInput {
     pub location: Option<Location>,
     /// For a user declaration file: whether a `.luau` file with its name sits beside it.
     pub luau_beside: bool,
+    /// Whether it's one of the compiler's own modules, such as `mooncake.datastore`, whose
+    /// module path and place in the game other files may not take.
+    pub support: bool,
 }
 
 impl SourceInput {
@@ -76,6 +77,7 @@ impl SourceInput {
             context: None,
             location: None,
             luau_beside: false,
+            support: false,
         }
     }
 }
@@ -223,6 +225,7 @@ struct FileInput {
     context: Context,
     location: Option<Location>,
     luau_beside: bool,
+    support: bool,
 }
 
 impl<'db> Resolver<'db> {
@@ -270,6 +273,7 @@ impl<'db> Resolver<'db> {
                     context,
                     location: input.location.clone(),
                     luau_beside: input.luau_beside,
+                    support: input.support,
                 },
             );
             if let Some(root) = ast::SourceFile::cast(input.parse.syntax()) {
@@ -324,6 +328,9 @@ impl Resolver<'_> {
             mut_array: ty("MutArray"),
             map: ty("Map"),
             mut_map: ty("MutMap"),
+            result: ty("Result"),
+            ok: ty("Ok"),
+            err: ty("Err"),
             panic: self
                 .globals
                 .values
@@ -528,21 +535,6 @@ impl Resolver<'_> {
                 );
                 return None;
             }
-        }
-        if let TypeScope::Source { .. } = scope
-            && Some(def) == self.hir.lang.unknown
-        {
-            let span = node_span(file, path.syntax());
-            self.error(
-                Diagnostic::error(
-                    DECL_ONLY_TYPE,
-                    span,
-                    "`Unknown` can only be used in declaration files",
-                )
-                .with_label(span, "not available in `.mc` files")
-                .with_help("use a concrete type"),
-            );
-            return None;
         }
         Some(def)
     }

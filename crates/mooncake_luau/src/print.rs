@@ -269,12 +269,34 @@ impl<'db> Printer<'db> {
                 self.start_line();
                 self.write("end");
             }
-            StmtKind::Return(value) => {
+            StmtKind::Return(values) => {
                 self.write("return");
-                if let Some(value) = value {
+                if !values.is_empty() {
                     self.write(" ");
-                    self.expr(value, 0);
+                    self.exprs(values);
                 }
+            }
+            StmtKind::LocalMulti { names, values } => {
+                self.write("local ");
+                for (index, (name, ty)) in names.iter().enumerate() {
+                    if index > 0 {
+                        self.write(", ");
+                    }
+                    self.write(name);
+                    if let Some(ty) = ty {
+                        self.write(": ");
+                        self.ty(ty);
+                    }
+                }
+                if !values.is_empty() {
+                    self.write(" = ");
+                    self.exprs(values);
+                }
+            }
+            StmtKind::AssignMulti { targets, values } => {
+                self.exprs(targets);
+                self.write(" = ");
+                self.exprs(values);
             }
             StmtKind::Break => self.write("break"),
             StmtKind::Continue => self.write("continue"),
@@ -283,6 +305,16 @@ impl<'db> Printer<'db> {
             self.write(";");
         }
         self.newline();
+    }
+
+    /// Prints expressions separated by commas.
+    fn exprs(&mut self, exprs: &[Expr]) {
+        for (index, expr) in exprs.iter().enumerate() {
+            if index > 0 {
+                self.write(", ");
+            }
+            self.expr(expr, 0);
+        }
     }
 
     /// Prints `stmt`, ending it with `;` when `next` starts with `(`.
@@ -660,6 +692,16 @@ impl<'db> Printer<'db> {
                     }
                     self.ty(part);
                 }
+            }
+            Type::Pack(parts) => {
+                self.write("(");
+                for (index, part) in parts.iter().enumerate() {
+                    if index > 0 {
+                        self.write(", ");
+                    }
+                    self.ty(part);
+                }
+                self.write(")");
             }
             Type::Record(members) => {
                 if members.is_empty() {

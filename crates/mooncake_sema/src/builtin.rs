@@ -24,6 +24,8 @@ pub enum Builtin {
     StrContains,
     Rep,
     Split,
+    ToInt,
+    ToNumber,
     // Array
     Len,
     IsEmpty,
@@ -56,6 +58,10 @@ pub enum Builtin {
     MapFilter,
     // MutMap
     Remove,
+    // Result
+    ResultOk,
+    UnwrapOr,
+    Expect,
 }
 
 impl Builtin {
@@ -82,6 +88,8 @@ impl Builtin {
                 "contains" => Self::StrContains,
                 "rep" => Self::Rep,
                 "split" => Self::Split,
+                "toInt" => Self::ToInt,
+                "toNumber" => Self::ToNumber,
                 _ => return None,
             }
         } else if is(lang.array) {
@@ -126,6 +134,13 @@ impl Builtin {
             match name {
                 "remove" => Self::Remove,
                 "clear" => Self::Clear,
+                _ => return None,
+            }
+        } else if is(lang.result) {
+            match name {
+                "ok" => Self::ResultOk,
+                "unwrapOr" => Self::UnwrapOr,
+                "expect" => Self::Expect,
                 _ => return None,
             }
         } else {

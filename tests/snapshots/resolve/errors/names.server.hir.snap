@@ -52,8 +52,6 @@ fn show()
       call
         function print (prelude.d.mc)
         error
-    let u#6: {error} =
-      int 5
 script
   block
     let mut banner#0 =

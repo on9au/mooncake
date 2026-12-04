@@ -17,16 +17,21 @@ mod flow;
 mod lambda;
 mod members;
 mod nullable;
+mod result;
 mod type_test;
 
 use mooncake_span::{Diagnostic, FileId, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::builtin::Builtin;
-use crate::codes::{NO_VALUE, NULLABLE_ELEMENT, WRONG_TYPE_ARG_COUNT};
+use crate::codes::{
+    NO_VALUE, NOT_A_TYPE, NULLABLE_ELEMENT, RESULT_ERROR_TYPE, RESULT_POSITION,
+    WRONG_TYPE_ARG_COUNT,
+};
 use crate::hierarchy::{ClassRepr, Hierarchy};
 use crate::hir::{
-    BodyId, BodyOwner, BodyRoot, DefId, DefKind, ExprId, FileRole, Hir, LocalId, StmtId, TypeRef,
+    BodyId, BodyOwner, BodyRoot, ClassModifier, DefId, DefKind, ExprId, FileRole, Hir, LocalId,
+    StmtId, TypeRef,
 };
 use crate::ty::{TyCtx, TyId, TyKind};
 
@@ -123,6 +128,9 @@ pub struct BodyTypes {
     non_null_members: FxHashSet<ExprId>,
     type_tests: FxHashMap<TestSite, TypeTest>,
     member_refs: FxHashMap<Span, DefId>,
+    tries: FxHashMap<ExprId, Try>,
+    result_maps: FxHashMap<ExprId, ResultMap>,
+    throws: FxHashMap<ExprId, DefId>,
 }
 
 impl BodyTypes {
@@ -198,6 +206,43 @@ impl BodyTypes {
     pub fn is_unreachable_arm(&self, arm_body: ExprId) -> bool {
         self.unreachable.contains(&arm_body)
     }
+
+    /// What a valid `x?` propagates, by the `?` expression.
+    pub fn try_kind(&self, expr: ExprId) -> Option<Try> {
+        self.tries.get(&expr).copied()
+    }
+
+    /// For a call of an engine member that throws (`@throws(E)`), the `E.fromMessage` function
+    /// that turns its error message into an error.
+    pub fn throws(&self, call: ExprId) -> Option<DefId> {
+        self.throws.get(&call).copied()
+    }
+
+    /// How `r?.f` or `r?.m()` on a `Result` maps its value, by the access or call (§3.9).
+    pub fn result_map(&self, expr: ExprId) -> Option<ResultMap> {
+        self.result_maps.get(&expr).copied()
+    }
+}
+
+/// What `x?` propagates (§3.9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Try {
+    /// `nil`, from a function whose result is nullable.
+    Nil,
+    /// A `Result`'s error, wrapped in this class's `@from` constructor when it converts.
+    Err {
+        /// The variant whose constructor converts the error.
+        wrap: Option<DefId>,
+    },
+}
+
+/// How `r?.f` or `r?.m()` maps a `Result`'s value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResultMap {
+    /// The access gives the new value: `Ok(v.f)`.
+    Value,
+    /// The call gives a `Result` itself, whose outcome becomes the outcome.
+    Flatten,
 }
 
 /// Where a type test is written.
@@ -221,10 +266,38 @@ pub enum TestSite {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeTest {
     /// The concrete classes whose objects pass: the target's leaves. Their representation
-    /// decides how the test is written.
+    /// decides how the test is written. For `is Ok` and `is Err`, that class alone.
     pub classes: Vec<DefId>,
     /// Whether the tested value may be nil where it's tested.
     pub nullable: bool,
+    /// What kind of value is tested.
+    pub kind: TestKind,
+}
+
+/// What a type test tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TestKind {
+    /// Objects of classes.
+    Class,
+    /// A `Result` that's `Ok`.
+    Ok,
+    /// A `Result` that's an `Err`.
+    Err,
+    /// An `Unknown` value of a built-in type.
+    Value(ValueTest),
+}
+
+/// The built-in types an `Unknown` value can be tested for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ValueTest {
+    Int,
+    Number,
+    String,
+    Bool,
+    /// `Array<Unknown>`: a table whose first key, if any, is 1.
+    Array,
+    /// `Map<String, Unknown>`: a table without a first element.
+    Map,
 }
 
 /// What a call expression calls.
@@ -254,6 +327,10 @@ pub enum CallRes {
     /// A function value: a lambda, a named function used as a value, or a field holding one.
     /// The callee is evaluated and called with the arguments.
     Value,
+    /// `Ok(value)` or `Ok()`.
+    Ok,
+    /// `Err(error)`.
+    Err,
 }
 
 /// The typed lookups on engine instances (§4.8).
@@ -381,6 +458,7 @@ pub fn check(hir: &Hir, module_contexts: &[(FileId, Context)]) -> Checked {
     checker.validate_annotations();
     checker.collect_sigs();
     checker.collect_members();
+    checker.check_from_attrs();
     checker.collect_yields();
     // Scripts first: their constant `let`s are read by the items (Q63).
     for file in hir.files() {
@@ -420,9 +498,11 @@ pub fn check(hir: &Hir, module_contexts: &[(FileId, Context)]) -> Checked {
 /// Where a type annotation is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TyPos {
-    /// A function's result, where `Unit` is allowed.
+    /// A function's result, where `Unit` and `Result` are allowed.
     Return,
-    /// Anywhere a value is stored or passed.
+    /// A `let` local, where `Result` is allowed (Q29).
+    Local,
+    /// Anywhere else a value is stored or passed.
     Value,
 }
 
@@ -524,6 +604,16 @@ impl Checker<'_> {
                     } else {
                         TyKind::MutMap(key, value)
                     }
+                } else if is(lang.result) {
+                    if args.len() != 2 {
+                        return self.tcx.error;
+                    }
+                    let ok = arg(0, self);
+                    let err = arg(1, self);
+                    TyKind::Result { ok, err }
+                } else if is(lang.ok) || is(lang.err) {
+                    // Only `is` tests name them, and those look at the definition.
+                    return self.tcx.error;
                 } else {
                     match &self.hir.def(*def).kind {
                         DefKind::TypeParam { .. } => TyKind::Param(*def),
@@ -620,7 +710,7 @@ impl Checker<'_> {
                             .with_help(format!("write it as {example}")),
                     );
                 }
-                if pos == TyPos::Value && Some(*def) == self.hir.lang.unit {
+                if pos != TyPos::Return && Some(*def) == self.hir.lang.unit {
                     self.error(
                         Diagnostic::error(NO_VALUE, *span, "`Unit` can only be a result type")
                             .with_label(*span, "`Unit` has no values to store or pass")
@@ -628,6 +718,25 @@ impl Checker<'_> {
                     );
                 }
                 let lang = self.hir.lang;
+                if [lang.ok, lang.err].contains(&Some(*def)) {
+                    let name = &self.hir.def(*def).name;
+                    self.error(
+                        Diagnostic::error(NOT_A_TYPE, *span, format!("`{name}` isn't a type"))
+                            .with_label(*span, "expected a type here")
+                            .with_help(format!(
+                                "`{name}` only makes results and tests them (`r is {name}`); the \
+                                 type is `Result<T, E>`"
+                            )),
+                    );
+                    return;
+                }
+                if Some(*def) == lang.result {
+                    if pos == TyPos::Value {
+                        self.error(result_position(*span));
+                    }
+                    self.validate_result_args(args);
+                    return;
+                }
                 let is_collection =
                     [lang.array, lang.mut_array, lang.map, lang.mut_map].contains(&Some(*def));
                 for arg in args {
@@ -653,6 +762,68 @@ impl Checker<'_> {
                     self.validate_ty(arg, TyPos::Value);
                 }
             }
+        }
+    }
+
+    /// Checks `T` and `E` of `Result<T, E>`: `T` may be `Unit` but not another `Result`, and `E`
+    /// must be a class of a sealed hierarchy (§3.9).
+    fn validate_result_args(&mut self, args: &[TypeRef]) {
+        let [ok, err] = args else {
+            // The count was reported with the other generic types.
+            return;
+        };
+        let lang = self.hir.lang;
+        if let TypeRef::Path { def, span, .. } = ok
+            && Some(*def) == lang.result
+        {
+            self.error(
+                Diagnostic::error(
+                    RESULT_POSITION,
+                    *span,
+                    "a `Result` can't hold another `Result`",
+                )
+                .with_label(*span, "nested `Result`")
+                .with_help("give the inner error a variant of the outer error type, and use `?`"),
+            );
+        } else {
+            self.validate_ty(ok, TyPos::Return);
+        }
+        self.validate_ty(err, TyPos::Value);
+        let err_ty = self.lower_ty(err);
+        if !self.is_error_type(err_ty) {
+            let span = err.span();
+            let shown = self.show(err_ty);
+            self.error(
+                Diagnostic::error(
+                    RESULT_ERROR_TYPE,
+                    span,
+                    format!("the error type of a `Result` must be a sealed class, not `{shown}`"),
+                )
+                .with_label(span, "not a sealed class")
+                .with_help(
+                    "declare the ways it can fail as a sealed class: `sealed class LoadError;` with \
+                     a subclass per case",
+                ),
+            );
+        }
+    }
+
+    /// Whether a type can be a `Result`'s error: a class in a sealed hierarchy (§3.9).
+    pub(super) fn is_error_type(&self, ty: TyId) -> bool {
+        match *self.tcx.kind(ty) {
+            TyKind::Error | TyKind::Never => true,
+            TyKind::Adt { def, .. } => {
+                let mut class = Some(def);
+                while let Some(current) = class {
+                    match &self.hir.def(current).kind {
+                        DefKind::Class(c) if c.modifier == ClassModifier::Sealed => return true,
+                        DefKind::Class(c) => class = c.base,
+                        _ => return false,
+                    }
+                }
+                false
+            }
+            _ => false,
         }
     }
 
@@ -807,6 +978,7 @@ impl Checker<'_> {
                 }
             }
         }
+        cx.check_result_uses();
         let types = cx.finish();
         self.bodies.insert(id, types);
     }
@@ -888,4 +1060,18 @@ impl Checker<'_> {
             .map(|(id, params)| (id, params.iter().map(|ty| self.lower_ty(ty)).collect()))
             .collect()
     }
+}
+
+/// The error for a `Result` where values are stored or passed (Q29).
+pub(super) fn result_position(span: Span) -> Diagnostic {
+    Diagnostic::error(
+        RESULT_POSITION,
+        span,
+        "a `Result` can only be returned, held in a local or checked",
+    )
+    .with_label(span, "a `Result` can't be stored or passed here")
+    .with_help(
+        "check it where it's made: use `?`, `when r { is Ok => …, is Err => … }`, or `r.ok()` to \
+         keep the value",
+    )
 }

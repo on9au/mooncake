@@ -1,0 +1,6 @@
+[package]
+name = "datastore"
+
+[contexts]
+server = ["src/server"]
+shared = ["src/shared"]

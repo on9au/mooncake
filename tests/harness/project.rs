@@ -6,7 +6,7 @@
 //! project's layout, and run with `luau` when its scripts have `// expect-output:` lines: each
 //! script runs once, in path order, with a small stand-in for `game`, `script` and `require`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -114,6 +114,10 @@ pub(crate) fn run(
         files.push(project.project_file(&layout, file, rel_src));
         texts.push(text);
     }
+    // The compiler's own modules, placed as a build places them.
+    let support_dir = project.support_dir(&layout);
+    let support = decls.support_files(support_dir.as_deref().map(|dir| (&layout, dir)));
+    files.extend(support.iter().cloned());
     let db = &*db;
     let analysis = mooncake_driver::analyze_project(db, decls, &files);
     let diagnostics: String = analysis
@@ -148,6 +152,7 @@ pub(crate) fn run(
     // (output path relative to the project, location, contents) of every Luau file.
     let mut outputs: Vec<(PathBuf, Option<Location>, String)> = Vec::new();
     let mut scripts: Vec<(PathBuf, Option<Location>, String)> = Vec::new();
+    let mut required = BTreeSet::new();
     for ((rel_src, input), text) in sources.iter().zip(&files).zip(&texts) {
         let Some(paths) = project.paths_of(rel_src) else {
             continue;
@@ -165,6 +170,7 @@ pub(crate) fn run(
         }
         match mooncake_driver::lower(db, &analysis, input.file, LowerOptions::default()) {
             Ok(luau) => {
+                required.extend(luau.requires.iter().copied());
                 let name = slash(&paths.in_src);
                 let name = name.strip_suffix(".mc").unwrap_or(&name).replace('/', ".");
                 if let Err(failure) = snapshot(&case.rel_dir, &format!("{name}.luau"), &luau.code) {
@@ -180,6 +186,26 @@ pub(crate) fn run(
                 "{}: code generation stopped: {unsupported}",
                 slash(rel_src)
             )),
+        }
+    }
+    // The compiler's own modules the outputs use, written beside them as a build writes them.
+    for input in support
+        .iter()
+        .filter(|input| required.contains(&input.file))
+    {
+        let (Some(dir), Some(name)) = (&support_dir, decls.support_name(input.file)) else {
+            continue;
+        };
+        match mooncake_driver::lower(db, &analysis, input.file, LowerOptions::default()) {
+            Ok(luau) => {
+                let snapshot_name = format!("mooncake.{name}.luau");
+                if let Err(failure) = snapshot(&case.rel_dir, &snapshot_name, &luau.code) {
+                    failures.push(failure);
+                }
+                let output = dir.join(format!("{name}.luau"));
+                outputs.push((output, input.location.clone(), luau.code));
+            }
+            Err(err) => failures.push(format!("mooncake.{name}: {err}")),
         }
     }
     if outputs.is_empty() {

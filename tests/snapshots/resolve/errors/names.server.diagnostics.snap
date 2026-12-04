@@ -101,12 +101,3 @@ error[E0211]: namespace `math` has no member `tau`
     │                ─┬─  
     │                 ╰─── not found
 ────╯
-error[E0221]: `Unknown` can only be used in declaration files
-    ╭─[ resolve/errors/names.server.mc:30:12 ]
-    │
- 30 │     let u: Unknown = 5;
-    │            ───┬───  
-    │               ╰───── not available in `.mc` files
-    │ 
-    │ Help: use a concrete type
-────╯

@@ -418,6 +418,42 @@ impl BodyChecker<'_, '_> {
             self.yielding_call(id, name);
         }
         let ret = self.cx.tcx.subst(sig.ret, subst);
+        let value = self.engine_result(ret, name, span);
+        self.throwing(id, function, value)
+    }
+
+    /// A member tagged `@throws(E)` returns `Result<T, E>`: lowering calls it through `pcall` and
+    /// turns the message into an `E` with `E.fromMessage` (§3.9).
+    fn throwing(&mut self, call: ExprId, function: DefId, value: TyId) -> TyId {
+        let Some(path) = attrs(self.cx.hir, function)
+            .iter()
+            .find(|attr| attr.name == "throws")
+            .and_then(|attr| match attr.args.first() {
+                Some(crate::hir::AttrArg::Path(path)) => Some(path.clone()),
+                _ => None,
+            })
+        else {
+            return value;
+        };
+        if self.is_error(value) {
+            return value;
+        }
+        let Some(error) = self.cx.hir.item_at(&path) else {
+            return value;
+        };
+        let Some(&from_message) = self.cx.class_members(error).assoc.get("fromMessage") else {
+            return value;
+        };
+        self.types.throws.insert(call, from_message);
+        let error = self.cx.tcx.intern(TyKind::Adt {
+            def: error,
+            args: Vec::new(),
+        });
+        self.cx.tcx.result(value, error)
+    }
+
+    /// The value of an engine call whose declared result is `ret`.
+    fn engine_result(&mut self, ret: TyId, name: &str, span: Span) -> TyId {
         // `-> ..T`: no value, one value, or several, which can't be held yet.
         match self.kind(ret).clone() {
             TyKind::Pack(types) => match types.as_slice() {

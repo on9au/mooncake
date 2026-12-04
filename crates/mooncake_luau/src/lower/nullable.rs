@@ -163,7 +163,7 @@ impl BodyLowerer<'_, '_> {
     }
 
     /// The source of an expression on one line, shortened, for a runtime message.
-    fn source_snippet(&self, expr: ExprId) -> String {
+    pub(super) fn source_snippet(&self, expr: ExprId) -> String {
         const MAX: usize = 40;
         let span = self.body.expr(expr).span;
         let text = &self.file.db.text(span.file())[span.range()];

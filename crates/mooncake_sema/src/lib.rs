@@ -15,7 +15,7 @@ pub mod ty;
 pub use builtin::Builtin;
 pub use check::{
     BodyTypes, CallRes, Checked, ClassMethod, Context, Dispatch, FnSig, Intrinsic, LoopKind,
-    TestSite, TypeTest, Typeck, check,
+    ResultMap, TestKind, TestSite, Try, TypeTest, Typeck, ValueTest, check,
 };
 pub use codes::CODES;
 pub use dump::dump_file;

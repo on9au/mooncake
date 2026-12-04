@@ -1,0 +1,261 @@
+---
+source: tests/harness/main.rs
+expression: text
+input_file: tests/cases/results/errors/results.server.mc
+---
+error[E0328]: a `Result` can only be returned, held in a local or checked
+    ╭─[ results/errors/results.server.mc:21:23 ]
+    │
+ 21 │ class Slot(let saved: Result<Int, LoadError>);
+    │                       ───────────┬──────────  
+    │                                  ╰──────────── a `Result` can't be stored or passed here
+    │ 
+    │ Help: check it where it's made: use `?`, `when r { is Ok => …, is Err => … }`, or `r.ok()` to keep the value
+────╯
+error[E0328]: a `Result` can only be returned, held in a local or checked
+    ╭─[ results/errors/results.server.mc:22:13 ]
+    │
+ 22 │ fn takes(r: Result<Int, LoadError>) {}
+    │             ───────────┬──────────  
+    │                        ╰──────────── a `Result` can't be stored or passed here
+    │ 
+    │ Help: check it where it's made: use `?`, `when r { is Ok => …, is Err => … }`, or `r.ok()` to keep the value
+────╯
+error[E0328]: a `Result` can only be returned, held in a local or checked
+    ╭─[ results/errors/results.server.mc:23:20 ]
+    │
+ 23 │ fn many() -> Array<Result<Int, LoadError>> {
+    │                    ───────────┬──────────  
+    │                               ╰──────────── a `Result` can't be stored or passed here
+    │ 
+    │ Help: check it where it's made: use `?`, `when r { is Ok => …, is Err => … }`, or `r.ok()` to keep the value
+────╯
+error[E0328]: a `Result` can only be returned, held in a local or checked
+    ╭─[ results/errors/results.server.mc:26:15 ]
+    │
+ 26 │ fn maybe() -> Result<Int, LoadError>? {
+    │               ───────────┬──────────  
+    │                          ╰──────────── a `Result` can't be stored or passed here
+    │ 
+    │ Help: check it where it's made: use `?`, `when r { is Ok => …, is Err => … }`, or `r.ok()` to keep the value
+────╯
+error[E0328]: a `Result` can't hold another `Result`
+    ╭─[ results/errors/results.server.mc:29:23 ]
+    │
+ 29 │ fn nested() -> Result<Result<Int, LoadError>, LoadError> {
+    │                       ───────────┬──────────  
+    │                                  ╰──────────── nested `Result`
+    │ 
+    │ Help: give the inner error a variant of the outer error type, and use `?`
+────╯
+error[E0328]: a `Result` can only be returned, held in a local or checked
+    ╭─[ results/errors/results.server.mc:33:11 ]
+    │
+ 33 │     print(load());
+    │           ───┬──  
+    │              ╰──── a `Result` can't be stored or passed here
+    │ 
+    │ Help: check it where it's made: use `?`, `when r { is Ok => …, is Err => … }`, or `r.ok()` to keep the value
+────╯
+error[E0329]: this `Result` is never used
+    ╭─[ results/errors/results.server.mc:38:5 ]
+    │
+ 38 │     save();
+    │     ───┬──  
+    │        ╰──── it may hold an error that would go unnoticed
+    │ 
+    │ Help: handle it with `?`, `when` or `is`, or discard it on purpose with `let _ = …;`
+────╯
+error[E0329]: this `Result` is never used
+    ╭─[ results/errors/results.server.mc:41:20 ]
+    │
+ 41 │     xs.forEach(|x| save());
+    │                    ───┬──  
+    │                       ╰──── it may hold an error that would go unnoticed
+    │ 
+    │ Help: handle it with `?`, `when` or `is`, or discard it on purpose with `let _ = …;`
+────╯
+error[E0302]: mismatched types: expected `Int`, found `Result<Int, LoadError>`
+    ╭─[ results/errors/results.server.mc:46:5 ]
+    │
+ 46 │     load()?.coins
+    │     ──────┬──────  
+    │           ╰──────── expected `Int`, found `Result<Int, LoadError>`
+    │ 
+    │ Help: take the value out: `?` passes the error on (`(r?).f` for a member, since `r?.f` keeps the error), and `?:` gives a default
+────╯
+error[E0330]: `?` on a `Result` needs a function that returns a `Result`
+    ╭─[ results/errors/results.server.mc:49:19 ]
+    │
+ 49 │     let profile = load()?;
+    │                   ───┬───  
+    │                      ╰───── `notAResultEither` returns an `Int`
+    │ 
+    │ Help: return a `Result` too, or check this one with `when` or `is`
+────╯
+error[E0330]: `?` on a nullable value needs a function with a nullable result
+    ╭─[ results/errors/results.server.mc:53:5 ]
+    │
+ 53 │     text.find("x")?
+    │     ───────┬───────  
+    │            ╰───────── `notNullable` returns an `Int`
+    │ 
+    │ Help: make the result type nullable, or use `?:` for a default or `?: return` to leave
+────╯
+error[E0330]: `?` can't return a `LoadError` as a `SaveError`
+    ╭─[ results/errors/results.server.mc:56:5 ]
+    │
+ 56 │     load()?;
+    │     ───┬───  
+    │        ╰───── this error is a `LoadError`
+    │ 
+    │ Help: add a variant to `SaveError` that converts it, such as `class Failed(@from let cause: LoadError) : SaveError();`, or check it with `when`
+────╯
+error[E0330]: `?` needs a `Result` or a nullable value, but this is an `Int`
+    ╭─[ results/errors/results.server.mc:60:5 ]
+    │
+ 60 │     5?
+    │     ┬  
+    │     ╰── this is an `Int`, which can't fail
+    │ 
+    │ Help: remove the `?`
+────╯
+error[E0330]: `?` in a lambda needs the lambda's result type
+    ╭─[ results/errors/results.server.mc:63:22 ]
+    │
+ 63 │     let f = |x: Int| load()?;
+    │                      ───┬───  
+    │                         ╰───── the lambda's result type isn't known here
+    │ 
+    │ Help: annotate it: `|x| -> Result<Int, LoadError> { … }`
+────╯
+error[E0331]: the error type of a `Result` must be a sealed class, not `String`
+    ╭─[ results/errors/results.server.mc:67:30 ]
+    │
+ 67 │ fn stringly() -> Result<Int, String> {
+    │                              ───┬──  
+    │                                 ╰──── not a sealed class
+    │ 
+    │ Help: declare the ways it can fail as a sealed class: `sealed class LoadError;` with a subclass per case
+────╯
+error[E0331]: a `Result`'s error must be a sealed class, not `Int`
+    ╭─[ results/errors/results.server.mc:71:17 ]
+    │
+ 71 │     let r = Err(5);
+    │                 ┬  
+    │                 ╰── this is an `Int`
+────╯
+error[E0332]: `value` is only there when the result is `Ok`
+    ╭─[ results/errors/results.server.mc:77:7 ]
+    │
+ 77 │     r.value.coins
+    │     ┬  
+    │     ╰── this may be either case
+    │ 
+    │ Help: check `r` first: `if r is Ok { … r.value … }`, or a `when` with an `is Ok` arm
+────╯
+error[E0332]: `error` is only there when the result is `Err`
+    ╭─[ results/errors/results.server.mc:81:13 ]
+    │
+ 81 │     print(r.error);
+    │           ┬  
+    │           ╰── this may be either case
+    │ 
+    │ Help: check `r` first: `if r is Err { … r.error … }`, or a `when` with an `is Err` arm
+────╯
+error[E0513]: `@from` can't convert errors into `Bank`
+    ╭─[ results/errors/results.server.mc:86:12 ]
+    │
+ 86 │ class Bank(@from let cause: LoadError, let retries: Int) : ShopError();
+    │       ──┬─ ──┬──  
+    │         ╰───────── `Bank` is declared here
+    │              │    
+    │              ╰──── its constructor must take only the `@from` parameter
+────╯
+error[E0513]: `@from` can't convert errors into `Plain`
+    ╭─[ results/errors/results.server.mc:87:13 ]
+    │
+ 87 │ class Plain(@from let cause: LoadError);
+    │       ──┬── ──┬──  
+    │         ╰────────── `Plain` is declared here
+    │               │    
+    │               ╰──── it must be a case of a sealed class
+────╯
+error[E0402]: `when` over `Result<Profile, LoadError>` is not exhaustive
+    ╭─[ results/errors/results.server.mc:92:5 ]
+    │
+ 92 │     when r {
+    │     ──┬─  
+    │       ╰─── missing case: `is Err`
+    │ 
+    │ Help: add the missing arms
+────╯
+error[E0411]: a `Result` can only be tested with `is Ok` or `is Err`
+     ╭─[ results/errors/results.server.mc:100:13 ]
+     │
+ 100 │     if r is Profile {
+     │        ┬    ───┬───  
+     │        ╰───────────── this is a `Result`
+     │                │     
+     │                ╰───── not a case of `Result`
+     │ 
+     │ Help: test `r is Ok`, then use `r.value`; or `r is Err`, then `r.error`
+─────╯
+error[E0210]: `Ok` isn't a type
+     ╭─[ results/errors/results.server.mc:107:12 ]
+     │
+ 107 │     let r: Ok = load();
+     │            ─┬  
+     │             ╰── expected a type here
+     │ 
+     │ Help: `Ok` only makes results and tests them (`r is Ok`); the type is `Result<T, E>`
+─────╯
+error[E0410]: cannot test `is Profile` on an `Unknown` value
+     ╭─[ results/errors/results.server.mc:112:13 ]
+     │
+ 112 │     if v is Profile {
+     │        ┬    ───┬───  
+     │        ╰───────────── this is `Unknown`
+     │                │     
+     │                ╰───── not allowed here
+     │ 
+     │ Help: an `Unknown` can be tested for `Int`, `Number`, `String`, `Bool`, `Array<Unknown>` or `Map<String, Unknown>`; test the parts one at a time
+─────╯
+error[E0305]: `Result` has no member `coins`
+     ╭─[ results/errors/results.server.mc:119:23 ]
+     │
+ 119 │     let name = load().coins;
+     │                ───┬── ──┬──  
+     │                   ╰────────── this is a `Result`
+     │                         │    
+     │                         ╰──── not found
+     │ 
+     │ Help: `?.coins` reads it from the value and keeps the error; `(r?).coins` passes the error on first
+─────╯
+error[E0305]: `Result<Int, LoadError>` has no method `abs`
+     ╭─[ results/errors/results.server.mc:120:31 ]
+     │
+ 120 │     let upper = load()?.coins.abs();
+     │                 ──────┬────── ─┬─  
+     │                       ╰──────────── this is a `Result<Int, LoadError>`
+     │                                │   
+     │                                ╰─── not found
+     │ 
+     │ Help: `?.abs(…)` calls it on the value and keeps the error; `(r?).abs(…)` passes the error on first
+─────╯
+error[E0311]: this `Result` has no value to use with `?.`
+     ╭─[ results/errors/results.server.mc:125:13 ]
+     │
+ 125 │     let r = save()?.abs();
+     │             ───┬──  
+     │                ╰──── its success type is `Unit`
+─────╯
+error[E0311]: this `Result` has no value to get
+     ╭─[ results/errors/results.server.mc:126:13 ]
+     │
+ 126 │     let v = save().ok();
+     │             ─────┬─────  
+     │                  ╰─────── its success type is `Unit`
+     │ 
+     │ Help: test whether it succeeded with `r is Ok`
+─────╯

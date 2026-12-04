@@ -45,6 +45,7 @@ impl Resolver<'_> {
             module: None,
             location: None,
             imports: Vec::new(),
+            support: false,
         });
     }
 
@@ -415,6 +416,7 @@ impl Resolver<'_> {
             module: None,
             location: None,
             imports: Vec::new(),
+            support: false,
         });
     }
 

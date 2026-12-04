@@ -112,6 +112,10 @@ struct Overrides {
     /// `Class.Member`s declared by hand instead, as declaration-file text.
     #[serde(default)]
     signatures: BTreeMap<String, String>,
+    /// `Class.Member`s whose failures are expected in normal operation, with the error class
+    /// their `Result` holds (DESIGN.md §3.9): `@throws(mooncake.datastore.DataStoreError)`.
+    #[serde(default)]
+    throws: BTreeMap<String, String>,
     /// Members added to a class, as declaration-file text.
     #[serde(default)]
     extra: BTreeMap<String, Vec<String>>,
@@ -384,6 +388,9 @@ impl<'a> Context<'a> {
         }
         if let Some(context) = self.overrides.context(key) {
             attrs.push(format!("@context({context})"));
+        }
+        if let Some(error) = self.overrides.throws.get(key) {
+            attrs.push(format!("@throws({error})"));
         }
         if let Some(safety) = member.get("ThreadSafety").and_then(Value::as_str) {
             attrs.push(format!("@thread_safety({safety})"));

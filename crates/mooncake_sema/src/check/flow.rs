@@ -22,6 +22,8 @@ pub(super) enum Place {
     Local(LocalId),
     SelfRef,
     Field(Box<Place>, crate::hir::DefId),
+    /// `r.value` (`true`) or `r.error` (`false`) of a `Result` place.
+    ResultSide(Box<Place>, bool),
 }
 
 impl Place {
@@ -30,7 +32,7 @@ impl Place {
         match self {
             Place::Local(local) => Some(*local),
             Place::SelfRef => None,
-            Place::Field(base, _) => base.root(),
+            Place::Field(base, _) | Place::ResultSide(base, _) => base.root(),
         }
     }
 }
@@ -311,15 +313,25 @@ impl BodyChecker<'_, '_> {
                     self.narrow_tested(tested, ty, false);
                 }
                 let narrowed = std::mem::replace(&mut self.facts, unchanged.clone());
+                // A `Result` that isn't `Ok` is an `Err`, and the other way round.
+                let mut failed = unchanged;
+                let tested_ty = self.types.expr(tested);
+                if let Some(test) = self.types.type_test(site).cloned()
+                    && let Some(complement) = self.result_complement(test.kind, tested_ty)
+                {
+                    let saved = std::mem::replace(&mut self.facts, failed);
+                    self.narrow_tested(tested, complement, true);
+                    failed = std::mem::replace(&mut self.facts, saved);
+                }
                 if negated {
                     Branches {
-                        when_true: unchanged,
+                        when_true: failed,
                         when_false: narrowed,
                     }
                 } else {
                     Branches {
                         when_true: narrowed,
-                        when_false: unchanged,
+                        when_false: failed,
                     }
                 }
             }
@@ -422,6 +434,21 @@ impl BodyChecker<'_, '_> {
                 ..
             } => Some((Place::Local(local), self.types.local(local))),
             ExprKind::SelfRef => Some((Place::SelfRef, self.self_ty?)),
+            // A `Result` local's `value` or `error`.
+            ExprKind::Field {
+                base,
+                safe: false,
+                ref name,
+                ..
+            } if self.cx.tcx.is_result(self.types.expr(base))
+                && (name == "value" || name == "error") =>
+            {
+                let (base_place, declared) = self.place_of(base)?;
+                let (ok, err) = self.cx.tcx.result_sides(declared)?;
+                let is_value = name == "value";
+                let side = if is_value { ok } else { err };
+                Some((Place::ResultSide(Box::new(base_place), is_value), side))
+            }
             ExprKind::Field {
                 base, safe: false, ..
             } => {
@@ -517,7 +544,8 @@ impl BodyChecker<'_, '_> {
                 | ExprKind::Break
                 | ExprKind::Continue
                 | ExprKind::Field { safe: true, .. }
-                | ExprKind::NonNull(_) => true,
+                | ExprKind::NonNull(_)
+                | ExprKind::Try(_) => true,
                 ExprKind::Binary {
                     op: BinaryOp::Elvis,
                     ..
@@ -547,6 +575,10 @@ impl BodyChecker<'_, '_> {
                             | "findIndex"
                             | "fold"
                             | "sort"
+                            // A `Result`'s methods read its two locals, or save a call's.
+                            | "ok"
+                            | "unwrapOr"
+                            | "expect"
                     ),
                     ExprKind::Path {
                         res: Res::Def(def), ..

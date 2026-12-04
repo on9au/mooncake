@@ -5,8 +5,10 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use mooncake_luau::{LowerOptions, Unsupported};
-use mooncake_span::{Diagnostic, Severity, SourceDb};
+use std::collections::BTreeSet;
+
+use mooncake_luau::{LowerOptions, LuauFile, Unsupported};
+use mooncake_span::{Diagnostic, FileId, Severity, SourceDb};
 use thiserror::Error;
 
 use crate::project::luau_beside;
@@ -110,7 +112,12 @@ pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, Bu
             })?;
         files.push(project.project_file(&layout, file, rel_src));
     }
+    let support_dir = project.support_dir(&layout);
+    let support = decls.support_files(support_dir.as_deref().map(|dir| (&layout, dir)));
+    files.extend(support.iter().cloned());
     let analysis = analyze_project(&db, &decls, &files);
+    // The compiler's own modules that some output requires.
+    let mut required: BTreeSet<FileId> = BTreeSet::new();
 
     let mut report = BuildReport {
         db: SourceDb::new(),
@@ -151,25 +158,65 @@ pub fn build(project: &Project, options: BuildOptions) -> Result<BuildReport, Bu
                 continue;
             }
         };
-        if !options.write {
-            continue;
+        required.extend(
+            luau.requires
+                .iter()
+                .filter(|&&file| support.iter().any(|s| s.file == file)),
+        );
+        if options.write {
+            emit(
+                &project.root,
+                &luau,
+                &paths.output,
+                &display(rel_src),
+                &mut report,
+            )?;
         }
-        let out_name = paths
-            .output
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let map_rel = paths.output.with_file_name(format!("{out_name}.map"));
-        let out_dir = paths.output.parent().unwrap_or(Path::new(""));
-        let map_source = relative_to(out_dir, rel_src);
-        let map = luau.source_map.to_json(&out_name, &map_source);
-        write(&project.root.join(&paths.output), &luau.code)?;
-        write(&project.root.join(&map_rel), &map)?;
-        report.written.push(paths.output.clone());
-        report.written.push(map_rel);
+    }
+    // The compiler's own modules are written only when used, from their built-in source.
+    for file in required {
+        let (Some(dir), Some(name)) = (&support_dir, decls.support_name(file)) else {
+            continue;
+        };
+        let luau = match lower(&db, &analysis, file, options.lower) {
+            Ok(luau) => luau,
+            Err(CompileError::Errors) => continue,
+            Err(CompileError::Unsupported(unsupported)) => {
+                report.unsupported.push(unsupported);
+                continue;
+            }
+        };
+        if options.write {
+            let output = dir.join(format!("{name}.luau"));
+            emit(&project.root, &luau, &output, db.name(file), &mut report)?;
+        }
     }
     report.db = db;
     Ok(report)
+}
+
+/// Writes a file's Luau to `output` and its source map beside it, naming `source` as where it
+/// came from.
+fn emit(
+    root: &Path,
+    luau: &LuauFile,
+    output: &Path,
+    source: &str,
+    report: &mut BuildReport,
+) -> Result<(), BuildError> {
+    let out_name = output
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let map_rel = output.with_file_name(format!("{out_name}.map"));
+    let out_dir = output.parent().unwrap_or(Path::new(""));
+    let map_source = relative_to(out_dir, Path::new(source));
+    let map = luau.source_map.to_json(&out_name, &map_source);
+    write(&root.join(output), &luau.code)?;
+    write(&root.join(&map_rel), &map)?;
+    report.written.push(output.to_path_buf());
+    report.written.push(map_rel);
+    Ok(())
 }
 
 fn write(path: &Path, contents: &str) -> Result<(), BuildError> {

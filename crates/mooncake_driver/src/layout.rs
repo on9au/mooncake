@@ -97,6 +97,15 @@ impl Layout {
         }
     }
 
+    /// The directory of the first tree Rojo puts under `ReplicatedStorage`, where code both the
+    /// server and clients require goes.
+    pub fn shared_dir(&self) -> Option<&Path> {
+        self.trees
+            .iter()
+            .find(|(_, instance)| instance.first().is_some_and(|s| s == "ReplicatedStorage"))
+            .map(|(dir, _)| dir.as_path())
+    }
+
     /// Where the Luau file at `output`, relative to the project root, ends up: under the deepest
     /// tree containing it. `foo.luau` and `foo.server.luau` become `foo`, and `init.luau` its
     /// folder.

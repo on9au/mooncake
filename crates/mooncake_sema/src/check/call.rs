@@ -69,6 +69,11 @@ impl BodyChecker<'_, '_> {
                     DefKind::Class(_) if Some(def) == self.cx.hir.lang.mut_map => {
                         self.new_map(id, args, expect, span)
                     }
+                    DefKind::Class(_)
+                        if [self.cx.hir.lang.ok, self.cx.hir.lang.err].contains(&Some(def)) =>
+                    {
+                        self.result_ctor(id, def, args, expect)
+                    }
                     DefKind::Class(class) if class.origin == Origin::User => {
                         self.construct(id, def, args)
                     }
@@ -408,6 +413,9 @@ impl BodyChecker<'_, '_> {
             return self.super_call(access, args);
         }
         let mut recv = self.expr(base, Expect::Infer);
+        if safe && let Some((ok, err)) = self.cx.tcx.result_sides(recv) {
+            return self.result_map_call(access, args, type_args, ok, err);
+        }
         if safe && !self.is_error(recv) {
             let base_span = self.span(base);
             self.warn_never_nil(recv, base_span, "?.");
@@ -457,6 +465,17 @@ impl BodyChecker<'_, '_> {
                 )
                 .with_label(span, "used outside a `for` loop's header")
                 .with_help("write `for (i, x) in xs.enumerate() { … }`"),
+            );
+            return error;
+        }
+        if method.builtin == Builtin::ResultOk
+            && self.cx.tcx.result_sides(recv).map(|(ok, _)| ok) == Some(self.cx.tcx.unit)
+        {
+            self.infer_args(args);
+            self.error(
+                Diagnostic::error(NO_VALUE, span, "this `Result` has no value to get")
+                    .with_label(span, "its success type is `Unit`")
+                    .with_help("test whether it succeeded with `r is Ok`"),
             );
             return error;
         }
@@ -519,6 +538,27 @@ impl BodyChecker<'_, '_> {
             return self.engine_static_field(class, access);
         }
         let mut recv = self.expr(base, Expect::Infer);
+        if let Some((ok, err)) = self.cx.tcx.result_sides(recv) {
+            if !safe {
+                return self.result_member(access, ok, err);
+            }
+            let Some(value) = self.mapped_value(base, ok) else {
+                return error;
+            };
+            let inner = Access {
+                safe: false,
+                ..access
+            };
+            let ty = if let Some(owner) = self.user_type(value) {
+                self.object_field(owner, inner)
+            } else if let Some(class) = self.engine_class(value) {
+                self.engine_field(class, inner)
+            } else {
+                self.member_of_plain_value(value, inner);
+                error
+            };
+            return self.result_map(access.id, ty, err);
+        }
         if safe && !self.is_error(recv) {
             let base_span = self.span(base);
             self.warn_never_nil(recv, base_span, "?.");
@@ -639,15 +679,20 @@ impl BodyChecker<'_, '_> {
             }
             Some(method) => Some(method),
             None => {
-                self.error(
-                    Diagnostic::error(
-                        NO_SUCH_MEMBER,
-                        name_span,
-                        format!("`{shown}` has no method `{name}`"),
-                    )
-                    .with_label(name_span, "not found")
-                    .with_label(base_span, format!("this is {}", A(&shown))),
-                );
+                let mut diagnostic = Diagnostic::error(
+                    NO_SUCH_MEMBER,
+                    name_span,
+                    format!("`{shown}` has no method `{name}`"),
+                )
+                .with_label(name_span, "not found")
+                .with_label(base_span, format!("this is {}", A(&shown)));
+                if self.cx.tcx.is_result(recv) {
+                    diagnostic = diagnostic.with_help(format!(
+                        "`?.{name}(…)` calls it on the value and keeps the error; `(r?).{name}(…)` \
+                         passes the error on first"
+                    ));
+                }
+                self.error(diagnostic);
                 None
             }
         }
@@ -670,6 +715,7 @@ impl BodyChecker<'_, '_> {
                 (lang.mut_map, vec![key, value]),
                 (lang.map, vec![key, value]),
             ],
+            TyKind::Result { ok, err } => vec![(lang.result, vec![ok, err])],
             _ => return None,
         };
         Some(
@@ -761,6 +807,9 @@ impl BodyChecker<'_, '_> {
             lang.mut_array,
             lang.map,
             lang.mut_map,
+            lang.result,
+            lang.ok,
+            lang.err,
         ]
         .contains(&Some(class))
     }
@@ -778,5 +827,88 @@ fn arity_fits(sig: &FnSig, given: usize) -> bool {
         given >= required
     } else {
         (required..=fixed).contains(&given)
+    }
+}
+
+impl BodyChecker<'_, '_> {
+    /// `r?.m(args)` on a `Result<T, E>`: `m` is called on the value when there is one (§3.9).
+    fn result_map_call(
+        &mut self,
+        access: Access<'_>,
+        args: &[ExprId],
+        type_args: &[crate::hir::TypeRef],
+        ok: TyId,
+        err: TyId,
+    ) -> TyId {
+        let error = self.cx.tcx.error;
+        let span = self.span(access.id);
+        let Some(value) = self.mapped_value(access.base, ok) else {
+            self.infer_args(args);
+            return error;
+        };
+        let inner = Access {
+            safe: false,
+            ..access
+        };
+        let object = self
+            .user_type(value)
+            .map(Object::User)
+            .or_else(|| self.engine_class(value).map(Object::Engine));
+        let ret = if let Some(object) = object {
+            self.call_on_object(object, inner, args, type_args)
+        } else {
+            let inner_ty = self.cx.tcx.non_null(value);
+            if self.user_type(inner_ty).is_some() || self.engine_class(inner_ty).is_some() {
+                self.member_of_plain_value(value, inner);
+                self.infer_args(args);
+                return error;
+            }
+            let Some(method) =
+                self.lookup_member(value, access.base, access.name, access.name_span)
+            else {
+                self.infer_args(args);
+                return error;
+            };
+            let Some(sig) = self.cx.sig(method.def) else {
+                self.infer_args(args);
+                return error;
+            };
+            let params: Vec<TyId> = sig
+                .params
+                .iter()
+                .map(|&ty| self.cx.tcx.subst(ty, &method.subst))
+                .collect();
+            let ret = self.builtin_args(&method, &sig, &params, args, span);
+            self.types
+                .calls
+                .insert(access.id, CallRes::Builtin(method.builtin));
+            ret
+        };
+        self.result_map(access.id, ret, err)
+    }
+
+    /// Reports `r?.f` where the value of `r` has no fields: a nullable object, or a built-in
+    /// type whose members are all methods.
+    fn member_of_plain_value(&mut self, value: TyId, access: Access<'_>) {
+        let base_span = self.span(access.base);
+        if self.cx.tcx.is_nullable(value) {
+            self.report_nullable(value, base_span);
+            return;
+        }
+        if self
+            .lookup_member(value, access.base, access.name, access.name_span)
+            .is_some()
+        {
+            let name = access.name;
+            self.error(
+                Diagnostic::error(
+                    NOT_A_VALUE,
+                    access.name_span,
+                    format!("`{name}` is a method; methods aren't values"),
+                )
+                .with_label(access.name_span, "used as a value here")
+                .with_help(format!("add parentheses to call it: `.{name}()`")),
+            );
+        }
     }
 }

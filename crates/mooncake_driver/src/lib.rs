@@ -12,13 +12,14 @@ pub use mooncake_sema::Context;
 use mooncake_sema::{Hir, SourceInput, Typeck};
 use mooncake_span::{CodeDoc, Diagnostic, FileId, Severity, SourceDb};
 use mooncake_syntax::{FileKind, Parse};
+use std::path::Path;
 use thiserror::Error;
 
 pub use build::{BuildError, BuildOptions, BuildReport, build};
 pub use layout::{Layout, LayoutError, ROJO_PROJECT_NAME};
 pub use manifest::{Build, Contexts, MANIFEST_NAME, Manifest, Package, Project, ProjectError};
 pub use mooncake_luau::{LowerOptions, LuauFile, SourceMap, Unsupported};
-pub use mooncake_sema::hir::Location;
+pub use mooncake_sema::hir::{Location, SUPPORT_ROOT};
 pub use project::{ProjectFile, SourcePaths};
 
 /// The prelude's file name in a [`SourceDb`], as diagnostics show it.
@@ -48,12 +49,28 @@ pub const DECLARATIONS: [(&str, &str); 3] = [
     ),
 ];
 
+/// The compiler's own modules (DESIGN.md §3.9), by the last segment of their module path,
+/// `mooncake.datastore`: the errors of the engine members that throw.
+pub const SUPPORT: [(&str, &str); 3] = [
+    (
+        "datastore",
+        include_str!("../../../bindings/support/datastore.mc"),
+    ),
+    ("http", include_str!("../../../bindings/support/http.mc")),
+    (
+        "service",
+        include_str!("../../../bindings/support/service.mc"),
+    ),
+];
+
 /// Declaration files added to a [`SourceDb`], parsed and resolved once, to be shared by every
-/// file compiled against them.
+/// file compiled against them, and the compiler's own modules, analyzed with every project.
 #[derive(Debug, Clone)]
 pub struct Declarations {
     parses: Vec<Parse>,
     resolved: mooncake_sema::ResolvedDeclarations,
+    /// The compiler's own modules with their names, such as `datastore`.
+    support: Vec<(FileId, &'static str)>,
 }
 
 impl Declarations {
@@ -68,7 +85,36 @@ impl Declarations {
             .map(|&id| mooncake_syntax::parse(db, id, FileKind::Declaration))
             .collect();
         let resolved = mooncake_sema::resolve_declarations(db, &parses);
-        Self { parses, resolved }
+        Self {
+            parses,
+            resolved,
+            support: Vec::new(),
+        }
+    }
+
+    /// The compiler's own modules as project files, placed under `support_dir` (the output
+    /// directory their Luau goes in) when the layout places it.
+    pub fn support_files(&self, layout: Option<(&Layout, &Path)>) -> Vec<ProjectFile> {
+        self.support
+            .iter()
+            .map(|&(file, name)| ProjectFile {
+                file,
+                module: Some(vec![SUPPORT_ROOT.to_owned(), name.to_owned()]),
+                context: Some(Context::Shared),
+                location: layout
+                    .and_then(|(layout, dir)| layout.location(&dir.join(format!("{name}.luau")))),
+                luau_beside: false,
+                support: true,
+            })
+            .collect()
+    }
+
+    /// The name of one of the compiler's own modules, such as `datastore`.
+    pub fn support_name(&self, file: FileId) -> Option<&'static str> {
+        self.support
+            .iter()
+            .find(|&&(id, _)| id == file)
+            .map(|&(_, name)| name)
     }
 
     /// Whether `file` is one of the declaration files.
@@ -82,7 +128,8 @@ impl Declarations {
     }
 }
 
-/// Adds the built-in declaration files to `db`, then parses and resolves them.
+/// Adds the built-in declaration files to `db`, then parses and resolves them, and adds the
+/// compiler's own modules.
 pub fn add_declarations(db: &mut SourceDb) -> Declarations {
     let files: Vec<FileId> = DECLARATIONS
         .iter()
@@ -91,7 +138,17 @@ pub fn add_declarations(db: &mut SourceDb) -> Declarations {
                 .expect("the declaration files are far smaller than the file size limit")
         })
         .collect();
-    Declarations::new(db, &files)
+    let mut declarations = Declarations::new(db, &files);
+    declarations.support = SUPPORT
+        .iter()
+        .map(|&(name, text)| {
+            let file = db
+                .add(format!("{SUPPORT_ROOT}/{name}.mc"), text)
+                .expect("the compiler's modules are far smaller than the file size limit");
+            (file, name)
+        })
+        .collect();
+    declarations
 }
 
 /// The result of running every phase that exists over one file.
@@ -133,8 +190,15 @@ pub fn resolve_project(
     declarations: &Declarations,
     files: &[ProjectFile],
 ) -> mooncake_sema::Resolved {
+    // The compiler's own modules, unplaced, unless the project placed them.
+    let support = if files.iter().any(|file| file.support) {
+        Vec::new()
+    } else {
+        declarations.support_files(None)
+    };
     let inputs: Vec<SourceInput> = files
         .iter()
+        .chain(&support)
         .map(|file| SourceInput {
             parse: mooncake_syntax::parse(
                 db,
@@ -145,6 +209,7 @@ pub fn resolve_project(
             context: file.context,
             location: file.location.clone(),
             luau_beside: file.luau_beside,
+            support: file.support,
         })
         .collect();
     let mut diagnostics: Vec<Diagnostic> = declarations

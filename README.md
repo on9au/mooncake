@@ -35,6 +35,18 @@ from other modules, and `.d.mc` files describe hand-written Luau or Wally packag
 `require`s use the instance paths of Rojo's `default.project.json`, or of `rojo init`'s layout
 (`src/server`, `src/client`, `src/shared`) when there's no project file.
 
+M11 adds `Result<T, E>` for failures that are expected in normal operation, with a sealed class
+of errors. `?` passes an error on (or a `nil`, on a nullable), `?.`, `?:` and `!!` work on results
+as on nullables, and `when r { is Ok => …, is Err => … }` checks one. Engine members that can fail,
+such as a DataStore's `GetAsync`, return results, with typed errors like `Throttled`:
+
+```rust
+fn load(store: DataStore, key: String) yields -> Result<Profile, DataStoreError> {
+    let saved = await store.GetAsync(key)?;
+    Ok(decode(saved))
+}
+```
+
 Editor support (DESIGN.md §13) has started with a language server, `mooncake-lsp`. It reports
 diagnostics as you type and provides semantic highlighting, hover with types and doc comments, go
 to definition (into the built-in bindings too), find references, the document outline and

@@ -1,0 +1,6 @@
+[package]
+name = "results"
+
+[contexts]
+server = ["src/server"]
+shared = ["src/shared"]

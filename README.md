@@ -1,5 +1,9 @@
 # mooncake
 
+[![AI:X EXECUTE](https://img.shields.io/badge/AI-EXECUTE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://0rwx.com)
+
+> this is omega clauded up please dont actually use this
+
 mooncake is a statically typed language that compiles to `--!strict` Roblox Luau. Nil
 errors, misspelled class names and unhandled cases become compile errors instead of runtime bugs.
 
